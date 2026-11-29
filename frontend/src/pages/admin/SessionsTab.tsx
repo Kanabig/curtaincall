@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { api } from '../../api'
 import { defaultPrices, gradeDefaults, isEditLocked } from '../../api/admin'
@@ -37,19 +37,25 @@ export default function SessionsTab() {
     allPerformances().then(setList, (e) => setError(adminErrorMessage(e)))
   }, [])
 
+  // 지금 고른 공연. 늦게 도착한 다른 공연의 응답은 버린다
+  const selected = useRef(perfId)
   const load = useCallback(
     (id: string) =>
       api.performance(id).then(
         (perf) => {
+          if (selected.current !== id) return
           setLoaded({ perf, now: Date.now() })
           setError(null)
         },
-        (e) => setError(adminErrorMessage(e)),
+        (e) => {
+          if (selected.current === id) setError(adminErrorMessage(e))
+        },
       ),
     [],
   )
 
   useEffect(() => {
+    selected.current = perfId
     if (perfId) void load(perfId)
   }, [perfId, load])
 

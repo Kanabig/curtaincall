@@ -19,7 +19,6 @@ async function logout(page: Page) {
   await expect(page.getByRole('link', { name: '로그인' })).toBeVisible()
 }
 
-// datetime-local 입력용 KST 시각(YYYY-MM-DDTHH:mm)
 /** 달력에서 날짜를 고르고 시간을 입력한다. value는 'YYYY-MM-DDTHH:mm'. */
 async function pickDateTime(page: Page, form: Locator, label: string, value: string) {
   const [date, time] = value.split('T')
@@ -33,6 +32,7 @@ async function pickDateTime(page: Page, form: Locator, label: string, value: str
   await form.getByLabel(`${label} 시간`).fill(time)
 }
 
+// 화면 입력용 KST 시각(YYYY-MM-DDTHH:mm)
 function kst(offsetMs: number): string {
   const p = new Intl.DateTimeFormat('sv-SE', {
     timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false,

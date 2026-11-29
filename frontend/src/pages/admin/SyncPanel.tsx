@@ -42,12 +42,16 @@ export default function SyncPanel({ onSynced }: { onSynced: () => void }) {
   const [watching, setWatching] = useState<number | null>(null)
   const [notice, setNotice] = useState<Notice | null>(null)
   const [tick, setTick] = useState(0)
+  const [unreachable, setUnreachable] = useState(false)
+  const loaded = useRef(false)
   const synced = useRef(onSynced)
   useEffect(() => {
     synced.current = onSynced
   })
 
   const apply = useCallback((s: KopisSyncStatus, runId: number | null) => {
+    loaded.current = true
+    setUnreachable(false)
     setStatus(s)
     const run = s.lastRun
     if (runId === null) {
@@ -71,12 +75,14 @@ export default function SyncPanel({ onSynced }: { onSynced: () => void }) {
             if (watching !== null) setTick((t) => t + 1)
           },
           () => {
-            // 일시적인 오류면 다음 주기에 다시 읽는다
-            if (!stale) setTick((t) => (watching !== null ? t + 1 : t))
+            if (stale) return
+            // 결과를 기다리는 중이거나 한 번도 못 읽었으면 다음 주기에 다시 읽는다
+            if (!loaded.current) setUnreachable(true)
+            if (watching !== null || !loaded.current) setTick((t) => t + 1)
           },
         )
       },
-      watching === null || tick === 0 ? 0 : POLL_MS,
+      tick === 0 ? 0 : POLL_MS,
     )
     return () => {
       stale = true
@@ -113,7 +119,9 @@ export default function SyncPanel({ onSynced }: { onSynced: () => void }) {
       <div className="sync-bar">
         <span>
           {!status
-            ? 'KOPIS 호출 현황을 불러오는 중'
+            ? unreachable
+              ? 'KOPIS 호출 현황을 불러오지 못해 다시 시도하는 중'
+              : 'KOPIS 호출 현황을 불러오는 중'
             : status.metered
               ? `KOPIS 오늘 남은 호출 ${status.remaining}/${status.dailyLimit}`
               : 'KOPIS fixture 모드 (호출 한도 없음)'}
