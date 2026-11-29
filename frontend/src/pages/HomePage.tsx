@@ -10,6 +10,7 @@ import SaleCarousel from '../components/SaleCarousel'
 const BANNERS = 5
 const UPCOMING = 8
 
+// [EVT-4] 홈
 export default function HomePage() {
   const [onSale, setOnSale] = useState<PerformanceItem[]>([])
   const [upcoming, setUpcoming] = useState<PerformanceItem[] | null>(null)

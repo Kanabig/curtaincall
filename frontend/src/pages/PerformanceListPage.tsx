@@ -99,6 +99,7 @@ function facetsOf(params: URLSearchParams): Facet[] {
   ]
 }
 
+// [EVT-4, SRC-1] 공연 목록
 export default function PerformanceListPage() {
   const [params, setParams] = useSearchParams()
   const location = useLocation()

@@ -13,6 +13,7 @@ import {
 const group = (key: string) => GENRE_GROUPS.find((g) => g.key === key)!
 const query = (s: string) => new URLSearchParams(s)
 
+// [EVT-4, SRC-1]
 describe('장르 묶음', () => {
   it('묶음을 고르면 KOPIS 장르를 모두 건다. 아동·가족은 하위 분류로 건다', () => {
     expect(pickGroup(query('category=DAEHAKRO&page=2'), group('dance')).toString()).toBe(
