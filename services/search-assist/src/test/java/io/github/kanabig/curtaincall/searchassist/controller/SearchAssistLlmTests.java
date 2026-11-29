@@ -85,6 +85,19 @@ class SearchAssistLlmTests {
     }
 
     @Test
+    @DisplayName("SRC-1: LLM이 준 분류는 검증을 거쳐 나가고, 목록에 없는 값이면 FALLBACK이다")
+    void categories() {
+        FAKE.replyText("{\"categories\":[\"CHILD\"]}");
+        assertThat(assist("아이랑 볼 공연").conditions().categories()).containsExactly("CHILD");
+
+        FAKE.replyText("{\"categories\":[\"FESTIVAL\"]}");
+        AssistResponse response = assist("축제");
+
+        assertThat(response.source()).isEqualTo(Source.FALLBACK);
+        assertThat(response.conditions().categories()).isNull();
+    }
+
+    @Test
     @DisplayName("타임아웃이면 FALLBACK이고 응답을 오래 붙잡지 않는다")
     void timeout() {
         FAKE.reply(200, FakeAnthropicServer.message("{}"), 3_000);

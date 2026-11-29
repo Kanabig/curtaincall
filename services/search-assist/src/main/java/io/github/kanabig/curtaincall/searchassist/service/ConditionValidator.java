@@ -6,6 +6,9 @@ import io.github.kanabig.curtaincall.searchassist.dto.SearchConditions;
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
 import java.time.temporal.ChronoUnit;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
 import org.springframework.stereotype.Component;
 
 /** 추출 경로와 상관없이 모든 결과가 통과하는 검증. 필드 하나라도 어긋나면 {@link InvalidConditionsException}. */
@@ -25,7 +28,8 @@ public class ConditionValidator {
         checkRange(from, to, today);
         Integer maxPrice = price(raw.maxPrice());
         String keyword = keyword(raw.keyword());
-        return new SearchConditions(region, from, to, genre, maxPrice, keyword);
+        List<String> categories = categories(raw.categories());
+        return new SearchConditions(region, from, to, genre, maxPrice, keyword, categories);
     }
 
     /** 제어문자를 지우고 앞뒤 공백을 자른다. 길이 제한은 지킨 채로 돌려준다(fallback에서도 쓴다). */
@@ -54,6 +58,23 @@ public class ConditionValidator {
             }
         }
         throw new InvalidConditionsException(field);
+    }
+
+    /** 중복을 없애고 정해진 순서로 돌려준다. 남는 값이 없으면 null. */
+    private static List<String> categories(List<String> values) {
+        if (values == null) {
+            return null;
+        }
+        Set<String> found = new HashSet<>();
+        for (String value : values) {
+            String allowed = enumValue(value, KopisCodes.CATEGORIES, "categories");
+            if (allowed != null) {
+                found.add(allowed);
+            }
+        }
+        return found.isEmpty()
+                ? null
+                : KopisCodes.CATEGORIES.stream().filter(found::contains).toList();
     }
 
     private static LocalDate date(String value, String field) {

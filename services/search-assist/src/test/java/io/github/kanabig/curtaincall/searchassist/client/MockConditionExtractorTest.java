@@ -72,10 +72,44 @@ class MockConditionExtractorTest {
     @Test
     @DisplayName("구·동 단위 지역은 region이 아니라 keyword로 간다")
     void districtGoesToKeyword() {
-        RawConditions c = extractor.extract("대학로 연극", TODAY);
+        RawConditions c = extractor.extract("강남 연극", TODAY);
 
         assertThat(c.region()).isNull();
         assertThat(c.genre()).isEqualTo("연극");
-        assertThat(c.keyword()).isEqualTo("대학로");
+        assertThat(c.keyword()).isEqualTo("강남");
+    }
+
+    @Test
+    @DisplayName("SRC-3: 아동·내한·라이선스·창작·대학로를 분류로 뽑고 keyword에 남기지 않는다")
+    void categories() {
+        assertCategory("아이랑 볼 공연", "CHILD");
+        assertCategory("어린이 공연", "CHILD");
+        assertCategory("가족이랑 볼 공연", "CHILD");
+        assertCategory("내한 공연", "VISIT");
+        assertCategory("라이선스 공연", "LICENSE");
+        assertCategory("라이센스 공연", "LICENSE");
+        assertCategory("창작 공연", "CREATIVE");
+        assertCategory("대학로에서 하는 공연", "DAEHAKRO");
+
+        RawConditions c = extractor.extract("대학로 창작 뮤지컬", TODAY);
+        assertThat(c.categories()).containsExactly("CREATIVE", "DAEHAKRO");
+        assertThat(c.genre()).isEqualTo("뮤지컬");
+        assertThat(c.keyword()).isNull();
+    }
+
+    @Test
+    @DisplayName("분류 단어가 다른 낱말의 일부면 걸리지 않는다")
+    void categoryWordInsideOtherWord() {
+        for (String query : new String[] {"아이유", "아이다", "국내한정"}) {
+            RawConditions c = extractor.extract(query, TODAY);
+            assertThat(c.categories()).as(query).isNull();
+            assertThat(c.keyword()).as(query).isEqualTo(query);
+        }
+    }
+
+    private void assertCategory(String query, String category) {
+        RawConditions c = extractor.extract(query, TODAY);
+        assertThat(c.categories()).as(query).containsExactly(category);
+        assertThat(c.keyword()).as(query).isNull();
     }
 }

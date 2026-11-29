@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import io.github.kanabig.curtaincall.searchassist.client.RawConditions;
 import io.github.kanabig.curtaincall.searchassist.dto.SearchConditions;
 import java.time.LocalDate;
+import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -16,7 +17,7 @@ class ConditionValidatorTest {
     private final ConditionValidator validator = new ConditionValidator();
 
     private static RawConditions raw(String region, String from, String to, String genre, Long price, String keyword) {
-        return new RawConditions(region, from, to, genre, price, keyword);
+        return new RawConditions(region, from, to, genre, price, keyword, null);
     }
 
     @Test
@@ -36,7 +37,7 @@ class ConditionValidatorTest {
     @DisplayName("SRC-1: 전부 null이어도 통과한다")
     void allNull() {
         assertThat(validator.validate(raw(null, null, null, null, null, null), TODAY))
-                .isEqualTo(new SearchConditions(null, null, null, null, null, null));
+                .isEqualTo(new SearchConditions(null, null, null, null, null, null, null));
     }
 
     @Test
@@ -52,6 +53,22 @@ class ConditionValidatorTest {
         assertInvalid(raw(null, null, null, null, 1_000_001L, null), "maxPrice");
         assertInvalid(raw(null, null, null, null, 99_999_999_999L, null), "maxPrice");
         assertInvalid(raw(null, null, null, null, null, "가".repeat(51)), "keyword");
+    }
+
+    @Test
+    @DisplayName("SRC-1: 분류는 중복을 없애고, 목록 조건에 없는 값이 섞이면 거절한다")
+    void categories() {
+        assertThat(validator
+                        .validate(withCategories("DAEHAKRO", "CHILD", "CHILD"), TODAY)
+                        .categories())
+                .containsExactly("CHILD", "DAEHAKRO");
+        assertThat(validator.validate(withCategories(), TODAY).categories()).isNull();
+        assertInvalid(withCategories("CHILD", "FESTIVAL"), "categories");
+        assertInvalid(withCategories("child"), "categories");
+    }
+
+    private static RawConditions withCategories(String... values) {
+        return new RawConditions(null, null, null, null, null, null, List.of(values));
     }
 
     @Test
