@@ -419,6 +419,12 @@ class AdminControllerTests extends EventIntegrationTest {
         assertThat(payload.hasNonNull("saleOpenAt")).isTrue();
         assertThat(payload.hasNonNull("admissionPerSecond")).isTrue();
         assertThat(payload.hasNonNull("maxActiveUsers")).isTrue();
+        assertThat(payload.get("status").asText()).isEqualTo("SUSPENDED");
+
+        // 중지 뒤의 수정 이벤트가 compaction으로 중지 이벤트를 대체해도 중지 상태가 남는다
+        admin(HttpMethod.PATCH, "/api/v1/admin/sessions/" + id, Map.of("admissionPerSecond", 80));
+        assertThat(outboxTypes()).containsExactly("SessionCreated", "SessionSuspended", "SessionUpdated");
+        assertThat(lastOutboxPayload().get("status").asText()).isEqualTo("SUSPENDED");
         assertThat(admin(HttpMethod.POST, "/api/v1/admin/sessions/999/suspend", null)
                         .getStatusCode())
                 .isEqualTo(HttpStatus.NOT_FOUND);

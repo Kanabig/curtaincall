@@ -172,6 +172,38 @@ class SessionEventListenerTests extends InventoryIntegrationTest {
         assertThat(suspendedOf(499L)).isFalse();
     }
 
+    @Test
+    @DisplayName("compaction으로 중지 뒤의 Updated·Created만 남아도 status로 중지가 복원되고, status 없는 옛 중지 메시지도 그대로 중지다")
+    void suspendedStatusRestoresSuspension() throws Exception {
+        kafkaTemplate
+                .send("event.session", "451", withStatus(sessionUpdated(451L), "SUSPENDED"))
+                .get();
+        kafkaTemplate
+                .send(
+                        "event.session",
+                        "452",
+                        withStatus(sessionCreated(UUID.randomUUID().toString(), 452L), "SUSPENDED"))
+                .get();
+        kafkaTemplate
+                .send("event.session", "453", withStatus(sessionUpdated(453L), "ON_SALE"))
+                .get();
+        kafkaTemplate.send("event.session", "454", sessionSuspended(454L)).get();
+        awaitMarker(499L);
+
+        assertThat(suspendedOf(451L)).isTrue();
+        assertThat(suspendedOf(452L)).isTrue();
+        assertThat(suspendedOf(453L)).isFalse();
+        assertThat(suspendedOf(454L)).isTrue();
+        assertThat(jdbc.queryForObject(
+                        "SELECT start_at IS NOT NULL FROM session_stock WHERE session_id = 451", Boolean.class))
+                .isTrue();
+    }
+
+    private static String withStatus(String envelope, String status) {
+        // 끝의 "}}"를 떼고 payload 마지막 필드로 status를 붙인다
+        return envelope.substring(0, envelope.length() - 2) + ",\"status\":\"" + status + "\"}}";
+    }
+
     private Boolean suspendedOf(long sessionId) {
         return jdbc.queryForObject(
                 "SELECT suspended FROM session_stock WHERE session_id = ?", Boolean.class, sessionId);
