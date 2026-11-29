@@ -257,6 +257,7 @@ services:
       SPRING_MAIL_HOST: mailpit
       SPRING_MAIL_PORT: 1025
       CURTAINCALL_USER_BASE_URL: http://user:8081
+      CURTAINCALL_EVENT_BASE_URL: http://event:8082
     depends_on:
       mysql: { condition: service_healthy }
       kafka: { condition: service_healthy }

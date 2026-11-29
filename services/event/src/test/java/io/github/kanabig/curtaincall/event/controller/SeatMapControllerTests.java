@@ -114,6 +114,27 @@ class SeatMapControllerTests extends EventIntegrationTest {
     }
 
     @Test
+    @DisplayName("[NTF-1] 표기 정보는 공연명·시작 일시와 요청한 좌석만 주고, 없는 좌석 ID는 뺀다")
+    void ticketInfo() {
+        long seatId = jdbc.queryForObject("SELECT MIN(seat_id) FROM hall_seat", Long.class);
+
+        JsonNode info = get("/internal/sessions/" + sessionId + "/ticket-info?seatIds=" + seatId + ",999999999", null)
+                .getBody();
+
+        assertThat(info.get("performanceName").asText()).isEqualTo("공연");
+        assertThat(info.get("startAt").asText()).endsWith("+09:00");
+        assertThat(info.get("seats")).hasSize(1);
+        assertThat(info.get("seats").get(0).propertyNames())
+                .containsExactlyInAnyOrder("seatId", "floor", "section", "row", "number");
+        assertThat(get("/internal/sessions/" + sessionId + "/ticket-info", null)
+                        .getBody()
+                        .get("seats"))
+                .isEmpty();
+        assertThat(get("/internal/sessions/999999/ticket-info", null).getStatusCode())
+                .isEqualTo(HttpStatus.NOT_FOUND);
+    }
+
+    @Test
     @DisplayName("좌석 배치도는 좌석마다 위치·등급·가격·휠체어 여부를 담고 판매 상태는 담지 않으며, 가격 등급이 앞열부터 높다")
     void seatMapShape() {
         ResponseEntity<JsonNode> response = get("/api/v1/sessions/" + sessionId + "/seat-map", null);
