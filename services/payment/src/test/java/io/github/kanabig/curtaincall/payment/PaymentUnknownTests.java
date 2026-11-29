@@ -5,6 +5,7 @@ import static org.awaitility.Awaitility.await;
 
 import io.github.resilience4j.bulkhead.Bulkhead;
 import java.time.Duration;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -115,28 +116,29 @@ class PaymentUnknownTests extends PaymentIntegrationTest {
         String orderId = newOrderId();
         PG.hang = true;
         PG.hangMs = 2000;
-
-        deliver(approveCommand(orderId, "tok_approve"));
-        await().atMost(Duration.ofSeconds(5))
-                .untilAsserted(() -> assertThat(status(orderId)).isEqualTo("UNKNOWN"));
-        double rejectedBefore = meterRegistry
-                .counter("payment.pg.bulkhead.rejected", "bulkhead", "pg-query")
-                .count();
-        int permits = 0;
-        while (pgQueryBulkhead.tryAcquirePermission()) {
-            permits++;
-        }
+        // 첫 조회가 PG에 닿지 않도록 승인 명령 전에 슬롯을 모두 잡는다. 앞 테스트의 호출이 쥔 슬롯은 반환될 때까지 기다린다
+        int max = pgQueryBulkhead.getBulkheadConfig().getMaxConcurrentCalls();
+        AtomicInteger permits = new AtomicInteger();
         try {
+            await().atMost(Duration.ofSeconds(5)).until(() -> {
+                while (pgQueryBulkhead.tryAcquirePermission()) {
+                    permits.incrementAndGet();
+                }
+                return permits.get() == max;
+            });
+            // 슬롯을 잡다 실패한 시도도 거절로 세므로 다 잡은 뒤에 읽는다
+            double rejectedBefore = queryRejectedCount();
+
+            deliver(approveCommand(orderId, "tok_approve"));
             await().atMost(Duration.ofSeconds(5))
-                    .untilAsserted(() -> assertThat(meterRegistry
-                                    .counter("payment.pg.bulkhead.rejected", "bulkhead", "pg-query")
-                                    .count())
-                            .isGreaterThan(rejectedBefore));
+                    .untilAsserted(() -> assertThat(status(orderId)).isEqualTo("UNKNOWN"));
+            await().atMost(Duration.ofSeconds(5))
+                    .untilAsserted(() -> assertThat(queryRejectedCount()).isGreaterThan(rejectedBefore));
             assertThat(attempts(orderId)).isZero();
             assertThat(nextInquiryIsNull(orderId)).isFalse();
             assertThat(PG.cancelRequests()).isZero();
         } finally {
-            for (int i = 0; i < permits; i++) {
+            for (int i = 0; i < permits.get(); i++) {
                 pgQueryBulkhead.onComplete();
             }
         }
@@ -155,12 +157,13 @@ class PaymentUnknownTests extends PaymentIntegrationTest {
         String orderId = newOrderId();
         PG.hang = true;
         PG.hangMs = 2000;
+        // 첫 조회부터 오류가 나야 한다. 404만 본 뒤 오류를 켜면 조회 창에 오류가 안 섞일 수 있다
+        PG.inquiryFail = true;
         double before = attentionCount();
 
         deliver(approveCommand(orderId, "tok_approve"));
         await().atMost(Duration.ofSeconds(5))
                 .untilAsserted(() -> assertThat(status(orderId)).isEqualTo("UNKNOWN"));
-        PG.inquiryFail = true;
         await().atMost(Duration.ofSeconds(5))
                 .untilAsserted(() -> assertThat(attempts(orderId)).isGreaterThanOrEqualTo(1));
         PG.inquiryFail = false;
@@ -264,6 +267,12 @@ class PaymentUnknownTests extends PaymentIntegrationTest {
     private boolean nextInquiryIsNull(String orderId) {
         return Boolean.TRUE.equals(jdbc.queryForObject(
                 "SELECT next_inquiry_at IS NULL FROM payment WHERE order_id = ?", Boolean.class, orderId));
+    }
+
+    private double queryRejectedCount() {
+        return meterRegistry
+                .counter("payment.pg.bulkhead.rejected", "bulkhead", "pg-query")
+                .count();
     }
 
     private double attentionCount() {
