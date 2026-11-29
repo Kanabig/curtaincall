@@ -14,7 +14,13 @@ public record EvalSet(LocalDate today, List<EvalCase> cases) {
     public static final String RESOURCE = "/eval/search-assist-eval.jsonl";
 
     public record Expected(
-            String region, String dateFrom, String dateTo, String genre, Integer maxPrice, String keyword) {}
+            String region,
+            String dateFrom,
+            String dateTo,
+            String genre,
+            Integer maxPrice,
+            String keyword,
+            List<String> categories) {}
 
     public record EvalCase(String query, Expected expected, String category) {}
 

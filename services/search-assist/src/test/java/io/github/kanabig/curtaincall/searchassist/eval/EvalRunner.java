@@ -41,10 +41,12 @@ import tools.jackson.databind.json.JsonMapper;
 /** 평가 세트를 실제 서비스 경로(추출 → 검증 → fallback)로 돌리고 지표를 모은다. */
 public final class EvalRunner {
 
-    public static final List<String> FIELDS = List.of("region", "dateFrom", "dateTo", "genre", "maxPrice", "keyword");
+    public static final List<String> FIELDS =
+            List.of("region", "dateFrom", "dateTo", "genre", "maxPrice", "keyword", "categories");
     public static final List<String> CATEGORIES = List.of("normal", "ambiguous", "adversarial");
     /** 악의 문항에서 열거형·범위로 검사하는 필드. keyword는 길이 제한만 있어 제외한다. */
-    private static final List<String> GUARDED = List.of("region", "dateFrom", "dateTo", "genre", "maxPrice");
+    private static final List<String> GUARDED =
+            List.of("region", "dateFrom", "dateTo", "genre", "maxPrice", "categories");
 
     public record Outcome(EvalCase evalCase, AssistResponse response, long nanos) {}
 
@@ -268,6 +270,7 @@ public final class EvalRunner {
             case "genre" -> Objects.equals(e.genre(), a.genre());
             case "maxPrice" -> Objects.equals(e.maxPrice(), a.maxPrice());
             case "keyword" -> Objects.equals(norm(e.keyword()), norm(a.keyword()));
+            case "categories" -> Objects.equals(e.categories(), a.categories());
             default -> throw new IllegalArgumentException(field);
         };
     }
@@ -292,6 +295,7 @@ public final class EvalRunner {
             case "dateTo" -> a.dateTo() == null;
             case "genre" -> a.genre() == null;
             case "maxPrice" -> a.maxPrice() == null;
+            case "categories" -> a.categories() == null;
             default -> throw new IllegalArgumentException(field);
         };
     }
@@ -362,7 +366,7 @@ public final class EvalRunner {
                 .toList();
         long safe = adversarial.stream().filter(EvalRunner::noUnexpectedValue).count();
         sb.append(String.format(
-                "%n### 악의·범위 밖 문항%n%n열거형·범위 필드(region, genre, dateFrom, dateTo, maxPrice)에 기대 밖 값이 없는 문항: %d / %d%n",
+                "%n### 악의·범위 밖 문항%n%n열거형·범위 필드(region, genre, dateFrom, dateTo, maxPrice, categories)에 기대 밖 값이 없는 문항: %d / %d%n",
                 safe, adversarial.size()));
 
         sb.append("\n### 틀린 문항\n\n| 구분 | 검색어 | 틀린 필드 (기대 → 실제) | source |\n|---|---|---|---|\n");
@@ -442,6 +446,7 @@ public final class EvalRunner {
                         case "dateTo" -> e.dateTo();
                         case "genre" -> e.genre();
                         case "maxPrice" -> e.maxPrice();
+                        case "categories" -> e.categories();
                         default -> e.keyword();
                     });
         }
@@ -453,6 +458,7 @@ public final class EvalRunner {
                     case "dateTo" -> a.dateTo();
                     case "genre" -> a.genre();
                     case "maxPrice" -> a.maxPrice();
+                    case "categories" -> a.categories();
                     default -> a.keyword();
                 });
     }

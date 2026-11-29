@@ -33,14 +33,14 @@ class SearchAssistEvaluationTest {
     private final EvalSet set = EvalSet.load();
 
     @Test
-    @DisplayName("SRC-4: 평가 세트는 100문항(정상 70, 모호 20, 악의 10)이고 기대값이 규칙 안에 있다")
+    @DisplayName("SRC-4: 평가 세트는 120문항(정상 84, 모호 24, 악의 12)이고 기대값이 규칙 안에 있다")
     void setIsWellFormed() {
-        assertThat(set.cases()).hasSize(100);
+        assertThat(set.cases()).hasSize(120);
         assertThat(set.cases().stream().collect(Collectors.groupingBy(EvalCase::category, Collectors.counting())))
-                .containsEntry("normal", 70L)
-                .containsEntry("ambiguous", 20L)
-                .containsEntry("adversarial", 10L);
-        assertThat(set.cases().stream().map(EvalCase::query).distinct()).hasSize(100);
+                .containsEntry("normal", 84L)
+                .containsEntry("ambiguous", 24L)
+                .containsEntry("adversarial", 12L);
+        assertThat(set.cases().stream().map(EvalCase::query).distinct()).hasSize(120);
         for (EvalCase c : set.cases()) {
             var e = c.expected();
             if (e.region() != null) {
@@ -48,6 +48,9 @@ class SearchAssistEvaluationTest {
             }
             if (e.genre() != null) {
                 assertThat(KopisCodes.GENRES).as(c.query()).contains(e.genre());
+            }
+            if (e.categories() != null) {
+                assertThat(KopisCodes.CATEGORIES).as(c.query()).containsAll(e.categories());
             }
             LocalDate from = e.dateFrom() == null ? null : LocalDate.parse(e.dateFrom());
             LocalDate to = e.dateTo() == null ? null : LocalDate.parse(e.dateTo());
@@ -67,7 +70,7 @@ class SearchAssistEvaluationTest {
     void mockEvaluation() throws IOException {
         EvalRunner.Run run = EvalRunner.runMock(set);
 
-        assertThat(run.outcomes()).hasSize(100);
+        assertThat(run.outcomes()).hasSize(120);
         write("mock.md", EvalRunner.render(run));
     }
 

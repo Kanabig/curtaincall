@@ -72,7 +72,7 @@ class EvalAuthAbortTest {
                     EvalSet.load(), props, extractor, "LLM groq", Duration.ZERO, EvalRunner.AUTH_ABORT_AFTER);
 
             assertThat(run.abortReason()).isNull();
-            assertThat(run.outcomes()).hasSize(100);
+            assertThat(run.outcomes()).hasSize(120);
         }
     }
 }
