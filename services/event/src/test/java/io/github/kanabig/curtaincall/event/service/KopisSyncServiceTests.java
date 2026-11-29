@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import io.github.kanabig.curtaincall.event.EventIntegrationTest;
 import io.github.kanabig.curtaincall.event.FakeKopisServer;
+import io.github.kanabig.curtaincall.event.FixtureClockConfig;
 import io.github.kanabig.curtaincall.event.entity.SyncRun;
 import io.github.kanabig.curtaincall.event.entity.SyncStatus;
 import io.github.kanabig.curtaincall.event.repository.KopisSyncLockRepository;
@@ -21,6 +22,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.resttestclient.TestRestTemplate;
 import org.springframework.boot.resttestclient.autoconfigure.AutoConfigureTestRestTemplate;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.annotation.Import;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
@@ -34,6 +36,7 @@ import org.springframework.test.context.DynamicPropertySource;
             "curtaincall.kopis.read-timeout=300ms",
             "curtaincall.kopis.scheduler.enabled=false"
         })
+@Import(FixtureClockConfig.class)
 class KopisSyncServiceTests extends EventIntegrationTest {
 
     private static final FakeKopisServer SERVER = new FakeKopisServer();
