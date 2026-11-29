@@ -37,8 +37,8 @@ public class SeatHoldService {
     }
 
     public SeatHold hold(long sessionId, long userId, List<Long> requestedSeatIds) {
-        // 재고가 준비되지 않은 회차는 가장 먼저 거절한다
-        inventoryService.requireReady(sessionId);
+        // 재고가 준비되지 않았거나 판매 중지된 회차는 가장 먼저 거절한다. 이미 잡은 점유의 주문·결제는 이 검사를 거치지 않는다
+        inventoryService.requireOnSale(sessionId);
         List<Long> seatIds = normalize(requestedSeatIds);
 
         long start = System.nanoTime();
