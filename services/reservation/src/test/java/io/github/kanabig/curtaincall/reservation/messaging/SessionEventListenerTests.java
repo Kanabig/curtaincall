@@ -147,6 +147,36 @@ class SessionEventListenerTests extends InventoryIntegrationTest {
         assertThat(inventoryCount(422L)).isZero();
     }
 
+    @Test
+    @DisplayName("SessionSuspended는 중복돼도, Created·Updated보다 먼저 오거나 뒤에 와도 중지 상태가 남는다")
+    void suspensionSurvivesDuplicatesAndReordering() throws Exception {
+        // 441: 중지가 먼저(재고·등록 행 없음), 442: 등록 뒤 중지와 중복, 이후 늦은 수정
+        kafkaTemplate.send("event.session", "441", sessionSuspended(441L)).get();
+        kafkaTemplate
+                .send("event.session", "441", sessionCreated(UUID.randomUUID().toString(), 441L))
+                .get();
+        kafkaTemplate.send("event.session", "441", sessionUpdated(441L)).get();
+        kafkaTemplate
+                .send("event.session", "442", sessionCreated(UUID.randomUUID().toString(), 442L))
+                .get();
+        String suspended = sessionSuspended(442L);
+        kafkaTemplate.send("event.session", "442", suspended).get();
+        kafkaTemplate.send("event.session", "442", suspended).get();
+        kafkaTemplate.send("event.session", "442", sessionUpdated(442L)).get();
+        awaitMarker(499L);
+
+        for (long id : new long[] {441L, 442L}) {
+            assertThat(suspendedOf(id)).isTrue();
+            assertThat(statusOf(id)).isEqualTo("PENDING");
+        }
+        assertThat(suspendedOf(499L)).isFalse();
+    }
+
+    private Boolean suspendedOf(long sessionId) {
+        return jdbc.queryForObject(
+                "SELECT suspended FROM session_stock WHERE session_id = ?", Boolean.class, sessionId);
+    }
+
     /** 뒤에 보낸 마커 회차가 처리되면 같은 파티션의 앞선 레코드도 모두 소비된 것이다. */
     private void awaitMarker(long markerId) throws Exception {
         kafkaTemplate

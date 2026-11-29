@@ -215,6 +215,22 @@ public class SeatInventoryRepository {
                 sessionId);
     }
 
+    /** 판매 중지로 표시한다. 등록된 회차 행이 있어야 한다. */
+    public void markSuspended(long sessionId) {
+        jdbc.update("UPDATE session_stock SET suspended = TRUE WHERE session_id = ?", sessionId);
+    }
+
+    /** 재고가 준비된 회차의 판매 중지 여부. 준비되지 않았으면 비어 있다. */
+    public Optional<Boolean> findSuspendedIfReady(long sessionId) {
+        return jdbc
+                .query(
+                        "SELECT suspended FROM session_stock WHERE session_id = ? AND status = 'READY'",
+                        (rs, row) -> rs.getBoolean(1),
+                        sessionId)
+                .stream()
+                .findFirst();
+    }
+
     public boolean isReady(long sessionId) {
         Integer ready = jdbc.queryForObject(
                 "SELECT COUNT(*) FROM session_stock WHERE session_id = ? AND status = 'READY'",
