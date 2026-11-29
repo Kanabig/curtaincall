@@ -1,13 +1,14 @@
 package io.github.kanabig.curtaincall.event.dto;
 
 import io.github.kanabig.curtaincall.event.entity.SaleSession;
+import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
 
 /**
- * SessionCreated·SessionUpdated payload. 부분 변경이 아니라 바뀐 뒤 전체 값이고 좌석 목록은 없다. 시각은 오프셋을 포함한 ISO-8601 문자열이다(소비자가
+ * SessionCreated·SessionUpdated·SessionSuspended payload. 부분 변경이 아니라 바뀐 뒤 전체 값이고 좌석 목록은 없다. compaction으로 마지막 레코드만 남아도 판매 중지를 알 수 있게 판매 상태를 항상 싣는다. 시각은 오프셋을 포함한 ISO-8601 문자열이다(소비자가
  * {@code OffsetDateTime.parse}로 읽는다).
  */
 public record SessionPayload(
@@ -18,11 +19,12 @@ public record SessionPayload(
         String saleOpenAt,
         List<PriceItem> prices,
         int admissionPerSecond,
-        int maxActiveUsers) {
+        int maxActiveUsers,
+        SaleState status) {
 
     public record PriceItem(String grade, int price) {}
 
-    public static SessionPayload of(SaleSession s, ZoneId zone) {
+    public static SessionPayload of(SaleSession s, ZoneId zone, Instant now) {
         return new SessionPayload(
                 s.id(),
                 s.performanceId(),
@@ -33,10 +35,11 @@ public record SessionPayload(
                         .map(p -> new PriceItem(p.grade(), p.price()))
                         .toList(),
                 s.admissionPerSecond(),
-                s.maxActiveUsers());
+                s.maxActiveUsers(),
+                SaleState.of(s.suspended(), s.saleOpenAt(), s.startAt(), now));
     }
 
-    private static String format(java.time.Instant instant, ZoneId zone) {
+    private static String format(Instant instant, ZoneId zone) {
         return DateTimeFormatter.ISO_OFFSET_DATE_TIME.format(OffsetDateTime.ofInstant(instant, zone));
     }
 }
