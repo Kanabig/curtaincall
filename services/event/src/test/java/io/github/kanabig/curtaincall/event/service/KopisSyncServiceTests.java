@@ -233,9 +233,14 @@ class KopisSyncServiceTests extends EventIntegrationTest {
 
         // 목록에 다시 나오지 않는 동안 실행마다 한 번씩 시도하다 세 번째 실패에서 FAILED가 된다
         syncService.sync("TEST");
+        assertThat(jdbc.queryForObject("SELECT detail_status FROM performance WHERE mt20id = 'PF305720'", String.class))
+                .isEqualTo("PENDING");
         syncService.sync("TEST");
         assertThat(jdbc.queryForObject("SELECT detail_status FROM performance WHERE mt20id = 'PF305720'", String.class))
                 .isEqualTo("FAILED");
+        assertThat(jdbc.queryForObject(
+                        "SELECT detail_attempts FROM performance WHERE mt20id = 'PF305720'", Integer.class))
+                .isEqualTo(3);
         SyncRun after = syncService.sync("TEST");
         assertThat(after.calls()).isEqualTo(3);
     }

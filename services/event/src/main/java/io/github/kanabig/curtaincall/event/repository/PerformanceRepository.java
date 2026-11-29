@@ -99,9 +99,10 @@ public class PerformanceRepository {
 
     /** 파싱에 실패한 공연의 시도 횟수를 올리고, maxAttempts에 닿으면 FAILED로 둔다. FAILED는 목록에서 다시 수정된 것으로 오기 전까지 대기열에 들어가지 않는다. */
     public void recordDetailFailure(String mt20id, int maxAttempts) {
+        // MySQL은 SET을 왼쪽부터 적용하므로 판정식의 detail_attempts는 이미 올라간 값이다
         jdbc.update(
                 "UPDATE performance SET detail_attempts = detail_attempts + 1,"
-                        + " detail_status = IF(detail_status = 'PENDING' AND detail_attempts + 1 >= ?, 'FAILED', detail_status)"
+                        + " detail_status = IF(detail_status = 'PENDING' AND detail_attempts >= ?, 'FAILED', detail_status)"
                         + " WHERE mt20id = ?",
                 maxAttempts,
                 mt20id);
