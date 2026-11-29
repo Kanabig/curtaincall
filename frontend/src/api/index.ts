@@ -1,6 +1,7 @@
 import { request, tokenStore } from './client'
 import type {
   AdminSession,
+  AssistResult,
   Candidate,
   KopisSyncStatus,
   Hold,
@@ -26,7 +27,9 @@ export function buildListQuery(f: PerformanceFilter, size = 20): string {
   const p = new URLSearchParams()
   for (const [k, v] of Object.entries(f)) {
     if (k === 'page') continue
-    if (typeof v === 'string' && v.trim() !== '') p.set(k, v.trim())
+    for (const item of Array.isArray(v) ? v : [v]) {
+      if (typeof item === 'string' && item.trim() !== '') p.append(k, item.trim())
+    }
   }
   p.set('page', String(f.page ?? 0))
   p.set('size', String(size))
@@ -34,9 +37,11 @@ export function buildListQuery(f: PerformanceFilter, size = 20): string {
 }
 
 export const api = {
-  performances: (f: PerformanceFilter) =>
-    request<Page<PerformanceItem>>(`/performances?${buildListQuery(f)}`),
+  performances: (f: PerformanceFilter, size?: number) =>
+    request<Page<PerformanceItem>>(`/performances?${buildListQuery(f, size)}`),
   performance: (id: string) => request<PerformanceDetail>(`/performances/${encodeURIComponent(id)}`),
+
+  searchAssist: (query: string) => request<AssistResult>('/search/assist', { method: 'POST', body: { query } }),
 
   enterQueue: (sessionId: string) =>
     request<QueueEntry>(`/queue/sessions/${sessionId}/entries`, { method: 'POST', auth: true }),

@@ -10,6 +10,7 @@ export function TopNav() {
         <Link to="/" className="brand">curtain<span>call</span></Link>
         <nav aria-label="주 메뉴">
           <NavLink to="/" end className="pc-only">홈</NavLink>
+          <NavLink to="/performances" className="pc-only">공연 목록</NavLink>
           {user && <NavLink to="/reservations" className="pc-only">예매 내역</NavLink>}
           {user?.role === 'ADMIN' && <NavLink to="/admin">관리</NavLink>}
           {user ? (

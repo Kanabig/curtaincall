@@ -129,7 +129,16 @@ class PerformanceQueryTests extends EventIntegrationTest {
             Integer maxPrice,
             String keyword) {
         return new Filter(
-                region == null ? null : List.of(region), genre, from, to, state, null, null, maxPrice, keyword, null);
+                region == null ? null : List.of(region),
+                genre == null ? null : List.of(genre),
+                from,
+                to,
+                state,
+                null,
+                null,
+                maxPrice,
+                keyword,
+                null);
     }
 
     JsonNode get(String path, Object... vars) {
@@ -173,6 +182,45 @@ class PerformanceQueryTests extends EventIntegrationTest {
         JsonNode first = get("/api/v1/performances").get("content");
         assertThat(first.get(0).get("state").asText()).isEqualTo("ONGOING");
         assertThat(first.get(2).get("state").asText()).isEqualTo("UPCOMING");
+    }
+
+    @Test
+    @DisplayName("장르는 여러 값이면 OR, 한 값이면 그 장르만")
+    void multipleGenres() {
+        sale("A", "a", "무용(서양/한국무용)", "서울", "공연중", "2026-11-01", "2027-01-31");
+        sale("B", "b", "대중무용", "서울", "공연중", "2026-11-02", "2027-01-31");
+        sale("C", "c", "뮤지컬", "서울", "공연중", "2026-11-03", "2027-01-31");
+
+        assertThat(names(get("/api/v1/performances?genre={g}", "대중무용"))).containsExactly("b");
+        assertThat(names(get("/api/v1/performances?genre={a}&genre={b}", "무용(서양/한국무용)", "대중무용")))
+                .containsExactly("a", "b");
+        assertThat(names(get("/api/v1/performances?genre={g}", "대중무용,뮤지컬"))).containsExactly("b", "c");
+        assertThat(names(get("/api/v1/performances?genre="))).hasSize(3);
+    }
+
+    @Test
+    @DisplayName("목록의 saleState·nextSaleOpenAt은 판매할 수 있는 회차 기준이다")
+    void listSaleFields() {
+        // 현재 2026-12-01T09:00+09:00(KST)
+        long open = sale("A", "a", "뮤지컬", "서울", "공연중", "2026-11-01", "2027-01-31");
+        long soon = sale("B", "b", "뮤지컬", "서울", "공연중", "2026-11-02", "2027-01-31");
+        long none = sale("C", "c", "뮤지컬", "서울", "공연중", "2026-11-03", "2027-01-31");
+        session(open, "2026-12-20 19:00:00", "2026-11-30 10:00:00", false, Map.of("S", 1000));
+        session(open, "2026-12-21 19:00:00", "2026-12-07 10:00:00", false, Map.of("S", 1000));
+        session(soon, "2026-12-20 19:00:00", "2026-12-09 10:00:00", false, Map.of("S", 2000));
+        session(soon, "2026-12-21 19:00:00", "2026-12-05 14:00:00", false, Map.of("VIP", 9000, "S", 3000));
+        session(soon, "2026-12-22 19:00:00", "2026-12-02 10:00:00", true, Map.of("S", 500));
+        session(none, "2026-11-20 19:00:00", "2026-11-01 10:00:00", false, Map.of("S", 1000));
+
+        JsonNode content = get("/api/v1/performances").get("content");
+        assertThat(content.get(0).get("saleState").asText()).isEqualTo("ON_SALE");
+        assertThat(content.get(0).get("nextSaleOpenAt").asText()).isEqualTo("2026-12-07T10:00:00+09:00");
+        assertThat(content.get(1).get("saleState").asText()).isEqualTo("SCHEDULED");
+        assertThat(content.get(1).get("nextSaleOpenAt").asText()).isEqualTo("2026-12-05T14:00:00+09:00");
+        assertThat(content.get(1).get("minPrice").asInt()).isEqualTo(2000);
+        assertThat(content.get(2).get("saleState").isNull()).isTrue();
+        assertThat(content.get(2).get("nextSaleOpenAt").isNull()).isTrue();
+        assertThat(content.get(2).get("minPrice").isNull()).isTrue();
     }
 
     @Test

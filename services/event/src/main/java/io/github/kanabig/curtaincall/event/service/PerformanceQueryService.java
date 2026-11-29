@@ -74,7 +74,8 @@ public class PerformanceQueryService {
         }
         Filter f = normalize(filter);
         Instant now = clock.instant();
-        return new PerformancePage(performances.list(f, page, size, now), page, size, performances.count(f, now));
+        return new PerformancePage(
+                performances.list(f, page, size, now, properties.zone()), page, size, performances.count(f, now));
     }
 
     private static Filter normalize(Filter f) {
@@ -86,13 +87,8 @@ public class PerformanceQueryService {
             throw new BusinessException(CommonErrorCode.INVALID_REQUEST, "FESTIVAL은 조건으로 쓸 수 없다");
         }
         return new Filter(
-                distinct(
-                        f.regions() == null
-                                ? null
-                                : f.regions().stream()
-                                        .map(PerformanceQueryService::blankToNull)
-                                        .toList()),
-                blankToNull(f.genre()),
+                distinct(stripped(f.regions())),
+                distinct(stripped(f.genres())),
                 f.from(),
                 f.to(),
                 f.state(),
@@ -101,6 +97,12 @@ public class PerformanceQueryService {
                 f.maxPrice(),
                 keyword,
                 f.sort());
+    }
+
+    private static List<String> stripped(List<String> values) {
+        return values == null
+                ? null
+                : values.stream().map(PerformanceQueryService::blankToNull).toList();
     }
 
     /** 빈 값을 빼고 중복을 없앤다. */

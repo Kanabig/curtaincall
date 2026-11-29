@@ -184,7 +184,7 @@ export default function SeatPage() {
 
   return (
     <section>
-      <p><Link to="/">← 목록</Link></p>
+      <p><Link to="/performances">← 목록</Link></p>
       <h1>좌석 선택</h1>
       <ul className="legend">
         {grades.map((g) => (

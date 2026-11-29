@@ -71,8 +71,7 @@ test('가입부터 결제, 예매 내역 취소까지', async ({ page }) => {
   })
 
   await test.step('공연을 검색해 상세로 들어가고 회차의 대기열로 간다', async () => {
-    await page.getByPlaceholder('공연명').fill(perf.name)
-    await page.getByRole('button', { name: '검색' }).click()
+    await page.goto(`/performances?keyword=${encodeURIComponent(perf.name)}`)
     await page.getByRole('link', { name: new RegExp(perf.name.slice(0, 10)) }).first().click()
     await expect(page.getByRole('heading', { name: perf.name })).toBeVisible()
     await page.locator(`a[href="/sessions/${sessionId}/queue"]`).click()
@@ -116,6 +115,30 @@ test('가입부터 결제, 예매 내역 취소까지', async ({ page }) => {
     await page.getByRole('link', { name: '← 예매 내역' }).click()
     await expect(page.getByText('취소됨')).toBeVisible()
   })
+})
+
+test('홈에서 장르로 들어가 조건을 고르고 지운다', async ({ page }) => {
+  await page.goto('/')
+  await expect(page.getByRole('heading', { name: '곧 열리는 판매' })).toBeVisible()
+  await page.getByRole('navigation', { name: '장르 바로가기' }).getByRole('link', { name: '뮤지컬' }).click()
+  const applied = page.getByRole('group', { name: '적용된 조건' })
+  await expect(applied.getByRole('button', { name: '뮤지컬 조건 지우기' })).toBeVisible()
+
+  await page.getByRole('button', { name: '지역', exact: true }).click()
+  await page.getByRole('group', { name: '지역 고르기' }).getByRole('button', { name: '제주' }).click()
+  await page.getByRole('group', { name: '뮤지컬 하위 분류' }).getByRole('button', { name: '내한' }).click()
+  await expect(page.getByText('검색된 결과가 없어요.')).toBeVisible()
+  await applied.getByRole('button', { name: '내한 조건 지우기' }).click()
+  await expect(applied.getByRole('button', { name: '내한 조건 지우기' })).toHaveCount(0)
+  await expect(applied.getByRole('button', { name: '제주 조건 지우기' })).toBeVisible()
+
+  await page.getByRole('button', { name: /^정렬/ }).click()
+  await page.getByRole('group', { name: '정렬 고르기' }).getByRole('button', { name: '종료 임박순' }).click()
+  await expect(page).toHaveURL(/sort=END/)
+  // 결과가 있으면 '모두 지우기', 없으면 '조건 모두 지우기'
+  await page.getByRole('button', { name: /모두 지우기$/ }).click()
+  await expect(applied.getByRole('button')).toHaveCount(0)
+  await expect(page).toHaveURL(/\/performances\?sort=END$/)
 })
 
 test('관리자는 관리 메뉴로 회차를 등록한다', async ({ page }) => {
