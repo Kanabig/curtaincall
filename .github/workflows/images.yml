@@ -54,6 +54,8 @@ jobs:
           context: ${{ matrix.context }}
           file: ${{ matrix.file }}
           build-args: SERVICE=${{ matrix.service }}
+          # 이름이 runtime인 단계(frontend)의 보안 업그레이드 레이어는 매번 다시 만든다
+          no-cache-filters: runtime
           load: true
           tags: scan/${{ matrix.name }}:ci
           cache-from: type=gha,scope=${{ matrix.name }}
@@ -122,6 +124,8 @@ jobs:
           context: ${{ matrix.context }}
           file: ${{ matrix.file }}
           build-args: SERVICE=${{ matrix.service }}
+          # 이름이 runtime인 단계(frontend)의 보안 업그레이드 레이어는 매번 다시 만든다
+          no-cache-filters: runtime
           push: true
           tags: |
             ${{ env.REGISTRY }}/${{ matrix.name }}:${{ github.sha }}
