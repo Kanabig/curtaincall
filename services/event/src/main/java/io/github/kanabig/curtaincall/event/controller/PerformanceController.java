@@ -30,7 +30,7 @@ public class PerformanceController {
     @GetMapping("/api/v1/performances")
     public PerformancePage list(
             @RequestParam(required = false) List<String> region,
-            @RequestParam(required = false) String genre,
+            @RequestParam(required = false) List<String> genre,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
             @RequestParam(required = false) PerformanceState state,

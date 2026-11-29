@@ -1,6 +1,10 @@
 export type PerformanceState = 'UPCOMING' | 'ONGOING' | 'ENDED'
 export type SaleState = 'SCHEDULED' | 'ON_SALE' | 'SUSPENDED' | 'CLOSED'
 
+export type Category = 'CHILD' | 'VISIT' | 'LICENSE' | 'CREATIVE' | 'DAEHAKRO' | 'FESTIVAL'
+export type ListSaleState = Extract<SaleState, 'ON_SALE' | 'SCHEDULED'>
+export type PerformanceSort = 'START' | 'END' | 'RECENT'
+
 export interface PerformanceItem {
   id: number
   name: string
@@ -12,6 +16,10 @@ export interface PerformanceItem {
   facilityName: string | null
   poster: string | null
   minPrice: number | null
+  categories: Category[]
+  saleState: ListSaleState | null
+  /** 판매 예정 회차 중 가장 이른 오픈 시각 */
+  nextSaleOpenAt: string | null
 }
 
 export interface Page<T> {
@@ -71,13 +79,28 @@ export interface UserInfo {
 
 export interface PerformanceFilter {
   keyword?: string
-  region?: string
-  genre?: string
+  region?: string[]
+  genre?: string[]
   from?: string
   to?: string
   state?: PerformanceState | ''
   maxPrice?: string
+  saleState?: ListSaleState[]
+  category?: Category[]
+  sort?: PerformanceSort
   page?: number
+}
+
+export interface AssistResult {
+  conditions: {
+    region: string | null
+    dateFrom: string | null
+    dateTo: string | null
+    genre: string | null
+    maxPrice: number | null
+    keyword: string | null
+  }
+  source: 'LLM' | 'FALLBACK' | 'MOCK'
 }
 
 export interface SessionBody {

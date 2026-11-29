@@ -2,6 +2,7 @@ import { Route, Routes } from 'react-router-dom'
 import { BottomNav, TopNav } from './components/Nav'
 import AdminPage from './pages/AdminPage'
 import CheckoutPage from './pages/CheckoutPage'
+import HomePage from './pages/HomePage'
 import LoginPage from './pages/LoginPage'
 import PerformanceDetailPage from './pages/PerformanceDetailPage'
 import OrderPage from './pages/OrderPage'
@@ -18,7 +19,8 @@ export default function App() {
       <TopNav />
       <main>
         <Routes>
-          <Route path="/" element={<PerformanceListPage />} />
+          <Route path="/" element={<HomePage />} />
+          <Route path="/performances" element={<PerformanceListPage />} />
           <Route path="/performances/:id" element={<PerformanceDetailPage />} />
           <Route path="/admin/*" element={<AdminPage />} />
           <Route path="/sessions/:sessionId/queue" element={<QueuePage />} />

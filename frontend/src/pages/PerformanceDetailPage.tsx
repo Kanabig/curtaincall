@@ -31,7 +31,7 @@ export default function PerformanceDetailPage() {
 
   return (
     <article>
-      <p><Link to="/">← 목록</Link></p>
+      <p><Link to="/performances">← 목록</Link></p>
       <div className="detail-head">
         {data.poster && <img src={data.poster} alt="" />}
         <div>

@@ -12,7 +12,7 @@ public final class PerformanceQueryDtos {
     /** 목록 조건. null이거나 빈 항목은 걸지 않는다. 목록 값은 항목 안에서 OR, 항목끼리는 AND다. */
     public record Filter(
             List<String> regions,
-            String genre,
+            List<String> genres,
             LocalDate from,
             LocalDate to,
             PerformanceState state,
@@ -33,7 +33,9 @@ public final class PerformanceQueryDtos {
             String facilityName,
             String poster,
             Integer minPrice,
-            List<Category> categories) {}
+            List<Category> categories,
+            SaleStateFilter saleState,
+            String nextSaleOpenAt) {}
 
     public record PerformancePage(List<PerformanceItem> content, int page, int size, long totalElements) {}
 

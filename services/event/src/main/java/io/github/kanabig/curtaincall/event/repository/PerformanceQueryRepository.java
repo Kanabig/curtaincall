@@ -13,6 +13,9 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -77,9 +80,9 @@ public class PerformanceQueryRepository {
                     .map(s -> saleStateCondition(s, now, args))
                     .collect(Collectors.joining(" OR ", " AND (", ")")));
         }
-        if (f.genre() != null) {
-            sb.append(" AND p.genre = ?");
-            args.add(f.genre());
+        if (f.genres() != null && !f.genres().isEmpty()) {
+            sb.append(" AND p.genre IN (" + "?,".repeat(f.genres().size() - 1) + "?)");
+            args.addAll(f.genres());
         }
         // 기간과 겹치는 공연
         if (f.from() != null) {
@@ -143,7 +146,7 @@ public class PerformanceQueryRepository {
         return s.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
     }
 
-    public List<PerformanceItem> list(Filter f, int page, int size, Instant now) {
+    public List<PerformanceItem> list(Filter f, int page, int size, Instant now, ZoneId zone) {
         Built q = listQuery(f, page, size, now);
         List<PerformanceItem> items = jdbc.query(
                 q.sql(),
@@ -158,26 +161,35 @@ public class PerformanceQueryRepository {
                         rs.getString("facility_name"),
                         rs.getString("poster"),
                         null,
-                        categories(rs)),
+                        categories(rs),
+                        null,
+                        null),
                 q.args().toArray());
         if (items.isEmpty()) {
             return items;
         }
-        Map<Long, Integer> min =
-                minPrices(items.stream().map(PerformanceItem::id).toList(), now);
+        Map<Long, Sale> sales = sales(items.stream().map(PerformanceItem::id).toList(), now);
         return items.stream()
-                .map(i -> new PerformanceItem(
-                        i.id(),
-                        i.name(),
-                        i.genre(),
-                        i.area(),
-                        i.state(),
-                        i.startDate(),
-                        i.endDate(),
-                        i.facilityName(),
-                        i.poster(),
-                        min.get(i.id()),
-                        i.categories()))
+                .map(i -> {
+                    Sale sale = sales.getOrDefault(i.id(), Sale.NONE);
+                    return new PerformanceItem(
+                            i.id(),
+                            i.name(),
+                            i.genre(),
+                            i.area(),
+                            i.state(),
+                            i.startDate(),
+                            i.endDate(),
+                            i.facilityName(),
+                            i.poster(),
+                            sale.minPrice(),
+                            i.categories(),
+                            sale.state(),
+                            sale.nextOpenAt() == null
+                                    ? null
+                                    : DateTimeFormatter.ISO_OFFSET_DATE_TIME.format(
+                                            OffsetDateTime.ofInstant(sale.nextOpenAt(), zone)));
+                })
                 .toList();
     }
 
@@ -186,17 +198,36 @@ public class PerformanceQueryRepository {
         return jdbc.queryForObject(q.sql(), Long.class, q.args().toArray());
     }
 
-    /** 공연별로 판매할 수 있는 회차의 최저 등급가. 회차가 없으면 키가 없다. */
-    private Map<Long, Integer> minPrices(List<Long> ids, Instant now) {
-        List<Object> args = new ArrayList<>(ids);
-        args.add(Timestamp.from(now));
+    /** 판매할 수 있는(중지·시작 전이 아닌) 회차에서 뽑은 목록용 값. 판매 상태 판정은 saleState 조건과 같다. */
+    private record Sale(Integer minPrice, SaleStateFilter state, Instant nextOpenAt) {
+        static final Sale NONE = new Sale(null, null, null);
+    }
+
+    /** 공연별 최저 등급가·판매 상태·다음 판매 오픈 시각을 한 번에 읽는다. 회차가 없으면 키가 없다. */
+    private Map<Long, Sale> sales(List<Long> ids, Instant now) {
+        Timestamp ts = Timestamp.from(now);
+        List<Object> args = new ArrayList<>();
+        args.add(ts);
+        args.add(ts);
+        args.addAll(ids);
+        args.add(ts);
         return jdbc
                 .query(
-                        "SELECT s.performance_id, MIN(pr.price) FROM session s"
-                                + " JOIN session_price pr ON pr.session_id = s.id"
+                        "SELECT s.performance_id, MIN(pr.price) AS min_price, MAX(s.sale_open_at <= ?) AS on_sale,"
+                                + " MIN(CASE WHEN s.sale_open_at > ? THEN s.sale_open_at END) AS next_open_at"
+                                + " FROM session s LEFT JOIN session_price pr ON pr.session_id = s.id"
                                 + " WHERE s.performance_id IN (" + "?,".repeat(ids.size() - 1) + "?)"
                                 + " AND s.suspended = FALSE AND s.start_at > ? GROUP BY s.performance_id",
-                        (rs, i) -> Map.entry(rs.getLong(1), rs.getInt(2)),
+                        (rs, i) -> {
+                            int price = rs.getInt("min_price");
+                            Integer minPrice = rs.wasNull() ? null : price;
+                            SaleStateFilter state =
+                                    rs.getBoolean("on_sale") ? SaleStateFilter.ON_SALE : SaleStateFilter.SCHEDULED;
+                            Timestamp next = rs.getTimestamp("next_open_at");
+                            return Map.entry(
+                                    rs.getLong("performance_id"),
+                                    new Sale(minPrice, state, next == null ? null : next.toInstant()));
+                        },
                         args.toArray())
                 .stream()
                 .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
