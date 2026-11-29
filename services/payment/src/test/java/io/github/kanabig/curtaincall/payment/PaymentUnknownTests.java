@@ -116,16 +116,10 @@ class PaymentUnknownTests extends PaymentIntegrationTest {
         String orderId = newOrderId();
         PG.hang = true;
         PG.hangMs = 2000;
-        // 첫 조회가 PG에 닿지 않도록 승인 명령 전에 슬롯을 모두 잡는다. 앞 테스트의 호출이 쥔 슬롯은 반환될 때까지 기다린다
-        int max = pgQueryBulkhead.getBulkheadConfig().getMaxConcurrentCalls();
+        // 첫 조회가 PG에 닿지 않도록 승인 명령 전에 슬롯을 모두 잡는다
         AtomicInteger permits = new AtomicInteger();
         try {
-            await().atMost(Duration.ofSeconds(5)).until(() -> {
-                while (pgQueryBulkhead.tryAcquirePermission()) {
-                    permits.incrementAndGet();
-                }
-                return permits.get() == max;
-            });
+            holdQueryPermits(permits);
             // 슬롯을 잡다 실패한 시도도 거절로 세므로 다 잡은 뒤에 읽는다
             double rejectedBefore = queryRejectedCount();
 
@@ -138,9 +132,7 @@ class PaymentUnknownTests extends PaymentIntegrationTest {
             assertThat(nextInquiryIsNull(orderId)).isFalse();
             assertThat(PG.cancelRequests()).isZero();
         } finally {
-            for (int i = 0; i < permits.get(); i++) {
-                pgQueryBulkhead.onComplete();
-            }
+            releaseQueryPermits(permits);
         }
         exhaustInquiryTime(orderId);
 
@@ -199,12 +191,19 @@ class PaymentUnknownTests extends PaymentIntegrationTest {
         assertThat(nextInquiryIsNull(orderId)).isTrue();
         assertThat(publishedTypes(orderId)).isEmpty();
 
-        deliver(approveCommand(orderId, "tok_approve"));
+        // 다시 시작한 조회가 시도 횟수를 올리기 전에 읽도록 슬롯을 잡아 둔다
+        AtomicInteger permits = new AtomicInteger();
+        try {
+            holdQueryPermits(permits);
+            deliver(approveCommand(orderId, "tok_approve"));
 
-        assertThat(nextInquiryIsNull(orderId)).isFalse();
-        assertThat(attempts(orderId)).isZero();
-        assertThat(status(orderId)).isEqualTo("UNKNOWN");
-        assertThat(PG.approvalRequestsFor(orderId)).isEqualTo(1);
+            assertThat(nextInquiryIsNull(orderId)).isFalse();
+            assertThat(attempts(orderId)).isZero();
+            assertThat(status(orderId)).isEqualTo("UNKNOWN");
+            assertThat(PG.approvalRequestsFor(orderId)).isEqualTo(1);
+        } finally {
+            releaseQueryPermits(permits);
+        }
     }
 
     /** 조회 시작 시각을 제한 시간(테스트 30s)보다 오래전으로 돌려, 다음 조회 miss에서 소진되게 한다. */
@@ -267,6 +266,23 @@ class PaymentUnknownTests extends PaymentIntegrationTest {
     private boolean nextInquiryIsNull(String orderId) {
         return Boolean.TRUE.equals(jdbc.queryForObject(
                 "SELECT next_inquiry_at IS NULL FROM payment WHERE order_id = ?", Boolean.class, orderId));
+    }
+
+    /** 조회 Bulkhead 슬롯을 모두 잡는다. 다른 호출이 쥔 슬롯은 반환될 때까지 기다린다. */
+    private void holdQueryPermits(AtomicInteger permits) {
+        int max = pgQueryBulkhead.getBulkheadConfig().getMaxConcurrentCalls();
+        await().atMost(Duration.ofSeconds(5)).until(() -> {
+            while (pgQueryBulkhead.tryAcquirePermission()) {
+                permits.incrementAndGet();
+            }
+            return permits.get() == max;
+        });
+    }
+
+    private void releaseQueryPermits(AtomicInteger permits) {
+        for (int i = 0; i < permits.get(); i++) {
+            pgQueryBulkhead.onComplete();
+        }
     }
 
     private double queryRejectedCount() {
