@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { api } from '../api'
 import { errorMessage } from '../api/client'
@@ -295,7 +295,16 @@ export default function PerformanceListPage() {
 
 function SearchBar({ sort, keyword }: { sort: string | null; keyword: string | null }) {
   const navigate = useNavigate()
-  const focus = (useLocation().state as { focusSearch?: boolean } | null)?.focusSearch
+  const location = useLocation()
+  const focus = (location.state as { focusSearch?: boolean } | null)?.focusSearch
+  // 응답을 기다리는 동안 화면을 벗어나거나 조건을 바꾸면 늦은 결과로 이동하지 않는다
+  const generation = useRef(0)
+  useEffect(
+    () => () => {
+      generation.current += 1
+    },
+    [location.key],
+  )
   const [text, setText] = useState(keyword ?? '')
   const [busy, setBusy] = useState(false)
 
@@ -304,6 +313,7 @@ function SearchBar({ sort, keyword }: { sort: string | null; keyword: string | n
     const q = text.trim()
     if (!q || busy) return
     setBusy(true)
+    const started = generation.current
     // search-assist가 응답하지 않아도 검색은 되어야 한다. 입력 전체를 공연명으로 찾는다
     let next = withParams(new URLSearchParams(), { keyword: q.slice(0, 100), sort })
     let fallback: string | undefined = q
@@ -315,6 +325,7 @@ function SearchBar({ sort, keyword }: { sort: string | null; keyword: string | n
       // 위에서 정한 공연명 검색을 쓴다
     }
     setBusy(false)
+    if (generation.current !== started) return
     navigate(`/performances?${next}`, { state: fallback ? { fallback } : null })
   }
 

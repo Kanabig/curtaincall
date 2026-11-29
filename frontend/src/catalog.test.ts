@@ -79,6 +79,16 @@ describe('말로 찾기 결과', () => {
     )
     expect(Object.fromEntries(p)).toEqual({ region: '서울특별시', genre: '뮤지컬', maxPrice: '50000', sort: 'RECENT' })
   })
+
+  it('하위 분류는 category로 채우고 그에 맞는 장르 칩이 선택된다', () => {
+    const conditions = { region: null, dateFrom: null, dateTo: null, genre: null, maxPrice: null, keyword: null }
+    const child = assistParams({ conditions: { ...conditions, categories: ['CHILD'] }, source: 'MOCK' }, null)
+    expect(child.getAll('category')).toEqual(['CHILD'])
+    expect(selectedGroup(child)?.key).toBe('child')
+    const visit = assistParams({ conditions: { ...conditions, genre: '뮤지컬', categories: ['VISIT'] }, source: 'LLM' }, null)
+    expect(selectedGroup(visit)?.key).toBe('musical')
+    expect(visit.getAll('category')).toEqual(['VISIT'])
+  })
 })
 
 describe('표기', () => {

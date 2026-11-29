@@ -177,6 +177,7 @@ export function assistParams(result: AssistResult, sort: string | null): URLSear
     keyword: c.keyword,
     region: c.region,
     genre: c.genre,
+    category: c.categories ?? null,
     from: c.dateFrom,
     to: c.dateTo,
     maxPrice: c.maxPrice == null ? null : String(c.maxPrice),

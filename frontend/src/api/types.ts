@@ -99,6 +99,7 @@ export interface AssistResult {
     genre: string | null
     maxPrice: number | null
     keyword: string | null
+    categories?: Category[] | null
   }
   source: 'LLM' | 'FALLBACK' | 'MOCK'
 }
