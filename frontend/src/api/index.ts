@@ -1,6 +1,8 @@
 import { request, tokenStore } from './client'
 import type {
   AdminSession,
+  Candidate,
+  KopisSyncStatus,
   Hold,
   Order,
   OrderDetail,
@@ -101,11 +103,16 @@ export const api = {
     }
   },
   admin: {
-    performances: (keyword = '') => {
-      const p = new URLSearchParams({ page: '0', size: '100' })
-      if (keyword.trim()) p.set('keyword', keyword.trim())
+    performances: (page = 0) => {
+      const p = new URLSearchParams({ page: String(page), size: '100' })
       return request<Page<PerformanceItem>>(`/admin/performances?${p}`, { auth: true })
     },
+    candidates: (keyword: string, page: number, size: number) => {
+      const p = new URLSearchParams({ page: String(page), size: String(size) })
+      if (keyword.trim()) p.set('keyword', keyword.trim())
+      return request<Page<Candidate>>(`/admin/performances/candidates?${p}`, { auth: true })
+    },
+    syncStatus: () => request<KopisSyncStatus>('/admin/kopis/sync', { auth: true }),
     registerPerformance: (kopisId: string) =>
       request<{ id: number; kopisId: string; name: string; venueId: string }>('/admin/performances', {
         method: 'POST',

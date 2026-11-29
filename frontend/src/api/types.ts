@@ -94,6 +94,41 @@ export interface AdminSession extends SessionBody {
   venueId: string
 }
 
+export type CandidateReason = 'PERFORMANCE_NOT_SYNCED' | 'HALL_UNKNOWN' | 'HALL_NO_SEAT_SCALE' | 'HALL_SEAT_SCALE_TOO_LARGE'
+
+export interface Candidate {
+  kopisId: string
+  name: string
+  facilityName: string | null
+  genre: string | null
+  state: PerformanceState
+  startDate: string
+  endDate: string
+  registered: boolean
+  performanceId: number | null
+  registrable: boolean
+  reason: CandidateReason | null
+}
+
+export interface KopisRun {
+  id: number
+  status: 'RUNNING' | 'SUCCESS' | 'PARTIAL' | 'FAILED' | 'SKIPPED'
+  /** calls·listed·detailsFetched는 실행이 끝날 때 기록된다 */
+  calls: number
+  listed: number
+  detailsFetched: number
+  error: string | null
+}
+
+export interface KopisSyncStatus {
+  /** false면 fixture 모드라 호출 수를 세지 않는다 */
+  metered: boolean
+  dailyLimit: number
+  remaining: number
+  syncMaxCalls: number
+  lastRun: KopisRun | null
+}
+
 export type QueueEntry =
   | { status: 'WAITING'; position: number; ahead: number; etaSeconds: number; pollAfterMs: number }
   | { status: 'SOLD_OUT'; position: number; ahead: number; pollAfterMs: number }
