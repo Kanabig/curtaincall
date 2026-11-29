@@ -51,5 +51,9 @@ curtaincall:
     base-url: http://localhost:8081
     connect-timeout: 1s
     read-timeout: 3s
+  event:
+    base-url: http://localhost:8082
+    connect-timeout: 1s
+    read-timeout: 3s
   notification:
     from: no-reply@curtaincall.local

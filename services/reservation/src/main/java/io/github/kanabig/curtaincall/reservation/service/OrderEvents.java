@@ -63,6 +63,7 @@ class OrderEvents {
         payload.put("orderId", order.orderId());
         payload.put("userId", order.userId());
         payload.put("sessionId", order.sessionId());
+        payload.put("seatIds", order.seatIds());
         payload.put("amount", order.amount());
         outbox.append(OrderTopicsConfig.ORDER_TOPIC, order.orderId(), "OrderRefunded", payload);
     }
