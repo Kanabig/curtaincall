@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
 import { adminToken, createSession, ensurePerformance, seatMap } from './api'
 
 const CELL = 14
@@ -19,7 +19,20 @@ async function logout(page: Page) {
   await expect(page.getByRole('link', { name: '로그인' })).toBeVisible()
 }
 
-// datetime-local 입력용 KST 시각(YYYY-MM-DDTHH:mm)
+/** 달력에서 날짜를 고르고 시간을 입력한다. value는 'YYYY-MM-DDTHH:mm'. */
+async function pickDateTime(page: Page, form: Locator, label: string, value: string) {
+  const [date, time] = value.split('T')
+  const [y, m, d] = date.split('-').map(Number)
+  await form.getByRole('button', { name: new RegExp(`^${label} 날짜`) }).click()
+  const calendar = form.getByRole('dialog', { name: `${label} 날짜 고르기` })
+  while (!(await calendar.getByText(`${y}년 ${m}월`, { exact: true }).isVisible())) {
+    await calendar.getByRole('button', { name: '다음 달' }).click()
+  }
+  await calendar.getByRole('button', { name: new RegExp(`^${y}년 ${m}월 ${d}일 `) }).click()
+  await form.getByLabel(`${label} 시간`).fill(time)
+}
+
+// 화면 입력용 KST 시각(YYYY-MM-DDTHH:mm)
 function kst(offsetMs: number): string {
   const p = new Intl.DateTimeFormat('sv-SE', {
     timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false,
@@ -113,14 +126,17 @@ test('관리자는 관리 메뉴로 회차를 등록한다', async ({ page }) =>
   await page.getByRole('link', { name: '관리', exact: true }).click()
   await expect(page.getByRole('heading', { name: '관리', exact: true })).toBeVisible()
 
-  await page.locator('.admin select').selectOption(String(perf.id))
-  await expect(page.getByRole('heading', { name: '회차 추가' })).toBeVisible()
-  const before = await page.locator('.admin .sessions > li').count()
+  await page.getByRole('link', { name: '회차 관리', exact: true }).click()
+  await page.getByLabel('판매 공연').selectOption(String(perf.id))
+  const form = page.getByRole('complementary', { name: '회차 추가' })
+  await expect(form).toBeVisible()
+  const rows = page.locator('.session-table tbody tr')
+  const before = await rows.count()
 
-  // 시각은 KST 기준 입력. 오픈은 사흘 뒤, 공연은 닷새 뒤라 다른 시험과 겹치지 않는다
-  await page.getByLabel('공연 일시(KST)').last().fill(kst(5 * 86400_000))
-  await page.getByLabel('판매 오픈(KST)').last().fill(kst(3 * 86400_000))
-  await page.getByRole('button', { name: '회차 등록' }).click()
+  // 시각은 KST 기준. 오픈은 사흘 뒤, 공연은 닷새 뒤라 다른 시험과 겹치지 않는다
+  await pickDateTime(page, form, '공연 일시', kst(5 * 86400_000))
+  await pickDateTime(page, form, '판매 오픈', kst(3 * 86400_000))
+  await form.getByRole('button', { name: '회차 등록' }).click()
   await expect(page.getByText('회차를 등록했습니다.')).toBeVisible()
-  await expect(page.locator('.admin .sessions > li')).toHaveCount(before + 1)
+  await expect(rows).toHaveCount(before + 1)
 })

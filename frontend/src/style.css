@@ -27,10 +27,46 @@ dt { color: var(--muted); }
 .radio { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); min-height: var(--touch); }
 .source, footer, .hint { color: var(--muted); font: var(--text-sub); }
 
-.admin section { margin-bottom: var(--space-6); }
-.admin form { display: flex; flex-direction: column; gap: var(--space-2); max-width: 420px; }
+.admin form:not(.filters) { display: flex; flex-direction: column; gap: var(--space-3); max-width: 420px; }
 .admin label { display: flex; flex-direction: column; gap: var(--space-1); }
-.admin .ok { color: var(--success-fg); }
+.admin-tabs { display: flex; gap: var(--space-4); margin-bottom: var(--space-4); border-bottom: 1px solid var(--line); }
+.admin-tabs a { display: inline-flex; align-items: center; min-height: var(--touch); color: var(--ink-2); text-decoration: none; }
+.admin-tabs a[aria-current='page'] { color: var(--ink); font-weight: 800; box-shadow: inset 0 -2px var(--accent); }
+.sync { margin-bottom: var(--space-4); }
+.sync-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-3); }
+.banner { display: flex; flex-direction: column; gap: var(--space-1); margin: var(--space-3) 0; padding: var(--space-3) var(--space-4); border-radius: var(--radius-md); background: var(--surface); }
+.banner-success { background: var(--success-bg); color: var(--success-fg); }
+.banner-warn { background: var(--accent-soft); color: var(--accent-soft-fg); }
+.banner-danger { background: var(--danger-bg); color: var(--danger); }
+.actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.admin-table { width: 100%; border-collapse: collapse; background: var(--surface); }
+.admin-table th, .admin-table td { padding: var(--space-3); border-bottom: 1px solid var(--line); text-align: left; vertical-align: middle; }
+.admin-table .badge { white-space: nowrap; }
+.perf-select { max-width: 420px; }
+.session-layout { display: flex; flex-direction: column; gap: var(--space-4); }
+.session-layout > * { min-width: 0; }
+.session-form fieldset { min-width: 0; display: flex; flex-direction: column; gap: var(--space-2); margin: 0; padding: 0; border: 0; }
+.session-form .datetime { flex-direction: row; flex-wrap: wrap; align-items: start; }
+.datepicker { position: relative; }
+.calendar { position: absolute; z-index: 2; top: calc(100% + var(--space-1)); left: 0; box-sizing: border-box; width: min(320px, calc(100vw - 64px)); padding: var(--space-2); border: 1px solid var(--line-2); border-radius: var(--radius-lg); background: var(--surface); }
+.calendar-head { display: flex; justify-content: space-between; align-items: center; }
+.calendar-grid { display: grid; grid-template-columns: repeat(7, 1fr); justify-items: center; align-items: center; }
+.calendar-grid button { min-width: 0; width: 100%; padding: 0; border-color: transparent; font: var(--text-body); }
+.calendar-grid button[aria-pressed='true'] { background: var(--accent); color: var(--surface); font-weight: 800; }
+.calendar-grid button:disabled { background: none; border-color: transparent; color: var(--muted-2); }
+.modal { box-sizing: border-box; width: min(480px, calc(100vw - 32px)); padding: var(--space-5); border: 0; border-radius: var(--radius-lg); }
+.modal::backdrop { background: rgb(28 25 23 / 50%); }
+.modal .actions { justify-content: flex-end; }
+/* 좁은 화면에서는 표의 한 행을 카드처럼 쌓는다 */
+@media (max-width: 767px) {
+  .admin-table thead { display: none; }
+  .admin-table tr, .admin-table td { display: block; }
+  .admin-table tr { padding: var(--space-2) 0; border-bottom: 1px solid var(--line-2); }
+  .admin-table td { padding: var(--space-1) var(--space-3); border: 0; }
+}
+@media (min-width: 1280px) {
+  .session-layout { display: grid; grid-template-columns: minmax(0, 1fr) 360px; align-items: start; }
+}
 .queue { text-align: center; padding: var(--space-6) 0; }
 .queue .big { font-size: 26px; font-weight: 800; margin: var(--space-2) 0; }
 .seat-scroll { overflow: auto; max-height: 70vh; border: 1px solid var(--line); background: var(--surface); }

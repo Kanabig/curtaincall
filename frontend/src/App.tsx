@@ -20,7 +20,7 @@ export default function App() {
         <Routes>
           <Route path="/" element={<PerformanceListPage />} />
           <Route path="/performances/:id" element={<PerformanceDetailPage />} />
-          <Route path="/admin" element={<AdminPage />} />
+          <Route path="/admin/*" element={<AdminPage />} />
           <Route path="/sessions/:sessionId/queue" element={<QueuePage />} />
           <Route path="/sessions/:sessionId/seats" element={<SeatPage />} />
           <Route path="/sessions/:sessionId/checkout" element={<CheckoutPage />} />

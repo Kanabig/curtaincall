@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { defaultPrices, gradeDefaults, isEditLocked, pricesFromGrades, parsePrices, toLocalKst, toOffsetKst } from './admin'
+import { blockedSummary, defaultPrices, filterCandidates, gradeDefaults, quotaShortage, isEditLocked, pricesFromGrades, parsePrices, toLocalKst, toOffsetKst } from './admin'
 
 describe('isEditLocked', () => {
   const open = '2026-12-01T20:00:00+09:00'
@@ -61,5 +61,34 @@ describe('gradeDefaults', () => {
   it('첫 회차에 있는 등급만 채우고 나머지는 빈 칸', () => {
     expect(gradeDefaults(['R석', 'S석'], [{ prices: [{ grade: 'R석', price: 99000 }] }])).toEqual({ 'R석': '99000', 'S석': '' })
     expect(gradeDefaults(['R석'], [])).toEqual({ 'R석': '' })
+  })
+})
+
+describe('등록 후보', () => {
+  const rows = [
+    { registered: false, registrable: true, reason: null },
+    { registered: false, registrable: false, reason: 'HALL_NO_SEAT_SCALE' as const },
+    { registered: false, registrable: false, reason: 'HALL_NO_SEAT_SCALE' as const },
+    { registered: false, registrable: false, reason: 'HALL_UNKNOWN' as const },
+    { registered: true, registrable: true, reason: null },
+  ]
+  it('등록한 공연은 가능·불가 필터에서 뺀다', () => {
+    expect(filterCandidates(rows, 'all')).toHaveLength(5)
+    expect(filterCandidates(rows, 'registrable')).toHaveLength(1)
+    expect(filterCandidates(rows, 'blocked')).toHaveLength(3)
+  })
+  it('판매 불가 사유별 건수', () => {
+    expect(blockedSummary(rows)).toBe('판매 불가 3건: 객석 수 없음 2, 공연장 정보 없음 1')
+    expect(blockedSummary([rows[0]])).toBeNull()
+  })
+})
+
+describe('quotaShortage', () => {
+  it('상한보다 적으면 부족, 0이면 소진, fixture는 해당 없음', () => {
+    const s = { metered: true, syncMaxCalls: 60 }
+    expect(quotaShortage({ ...s, remaining: 60 })).toBeNull()
+    expect(quotaShortage({ ...s, remaining: 59 })).toBe('low')
+    expect(quotaShortage({ ...s, remaining: 0 })).toBe('exhausted')
+    expect(quotaShortage({ ...s, metered: false, remaining: 0 })).toBeNull()
   })
 })
