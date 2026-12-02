@@ -108,3 +108,9 @@ console.log(`SHA ${process.env.GIT_SHA ?? '미지정'} · 컨텍스트 ${RUNS}�
 console.log(`canvas 전체 그리기(ms)      ${fmt(draws)}`)
 console.log(`끌어서 이동 프레임 간격(ms)       ${fmt(frames)}, 33ms 초과 ${over33}`)
 console.log(`클릭→재그리기 완료(ms)       ${fmt(clicks)}`)
+
+// 측정값이 하나도 없으면 PASS처럼 보이지 않게 실패로 끝낸다
+if (draws.length === 0 || frames.length === 0 || clicks.length === 0) {
+  console.error(`측정 실패: draws ${draws.length}, frames ${frames.length}, clicks ${clicks.length}`)
+  process.exit(1)
+}
