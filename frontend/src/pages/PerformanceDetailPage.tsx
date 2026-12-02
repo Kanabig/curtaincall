@@ -1,15 +1,20 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { api } from '../api'
 import { ApiError, errorMessage } from '../api/client'
-import type { PerformanceDetail } from '../api/types'
+import type { PerformanceDetail, SessionItem, VenueInfo } from '../api/types'
+import { CATEGORY_LABEL } from '../catalog'
 import { Badge } from '../components/ui'
-import { SALE_LABEL, SALE_TONE, STATE_LABEL, formatDateTime, won } from '../format'
+import { STATE_LABEL, won } from '../format'
+import { cardOf, formatOpenCountdown, groupByDay, minPrice, slotLabel } from '../sessionCards'
+
+type Tab = 'info' | 'venue'
 
 export default function PerformanceDetailPage() {
   const { id = '' } = useParams()
   const [data, setData] = useState<PerformanceDetail | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [tab, setTab] = useState<Tab>('info')
 
   useEffect(() => {
     let stale = false
@@ -29,47 +34,178 @@ export default function PerformanceDetailPage() {
   if (error) return <p role="alert" className="error">{error}</p>
   if (!data) return <p>불러오는 중</p>
 
+  const price = minPrice(data.sessions)
   return (
-    <article>
-      <p><Link to="/performances">← 목록</Link></p>
-      <div className="detail-head">
-        {data.poster && <img src={data.poster} alt="" />}
-        <div>
-          <h1>{data.name}</h1>
-          <dl>
-            <dt>장르</dt><dd>{data.genre ?? '-'}</dd>
-            <dt>공연장</dt><dd>{[data.area, data.facilityName].filter(Boolean).join(' ') || '-'}</dd>
-            <dt>기간</dt><dd>{data.startDate} ~ {data.openRun ? '오픈런' : data.endDate} ({STATE_LABEL[data.state]})</dd>
-            <dt>러닝타임</dt><dd>{data.runtime || '-'}</dd>
-            <dt>관람 연령</dt><dd>{data.age || '-'}</dd>
-          </dl>
+    <div className="detail-layout">
+      <article className="detail-main">
+        <p><Link to="/performances">← 목록</Link></p>
+        <div className="detail-head">
+          {data.poster ? <img src={data.poster} alt="" /> : <div className="poster-empty" aria-hidden="true" />}
+          <div className="detail-summary">
+            <span className="detail-genre">{data.genre ?? '공연'}</span>
+            {data.categories.length > 0 && (
+              <span className="badges">
+                {data.categories.map((c) => <Badge key={c}>{CATEGORY_LABEL[c]}</Badge>)}
+              </span>
+            )}
+            <h1>{data.name}</h1>
+            <dl>
+              <dt>장소</dt><dd>{[data.facilityName, data.area && `(${data.area})`].filter(Boolean).join(' ') || '-'}</dd>
+              <dt>기간</dt>
+              <dd>
+                {data.startDate} ~ {data.openRun ? '오픈런' : data.endDate} ({STATE_LABEL[data.state]})
+                {data.dateGuidance && <> · {data.dateGuidance}</>}
+              </dd>
+              <dt>관람시간</dt><dd>{data.runtime || '-'}</dd>
+              <dt>관람연령</dt><dd>{data.age || '-'}</dd>
+              {data.cast && <><dt>출연</dt><dd>{data.cast}</dd></>}
+              {data.producer && <><dt>제작사</dt><dd>{data.producer}</dd></>}
+              <dt>가격</dt><dd><strong>{price !== null ? `${won(price)}부터` : (data.priceGuidance ?? '-')}</strong></dd>
+            </dl>
+          </div>
         </div>
-      </div>
 
-      <h2>회차</h2>
-      {data.sessions.length === 0 && <p>판매 중인 회차가 없습니다.</p>}
-      <ul className="sessions">
-        {data.sessions.map((s) => (
-          <li key={s.id} className="card">
-            <div>
-              <strong>{formatDateTime(s.startAt)}</strong>
-              <Badge tone={SALE_TONE[s.saleState]}>{SALE_LABEL[s.saleState]}</Badge>
-              {s.saleState === 'SCHEDULED' && <span>오픈 {formatDateTime(s.saleOpenAt)}</span>}
-              {(s.saleState === 'ON_SALE' || s.saleState === 'SCHEDULED') && (
-                <Link to={`/sessions/${s.id}/queue`} className="btn btn-primary">{s.saleState === 'ON_SALE' ? '예매하기' : '대기열 입장'}</Link>
+        <div role="tablist" aria-label="상세 정보" className="tabs">
+          <TabButton current={tab} name="info" onPick={setTab}>공연정보</TabButton>
+          <TabButton current={tab} name="venue" onPick={setTab}>공연장</TabButton>
+        </div>
+        {tab === 'info' && (
+          <div role="tabpanel" id="panel-info" aria-labelledby="tab-info" className="intro">
+            {data.introImages.length === 0 ? (
+              <p className="empty-box">등록된 소개 이미지가 없어요.</p>
+            ) : (
+              data.introImages.map((src, i) => <img key={src} src={src} loading="lazy" alt={`공연 소개 이미지 ${i + 1}`} />)
+            )}
+          </div>
+        )}
+        {tab === 'venue' && (
+          <div role="tabpanel" id="panel-venue" aria-labelledby="tab-venue">
+            <VenuePanel name={data.facilityName} venue={data.venue} />
+          </div>
+        )}
+        <p className="source">공연 정보 출처: 공연예정·상세 정보는 공연예술통합전산망(KOPIS). 회차·좌석·가격은 curtaincall 판매 정보입니다.</p>
+      </article>
+
+      <aside aria-label="예매" className="booking-panel">
+        <Sessions sessions={data.sessions} />
+      </aside>
+    </div>
+  )
+}
+
+function TabButton({ current, name, onPick, children }: { current: Tab; name: Tab; onPick: (t: Tab) => void; children: string }) {
+  return (
+    <button
+      type="button"
+      role="tab"
+      id={`tab-${name}`}
+      aria-selected={current === name}
+      aria-controls={`panel-${name}`}
+      onClick={() => onPick(name)}
+    >
+      {children}
+    </button>
+  )
+}
+
+const yn = (v: boolean | null | undefined, yes: string, no: string) => (v === null || v === undefined ? null : v ? yes : no)
+
+function safeUrl(url: string): string | null {
+  const u = /^https?:\/\//i.test(url) ? url : `https://${url}`
+  try {
+    const parsed = new URL(u)
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:' ? parsed.href : null
+  } catch {
+    return null
+  }
+}
+
+function VenuePanel({ name, venue }: { name: string | null; venue: VenueInfo | null }) {
+  if (!venue) return <p className="empty-box">공연장 정보를 아직 받지 못했어요.</p>
+  const a = venue.accessibility
+  const access = a
+    ? [yn(a.elevator, '엘리베이터 있음', '엘리베이터 없음'), yn(a.parking, '장애인 주차 있음', '장애인 주차 없음'), yn(a.restroom, '장애인 화장실 있음', '장애인 화장실 없음'), yn(a.ramp, '경사로 있음', '경사로 없음')]
+        .filter(Boolean)
+        .join(' · ')
+    : ''
+  const m = venue.amenities
+  const amenities = m
+    ? ([[m.cafe, '카페'], [m.restaurant, '식당'], [m.store, '편의점'], [m.playroom, '놀이방'], [m.nursingRoom, '수유실']] as const)
+        .filter(([on]) => on)
+        .map(([, label]) => label)
+        .join(' · ')
+    : ''
+  const site = venue.website ? safeUrl(venue.website) : null
+  return (
+    <div className="card venue">
+      {name && <strong>{name}</strong>}
+      <dl>
+        <dt>주차</dt><dd>{yn(venue.parkingLot, '가능', '불가') ?? '-'}</dd>
+        <dt>장애인 시설</dt><dd>{access || '-'}</dd>
+        <dt>편의시설</dt><dd>{amenities || '-'}</dd>
+        <dt>전화</dt><dd>{venue.phone ? <a href={`tel:${venue.phone.replace(/[^\d+]/g, '')}`}>{venue.phone}</a> : '-'}</dd>
+        <dt>홈페이지</dt><dd>{site ? <a href={site} target="_blank" rel="noopener noreferrer">{venue.website}</a> : '-'}</dd>
+      </dl>
+      <p className="hint">휠체어석이 있어도 공연장 장애인 시설이 없을 수 있어요. 방문 전 공연장에 확인해 주세요.</p>
+    </div>
+  )
+}
+
+function Sessions({ sessions }: { sessions: SessionItem[] }) {
+  const days = useMemo(() => groupByDay(sessions), [sessions])
+  const [picked, setPicked] = useState<string | null>(null)
+  const [now, setNow] = useState(() => Date.now())
+  const day = days.find((d) => d.key === picked) ?? days[0]
+  const ticking = day?.sessions.some((s) => s.saleState === 'SCHEDULED') ?? false
+
+  useEffect(() => {
+    if (!ticking) return
+    const t = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(t)
+  }, [ticking])
+
+  return (
+    <>
+      <h2>날짜와 회차</h2>
+      {days.length === 0 && <p>예매할 수 있는 회차가 없습니다.</p>}
+      {days.length > 0 && (
+        <div role="group" aria-label="공연 날짜" className="day-chips">
+          {days.map((d) => (
+            <button key={d.key} type="button" aria-pressed={d === day} onClick={() => setPicked(d.key)}>{d.label}</button>
+          ))}
+        </div>
+      )}
+      <ul className="session-cards">
+        {day?.sessions.map((s) => {
+          const c = cardOf(s)
+          const left = (Date.parse(s.saleOpenAt) - now) / 1000
+          return (
+            <li key={s.id} className={`session-card${c.action.kind === 'primary' ? ' on' : ''}`}>
+              <div className="session-top">
+                <strong>{slotLabel(s.startAt)}</strong>
+                <span className={`state state-${c.tone}`}>{c.stateLabel}</span>
+              </div>
+              <div className="session-sub">
+                <span>{s.prices.map((p) => `${p.grade} ${won(p.price)}`).join(' · ')}</span>
+              </div>
+              {c.note && <p className="session-note">{c.note}</p>}
+              {c.countdown && (
+                <p className="countdown" aria-label="오픈까지 남은 시간">
+                  <span>오픈까지</span> <strong>{formatOpenCountdown(left)}</strong>
+                </p>
               )}
-            </div>
-            <table>
-              <tbody>
-                {s.prices.map((p) => (
-                  <tr key={p.grade}><td>{p.grade}</td><td>{won(p.price)}</td></tr>
-                ))}
-              </tbody>
-            </table>
-          </li>
-        ))}
+              {c.action.enabled ? (
+                <Link to={`/sessions/${s.id}/queue`} className={`btn ${c.action.kind === 'primary' ? 'btn-primary' : 'btn-outline'}`}>
+                  {c.action.label}
+                </Link>
+              ) : (
+                <button type="button" className="btn" disabled>{c.action.label}</button>
+              )}
+            </li>
+          )
+        })}
       </ul>
-      <p className="source">공연 정보 출처: 공연예정·상세 정보는 공연예술통합전산망(KOPIS). 회차·좌석·가격은 curtaincall 판매 정보입니다.</p>
-    </article>
+      <p className="hint">1인 회차당 4매 · 공연 전날 23:59까지 전액 환불</p>
+    </>
   )
 }

@@ -2,6 +2,7 @@
 @import './styles/components.css';
 @import './styles/catalog.css';
 @import './styles/orders.css';
+@import './styles/booking.css';
 
 :root { font: var(--text-body); color: var(--ink); background: var(--bg); }
 body { margin: 0; padding-bottom: var(--bottom-nav-h); }
@@ -15,12 +16,8 @@ a:hover { color: var(--accent-dark); }
 .pager { display: flex; gap: var(--space-3); justify-content: center; align-items: center; margin: var(--space-4) 0; }
 .form-card { display: flex; flex-direction: column; gap: var(--space-4); max-width: 440px; margin: var(--space-6) auto; padding: var(--space-6); }
 .error { color: var(--danger); }
-.detail-head { display: flex; gap: var(--space-4); flex-wrap: wrap; }
-.detail-head img { width: 220px; border-radius: var(--radius-md); }
 dl { display: grid; grid-template-columns: auto 1fr; gap: var(--space-1) var(--space-3); }
 dt { color: var(--muted); }
-.sessions { list-style: none; padding: 0; display: flex; flex-direction: column; gap: var(--space-3); }
-.sessions li > div { display: flex; gap: var(--space-3); align-items: center; flex-wrap: wrap; }
 .radio { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); min-height: var(--touch); }
 .source, footer, .hint { color: var(--muted); font: var(--text-sub); }
 
@@ -64,10 +61,5 @@ dt { color: var(--muted); }
 @media (min-width: 1280px) {
   .session-layout { display: grid; grid-template-columns: minmax(0, 1fr) 360px; align-items: start; }
 }
-.queue { text-align: center; padding: var(--space-6) 0; }
-.queue .big { font-size: 26px; font-weight: 800; margin: var(--space-2) 0; }
-.seat-scroll { overflow: auto; max-height: 70vh; border: 1px solid var(--line); background: var(--surface); }
-.seat-scroll canvas { display: block; cursor: pointer; }
 .legend { list-style: none; padding: 0; display: flex; flex-wrap: wrap; gap: var(--space-3); font: var(--text-sub); }
 .legend i { display: inline-block; width: 10px; height: 10px; margin-right: var(--space-1); }
-.seat-bar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--space-3); padding: var(--space-3) 0; position: sticky; bottom: var(--bottom-nav-h); background: var(--bg); }

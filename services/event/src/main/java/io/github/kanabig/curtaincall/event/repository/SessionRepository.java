@@ -95,11 +95,10 @@ public class SessionRepository {
                         s.suspended()));
     }
 
-    /** 공연의 판매할 수 있는 회차(중지되지 않았고 아직 시작 전). 시작 시각순이고 가격표를 함께 읽는다. */
-    public List<SaleSession> findSellable(long performanceId, Instant now) {
+    /** 공연의 아직 시작 전인 회차(판매 중지 회차 포함). 시작 시각순이고 가격표를 함께 읽는다. */
+    public List<SaleSession> findUpcoming(long performanceId, Instant now) {
         List<SaleSession> sessions = jdbc.query(
-                SELECT + " WHERE s.performance_id = ? AND s.suspended = FALSE AND s.start_at > ?"
-                        + " ORDER BY s.start_at, s.id",
+                SELECT + " WHERE s.performance_id = ? AND s.start_at > ? ORDER BY s.start_at, s.id",
                 (rs, i) -> new SaleSession(
                         rs.getLong("id"),
                         rs.getLong("performance_id"),

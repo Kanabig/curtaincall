@@ -2,43 +2,60 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { api } from '../api'
 import { ApiError, errorMessage } from '../api/client'
-import type { Hold, SeatStatus } from '../api/types'
+import type { Hold, SeatInfo, SeatStatus } from '../api/types'
+import { Modal } from '../components/Modal'
 import SeatCanvas, { gradeColor } from '../components/SeatCanvas'
 import { Button } from '../components/ui'
 import { entryTokens } from '../entryToken'
 import { won } from '../format'
 import { holdStore } from '../holdStore'
-import {
-  MAX_SEATS,
-  acceptStatus,
-  buildLayout,
-  formatCountdown,
-  remainingSeconds,
-  stateOf,
-  toSets,
-  toggleSeat,
-} from '../seatGrid'
-import type { SeatInfo } from '../api/types'
+import { MAX_SEATS, acceptStatus, buildLayout, formatCountdown, remainingSeconds, stateOf, toSets, toggleSeat } from '../seatGrid'
+import { floorsOf, needsSectionPicker, quotaLeft, rebase, sectionsOf, seatLabel, summarize } from '../seatSections'
+import { useSessionTitle } from '../sessionInfo'
 
 const STATUS_POLL_MS = 2000
+
+/** 이 회차에 이미 예매한 좌석 수(취소된 예매는 제외). 한도 표시용이라 못 읽어도 0으로 둔다. 한도는 서버가 지킨다. */
+async function loadBooked(sessionId: string): Promise<number> {
+  let booked = 0
+  for (let page = 0; page < 5; page++) {
+    const r = await api.reservations(page)
+    for (const x of r.items) if (String(x.sessionId) === sessionId && x.status !== 'CANCELLED') booked += x.seatIds.length
+    if (page + 1 >= r.totalPages) break
+  }
+  return booked
+}
 
 export default function SeatPage() {
   const { sessionId = '' } = useParams()
   const navigate = useNavigate()
+  const session = useSessionTitle(sessionId)
   const [seats, setSeats] = useState<SeatInfo[] | null>(null)
   const [status, setStatus] = useState<SeatStatus | null>(null)
   const statusRef = useRef<SeatStatus | null>(null)
   const [selected, setSelected] = useState<number[]>([])
+  const selectedRef = useRef<number[]>([])
   const [storedHold, setHold] = useState<Hold | null>(() => holdStore.get(sessionId))
   const [message, setMessage] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [now, setNow] = useState(() => Date.now())
+  const [booked, setBooked] = useState(0)
+  const [sectionKey, setSectionKey] = useState<string | null>(null)
+  const [pickerOpen, setPickerOpen] = useState(true)
+  const [floorSel, setFloorSel] = useState<number | null>(null)
+  const [expiryAck, setExpiryAck] = useState(false)
+  const [lostIds, setLostIds] = useState<number[]>([])
+
+  const chooseSeats = useCallback((next: number[]) => {
+    selectedRef.current = next
+    setSelected(next)
+  }, [])
 
   const backToQueue = useCallback(
-    (notice: string) => {
+    () => {
       entryTokens.clear(sessionId)
       holdStore.set(sessionId, null)
-      navigate(`/sessions/${sessionId}/queue`, { replace: true, state: { notice } })
+      navigate(`/sessions/${sessionId}/queue`, { replace: true, state: { expired: true } })
     },
     [sessionId, navigate],
   )
@@ -47,13 +64,10 @@ export default function SeatPage() {
   useEffect(() => {
     const entry = entryTokens.get(sessionId)
     if (!entry) {
-      backToQueue('입장 시간이 만료되었습니다. 대기열에 다시 진입해 주세요.')
+      backToQueue()
       return
     }
-    const t = setTimeout(
-      () => backToQueue('입장 시간이 만료되었습니다. 대기열에 다시 진입해 주세요.'),
-      Math.max(0, entry.expiresAt - Date.now()),
-    )
+    const t = setTimeout(backToQueue, Math.max(0, entry.expiresAt - Date.now()))
     return () => clearTimeout(t)
   }, [sessionId, backToQueue])
 
@@ -63,6 +77,9 @@ export default function SeatPage() {
       .seatMap(sessionId)
       .then((s) => !stale && setSeats(s))
       .catch((e) => !stale && setMessage(errorMessage(e)))
+    loadBooked(sessionId)
+      .then((n) => !stale && setBooked(n))
+      .catch(() => undefined)
     return () => {
       stale = true
     }
@@ -74,11 +91,18 @@ export default function SeatPage() {
       if (!acceptStatus(statusRef.current, next)) return
       statusRef.current = next
       setStatus(next)
+      // 고르고 있던 좌석을 다른 사람이 먼저 잡았으면 그 좌석만 뺀다
+      const taken = new Set([...next.held, ...next.sold])
+      const lost = selectedRef.current.filter((id) => taken.has(id))
+      if (lost.length > 0) {
+        chooseSeats(selectedRef.current.filter((id) => !taken.has(id)))
+        setLostIds(lost)
+      }
     } catch (e) {
       if (e instanceof ApiError && e.status < 500) setMessage(errorMessage(e))
       // 5xx·네트워크 오류는 다음 주기에 다시 가져온다
     }
-  }, [sessionId])
+  }, [sessionId, chooseSeats])
 
   useEffect(() => {
     let stopped = false
@@ -103,57 +127,69 @@ export default function SeatPage() {
   const hold = storedHold && Date.parse(storedHold.expiresAt) > now ? storedHold : null
   const holdExpired = storedHold !== null && hold === null
   useEffect(() => {
-    if (holdExpired) {
-      holdStore.set(sessionId, null)
-    }
+    if (holdExpired) holdStore.set(sessionId, null)
   }, [holdExpired, sessionId])
 
-  const layout = useMemo(() => (seats ? buildLayout(seats) : null), [seats])
   const sets = useMemo(() => toSets(status), [status])
+  const sections = useMemo(() => (seats ? sectionsOf(seats, sets) : []), [seats, sets])
+  const picker = needsSectionPicker(sections)
+  // 구역이 하나면 고를 것이 없다
+  const activeKey = picker ? sectionKey : (sections[0]?.key ?? null)
+  const active = sections.find((s) => s.key === activeKey) ?? null
+  const rebased = useMemo(() => (active ? rebase(active.seats) : null), [active])
+  const layout = useMemo(() => (rebased ? buildLayout(rebased.seats) : null), [rebased])
+  const rowLabels = useMemo(() => {
+    const m = new Map<number, string>()
+    for (const s of rebased?.seats ?? []) if (!m.has(s.y)) m.set(s.y, `${s.row}열`)
+    return m
+  }, [rebased])
   const selectedSet = useMemo(() => new Set(selected), [selected])
   const mine = useMemo(() => new Set(hold?.seatIds ?? []), [hold])
   const grades = useMemo(() => [...new Set((seats ?? []).map((s) => s.grade))], [seats])
+  const bySeat = useMemo(() => new Map((seats ?? []).map((s) => [s.seatId, s])), [seats])
+  const left = quotaLeft(booked, selected.length)
 
-  const onPick = useCallback(
-    (seatId: number) => {
-      if (!layout || hold) return
-      const seat = layout.index.get(seatId)
-      if (!seat) return
-      const r = toggleSeat(selected, seatId, stateOf(sets, seatId))
-      setSelected(r.selected)
-      setMessage(
-        r.rejected === 'LIMIT'
-          ? `회차당 최대 ${MAX_SEATS}매까지 선택할 수 있습니다.`
-          : r.rejected === 'UNAVAILABLE'
-            ? '이미 선택할 수 없는 좌석입니다.'
-            : null,
-      )
-    },
-    [layout, hold, selected, sets],
-  )
+  const onPick = (seatId: number) => {
+    if (!seats || hold) return
+    const r = toggleSeat(selected, seatId, stateOf(sets, seatId), MAX_SEATS - booked)
+    chooseSeats(r.selected)
+    setLostIds([])
+    setMessage(
+      r.rejected === 'LIMIT'
+        ? booked > 0
+          ? `이 회차는 1인 ${MAX_SEATS}매까지예요. 이미 예매한 ${booked}석과 고른 ${selected.length}석을 합쳐 ${MAX_SEATS}매라 더 고를 수 없어요.`
+          : `이 회차는 1인 ${MAX_SEATS}매까지예요.`
+        : r.rejected === 'UNAVAILABLE'
+          ? '이미 선택할 수 없는 좌석이에요.'
+          : null,
+    )
+  }
 
   const reserve = async () => {
     const entry = entryTokens.get(sessionId)
-    if (!entry) return backToQueue('입장 시간이 만료되었습니다. 대기열에 다시 진입해 주세요.')
+    if (!entry) return backToQueue()
     setBusy(true)
     setMessage(null)
     try {
       const h = await api.hold(sessionId, selected, entry.token)
       holdStore.set(sessionId, h)
       setHold(h)
-      setSelected([])
+      chooseSeats([])
+      setExpiryAck(false)
       setNow(Date.now())
       void refreshStatus()
     } catch (e) {
       if (e instanceof ApiError && e.code === 'ENTRY_TOKEN_INVALID') {
-        backToQueue(errorMessage(e))
+        backToQueue()
         return
       }
       if (e instanceof ApiError && e.code === 'SEAT_ALREADY_HELD') {
         // 충돌한 좌석을 선택에서 빼고 판매 상태를 바로 다시 받는다
         const lost = new Set(Array.isArray(e.problem.seatIds) ? (e.problem.seatIds as number[]) : [])
-        setSelected((prev) => prev.filter((id) => !lost.has(id)))
+        chooseSeats(selectedRef.current.filter((id) => !lost.has(id)))
+        setLostIds([...lost])
         void refreshStatus()
+        return
       }
       setMessage(errorMessage(e))
     } finally {
@@ -177,51 +213,176 @@ export default function SeatPage() {
     }
   }
 
-  if (!layout) return message ? <p role="alert" className="error">{message}</p> : <p>좌석 배치를 불러오는 중</p>
-
-  const total = selected.reduce((sum, id) => sum + (layout.index.get(id)?.price ?? 0), 0)
+  const back = session ? `/performances/${session.performanceId}` : '/performances'
   const entryLeft = remainingSeconds(entryTokens.get(sessionId)?.expiresAt ?? 0, now)
 
-  return (
-    <section>
-      <p><Link to="/performances">← 목록</Link></p>
-      <h1>좌석 선택</h1>
-      <ul className="legend">
-        {grades.map((g) => (
-          <li key={g}><i style={{ background: gradeColor(grades, g) }} />{g} {won(layout.seats.find((s) => s.grade === g)?.price ?? 0)}</li>
-        ))}
-        <li><i style={{ background: '#d6336c' }} />내 선택</li>
-        <li><i style={{ background: '#1a8f3c' }} />내 점유</li>
-        <li><i style={{ background: '#e5c07b' }} />점유 중</li>
-        <li><i style={{ background: '#9a9a9a' }} />판매됨</li>
-      </ul>
-      <p className="hint">입장 가능 시간 {formatCountdown(entryLeft)} · 한 회차에 최대 {MAX_SEATS}매</p>
-      {holdExpired && <p role="alert" className="error">점유 시간이 끝나 좌석이 해제되었습니다.</p>}
-      {message && <p role="alert" className="error">{message}</p>}
-      <SeatCanvas layout={layout} sets={sets} selected={selectedSet} mine={mine} grades={grades} onPick={onPick} />
-      <div className="seat-bar">
-        {hold ? (
-          <>
-            <span>점유한 좌석 {hold.seatIds.length}석 · 남은 시간 <strong>{formatCountdown(remainingSeconds(Date.parse(hold.expiresAt), now))}</strong></span>
-            <span>
-              <button disabled={busy} onClick={() => void release()}>점유 해제</button>{' '}
-              <Button variant="primary" disabled={busy} onClick={() => navigate(`/sessions/${sessionId}/checkout`)}>결제하기</Button>
-            </span>
-          </>
-        ) : (
-          <>
-            <span>
-              선택 {selected.length}/{MAX_SEATS}석 {selected.length > 0 && `· ${won(total)}`}
-              {selected.length > 0 && ` (${selected.map((id) => seatLabel(layout.index.get(id))).join(', ')})`}
-            </span>
-            <Button variant="primary" disabled={busy || selected.length === 0} onClick={() => void reserve()}>좌석 점유</Button>
-          </>
-        )}
-      </div>
-    </section>
-  )
-}
+  if (!seats) return message ? <p role="alert" className="error">{message}</p> : <p>좌석 배치를 불러오는 중</p>
+  if (sections.length === 0) return <p>이 회차의 좌석 배치가 아직 없어요.</p>
 
-function seatLabel(s: SeatInfo | undefined): string {
-  return s ? `${s.floor}층 ${s.section}구역 ${s.row}열 ${s.number}번` : ''
+  const chosen = selected.map((id) => bySeat.get(id)).filter((s): s is SeatInfo => Boolean(s))
+  const total = chosen.reduce((sum, s) => sum + s.price, 0)
+  const floors = floorsOf(sections)
+  const floorNow = floors.find((f) => f.floor === (floorSel ?? active?.floor ?? floors[0]?.floor)) ?? floors[0]
+  const lostText = lostIds.length > 0 ? `${lostIds.map((id) => (bySeat.get(id) ? seatLabel(bySeat.get(id)!) : '')).filter(Boolean).join(', ')}을(를) 다른 분이 먼저 잡았어요. 그 좌석만 빠졌어요.` : null
+  const showPicker = picker && (pickerOpen || !active)
+
+  return (
+    <div className="seat-page">
+      <header className="seat-header">
+        <Link to={back} aria-label="공연 상세로">←</Link>
+        <div>
+          <h1>좌석 선택</h1>
+          {session && <span>{session.title}</span>}
+        </div>
+        <span className="entry-time">입장 시간 {formatCountdown(entryLeft)}</span>
+      </header>
+
+      {picker && active && !pickerOpen && (
+        <button type="button" className="section-fold" aria-expanded="false" aria-label={`층과 구역 다시 고르기, 지금 ${active.floor}층 ${active.section}구역`} onClick={() => setPickerOpen(true)}>
+          <span>{active.floor}층</span>
+          <strong>{active.section}구역</strong>
+          <span>{active.left}석 남음</span>
+          <span className="fold-action">구역 바꾸기 ▾</span>
+        </button>
+      )}
+
+      <div className="seat-layout">
+        <section className="seat-main" aria-label={active ? `${active.floor}층 ${active.section}구역 좌석` : '좌석'}>
+          {active && layout ? (
+            <>
+              <div className="stage">무대</div>
+              <SeatCanvas
+                key={active.key}
+                layout={layout}
+                sets={sets}
+                selected={selectedSet}
+                mine={mine}
+                grades={grades}
+                rowLabels={rowLabels}
+                origin={{ x: rebased?.minX ?? 0, y: rebased?.minY ?? 0 }}
+                hint="마우스 휠로 확대·축소, 끌어서 이동. 터치는 두 손가락으로 벌리거나 두 번 탭해 확대해요."
+                onPick={onPick}
+              />
+              <ul className="legend">
+                {grades.length > 1 ? (
+                  grades.map((g) => (
+                    <li key={g}><i style={{ background: gradeColor(grades, g) }} />{g} {won(seats?.find((s) => s.grade === g)?.price ?? 0)}</li>
+                  ))
+                ) : (
+                  <li><i style={{ background: 'var(--seat-ok)' }} />선택 가능</li>
+                )}
+                <li><i style={{ background: 'var(--accent)' }} />선택함</li>
+                <li><i style={{ background: 'var(--seat-sold)' }} />판매됨</li>
+                <li><i className="lg-wheel" />휠체어석</li>
+                <li><i className="lg-held" />점유 중</li>
+                {hold && <li><i style={{ background: '#15803d' }} />내 점유</li>}
+              </ul>
+            </>
+          ) : (
+            <p className="empty-box">층과 구역을 골라 주세요.</p>
+          )}
+        </section>
+
+        <aside className="seat-side" aria-label="층, 구역, 선택한 좌석">
+          {showPicker && (
+            <div className="section-picker">
+              {floors.length > 1 && (
+                <div role="group" aria-label="층" className="floor-tabs">
+                  {floors.map((f) => (
+                    <button key={f.floor} type="button" aria-pressed={f.floor === floorNow?.floor} onClick={() => setFloorSel(f.floor)}>
+                      <strong>{f.floor}층</strong>
+                      <span>{f.left}석 남음</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+              {floorNow && (
+                <>
+                  <p className="picker-title">
+                    <strong>{floorNow.floor}층</strong> <span>{floorNow.left}석 남음 · 구역을 골라 주세요</span>
+                  </p>
+                  <div className="stage small">무대</div>
+                  <div className="section-grid">
+                    {floorNow.sections.map((s) => (
+                      <button
+                        key={s.key}
+                        type="button"
+                        aria-pressed={s.key === activeKey}
+                        aria-label={`${s.floor}층 ${s.section}구역 ${s.left}석 남음${s.key === activeKey ? ' 선택함' : ''}`}
+                        onClick={() => {
+                          setSectionKey(s.key)
+                          setPickerOpen(false)
+                        }}
+                      >
+                        <strong>{s.section}</strong>
+                        <span>{s.left}석</span>
+                      </button>
+                    ))}
+                  </div>
+                </>
+              )}
+            </div>
+          )}
+
+          <div className="selection">
+            {hold ? (
+              <>
+                <p className="sel-head"><strong>점유한 좌석 {hold.seatIds.length}석</strong> <span>남은 시간 <strong>{formatCountdown(remainingSeconds(Date.parse(hold.expiresAt), now))}</strong></span></p>
+                <div className="sel-actions">
+                  <button type="button" className="btn" disabled={busy} onClick={() => void release()}>점유 해제</button>
+                  <Button variant="primary" disabled={busy} onClick={() => navigate(`/sessions/${sessionId}/checkout`)}>결제하기</Button>
+                </div>
+              </>
+            ) : (
+              <>
+                <p className="sel-head">
+                  <strong>선택한 좌석</strong>{' '}
+                  <span>
+                    {booked > 0 && `예매 ${booked}석 · `}선택 {selected.length}석 · 남은 {left}매
+                  </span>
+                </p>
+                {chosen.length === 0 && <p className="hint">고른 좌석이 없어요.</p>}
+                <ul className="sel-list">
+                  {chosen.map((s) => (
+                    <li key={s.seatId}><span>{seatLabel(s)} · {s.grade}</span><span>{won(s.price)}</span></li>
+                  ))}
+                </ul>
+                {chosen.length > 0 && <p className="sel-total"><span>합계</span> <strong>{won(total)}</strong></p>}
+                <p className="sel-summary hint">{summarize(chosen)}</p>
+                <Button variant="primary" className="btn-block" disabled={busy || selected.length === 0} onClick={() => void reserve()}>
+                  {selected.length > 0 ? `${selected.length}석 선택 완료` : '좌석을 골라 주세요'}
+                </Button>
+                <p className="hint">선택 완료하면 좌석을 5분 동안 다른 사람이 고를 수 없어요.</p>
+              </>
+            )}
+          </div>
+        </aside>
+      </div>
+
+      {(lostText || message) && <div role="status" className="seat-toast">{lostText ?? message}</div>}
+      {holdExpired && !expiryAck && (
+        <Modal
+          title="좌석 점유 시간이 지났어요"
+          role="alertdialog"
+          onClose={() => {
+            setExpiryAck(true)
+            setHold(null)
+          }}
+        >
+          <p>고른 좌석을 5분 안에 결제하지 않아 좌석이 풀렸어요. 남은 입장 시간 안에 다시 골라 주세요.</p>
+          <div className="actions">
+            <Button
+              variant="primary"
+              onClick={() => {
+                setExpiryAck(true)
+                setHold(null)
+              }}
+            >
+              좌석 다시 고르기
+            </Button>
+          </div>
+        </Modal>
+      )}
+    </div>
+  )
 }

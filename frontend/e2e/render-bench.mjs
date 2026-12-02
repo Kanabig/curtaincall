@@ -17,7 +17,7 @@ const sold = seats.filter((s) => [1, 3, 7].includes(s.seatId % 10)).map((s) => s
 const freeSeats = seats.filter((s) => ![0, 5, 1, 3, 7].includes(s.seatId % 10))
 
 const pct = (a, p) => [...a].sort((x, y) => x - y)[Math.min(a.length - 1, Math.ceil((p / 100) * a.length) - 1)]
-const fmt = (a) => `n=${a.length} p50 ${pct(a, 50).toFixed(1)} / p95 ${pct(a, 95).toFixed(1)} / max ${Math.max(...a).toFixed(1)}`
+const fmt = (a) => a.length === 0 ? 'n=0 (측정값 없음)' : `n=${a.length} p50 ${pct(a, 50).toFixed(1)} / p95 ${pct(a, 95).toFixed(1)} / max ${Math.max(...a).toFixed(1)}`
 
 const browser = await chromium.launch()
 const draws = [], frames = [], clicks = []
@@ -44,33 +44,46 @@ for (let run = 0; run < RUNS; run++) {
   await page.waitForTimeout(4500)
   draws.push(...(await page.evaluate(() => performance.getEntriesByName('seat-draw').map((e) => e.duration))))
 
-  // 3초 동안 스크롤하며 프레임 간격을 잰다
-  const gaps = await page.evaluate(async () => {
-    const box = document.querySelector('.seat-scroll')
-    const gaps = []
+  // 휠로 확대한 뒤 3초 동안 끌어서 이동하며 프레임 간격을 잰다
+  const pane = await page.locator('.seatpane').boundingBox()
+  await page.mouse.move(pane.x + pane.width / 2, pane.y + pane.height / 2)
+  await page.mouse.wheel(0, -600)
+  await page.waitForTimeout(300)
+  await page.evaluate(() => {
+    window.__gaps = []
+    window.__run = true
     let last = performance.now()
-    const t0 = last
-    await new Promise((done) => {
-      const step = (now) => {
-        gaps.push(now - last)
-        last = now
-        const p = (now - t0) / 3000
-        box.scrollTop = p * (box.scrollHeight - box.clientHeight)
-        box.scrollLeft = p * (box.scrollWidth - box.clientWidth)
-        p < 1 ? requestAnimationFrame(step) : done()
-      }
-      requestAnimationFrame(step)
-    })
-    return gaps.slice(1)
+    const step = (now) => {
+      window.__gaps.push(now - last)
+      last = now
+      if (window.__run) requestAnimationFrame(step)
+    }
+    requestAnimationFrame(step)
+  })
+  await page.mouse.down()
+  const t0 = Date.now()
+  while (Date.now() - t0 < 3000) {
+    const p = (Date.now() - t0) / 3000
+    await page.mouse.move(pane.x + pane.width * (0.8 - 0.6 * p), pane.y + pane.height * (0.8 - 0.6 * p))
+  }
+  await page.mouse.up()
+  const gaps = await page.evaluate(() => {
+    window.__run = false
+    return window.__gaps.slice(1)
   })
   frames.push(...gaps)
 
   // 좌석 클릭 → 재그리기 완료까지. 화면 맨 위로 돌려 두고 보이는 좌석 4개를 차례로 누른다
-  await page.evaluate(() => { const b = document.querySelector('.seat-scroll'); b.scrollTop = 0; b.scrollLeft = 0 })
+  await page.getByRole('button', { name: '전체 보기' }).click()
+  const canvasBox = await page.getByLabel('좌석 배치도').boundingBox()
+  const contentW = Number(await page.getByLabel('좌석 배치도').getAttribute('data-content-w'))
+  const gutter = Number(await page.getByLabel('좌석 배치도').getAttribute('data-gutter'))
+  const k = canvasBox.width / contentW
   await page.evaluate(() => {
     window.__clickMs = []
-    const c = document.querySelector('canvas')
-    c.addEventListener('click', () => {
+    const c = document.querySelector('.seatpane')
+    // 좌석 선택은 pane이 pointer를 capture한 pointerup에서 일어난다. pane의 핸들러보다 먼저(capture) 잰다
+    c.addEventListener('pointerup', () => {
       const t = performance.now()
       const n = performance.getEntriesByName('seat-draw').length
       const poll = () => {
@@ -82,7 +95,7 @@ for (let run = 0; run < RUNS; run++) {
     }, true)
   })
   for (const s of freeSeats.filter((s) => s.y < 30 && s.x < 50).slice(0, 4)) {
-    await page.getByLabel('좌석 배치도').click({ position: { x: s.x * CELL + CELL / 2, y: s.y * CELL + CELL / 2 } })
+    await page.getByLabel('좌석 배치도').click({ position: { x: (gutter + s.x * CELL + CELL / 2) * k, y: (s.y * CELL + CELL / 2) * k } })
     await page.waitForTimeout(300)
   }
   clicks.push(...(await page.evaluate(() => window.__clickMs)))
@@ -93,5 +106,11 @@ await browser.close()
 const over33 = frames.filter((g) => g > 33).length
 console.log(`SHA ${process.env.GIT_SHA ?? '미지정'} · 컨텍스트 ${RUNS}회 · ${SIDE}x${SIDE} 격자, 점유 ${held.length}·판매 ${sold.length}`)
 console.log(`canvas 전체 그리기(ms)      ${fmt(draws)}`)
-console.log(`스크롤 프레임 간격(ms)       ${fmt(frames)}, 33ms 초과 ${over33}`)
+console.log(`끌어서 이동 프레임 간격(ms)       ${fmt(frames)}, 33ms 초과 ${over33}`)
 console.log(`클릭→재그리기 완료(ms)       ${fmt(clicks)}`)
+
+// 측정값이 하나도 없으면 PASS처럼 보이지 않게 실패로 끝낸다
+if (draws.length === 0 || frames.length === 0 || clicks.length === 0) {
+  console.error(`측정 실패: draws ${draws.length}, frames ${frames.length}, clicks ${clicks.length}`)
+  process.exit(1)
+}

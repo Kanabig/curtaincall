@@ -89,11 +89,21 @@ test('가입부터 결제, 예매 내역 취소까지', async ({ page }) => {
     const seats = await seatMap(sessionId)
     expect(seats.length).toBeGreaterThan(0)
     const s = seats[0]
+    // 구역이 여럿이면 그 좌석이 있는 구역을 먼저 고른다
+    const sectionButton = page.getByRole('button', { name: new RegExp(`^${s.floor}층 ${s.section}구역`) })
+    if (await sectionButton.count()) await sectionButton.click()
+    const canvas = page.getByLabel('좌석 배치도')
+    await expect(canvas).toBeVisible()
+    const attr = async (name: string) => Number(await canvas.getAttribute(name))
     await expect(async () => {
       if (!(await page.getByText(/점유한 좌석 1석/).isVisible())) {
-        await page.getByLabel('좌석 배치도').click({ position: { x: s.x * CELL + CELL / 2, y: s.y * CELL + CELL / 2 } })
-        await expect(page.getByText(/선택 1\/4석/)).toBeVisible({ timeout: 2000 })
-        await page.getByRole('button', { name: '좌석 점유' }).click()
+        const box = (await canvas.boundingBox())!
+        const k = box.width / (await attr('data-content-w'))
+        const x = ((await attr('data-gutter')) + (s.x - (await attr('data-origin-x'))) * CELL + CELL / 2) * k
+        const y = ((s.y - (await attr('data-origin-y'))) * CELL + CELL / 2) * k
+        await canvas.click({ position: { x, y } })
+        await expect(page.getByText(/선택 1석/)).toBeVisible({ timeout: 2000 })
+        await page.getByRole('button', { name: '1석 선택 완료' }).click()
       }
       await expect(page.getByText(/점유한 좌석 1석/)).toBeVisible({ timeout: 5000 })
     }).toPass({ timeout: 90_000 })
