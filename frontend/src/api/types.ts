@@ -66,6 +66,26 @@ export interface PerformanceDetail {
   /** 회차 등록 때 가격을 받아야 하는 등급. 안내문을 읽지 못한 공연은 빈 목록 */
   grades: string[]
   sessions: SessionItem[]
+  cast: string | null
+  producer: string | null
+  introImages: string[]
+  categories: Category[]
+  venue: VenueInfo | null
+}
+
+/** 공연장 시설. 확인되지 않은 항목은 null */
+export interface VenueInfo {
+  phone: string | null
+  website: string | null
+  parkingLot: boolean | null
+  accessibility: { elevator: boolean | null; parking: boolean | null; restroom: boolean | null; ramp: boolean | null } | null
+  amenities: {
+    cafe: boolean | null
+    restaurant: boolean | null
+    store: boolean | null
+    playroom: boolean | null
+    nursingRoom: boolean | null
+  } | null
 }
 
 export interface TokenResponse {

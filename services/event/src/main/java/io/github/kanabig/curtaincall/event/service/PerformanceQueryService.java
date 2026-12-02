@@ -125,7 +125,7 @@ public class PerformanceQueryService {
     public PerformanceDetail get(long id) {
         var row = performances.find(id).orElseThrow(() -> new BusinessException(EventErrorCode.PERFORMANCE_NOT_FOUND));
         Instant now = clock.instant();
-        List<SessionItem> items = sessions.findSellable(id, now).stream()
+        List<SessionItem> items = sessions.findUpcoming(id, now).stream()
                 .map(s -> new SessionItem(
                         s.id(),
                         format(s.startAt()),

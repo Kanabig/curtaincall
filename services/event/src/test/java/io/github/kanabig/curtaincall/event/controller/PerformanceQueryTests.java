@@ -343,7 +343,7 @@ class PerformanceQueryTests extends EventIntegrationTest {
     }
 
     @Test
-    @DisplayName("상세: KOPIS 정보와 판매할 수 있는 회차, 등급별 가격. 중지·종료 회차는 빠진다")
+    @DisplayName("상세: KOPIS 정보와 시작 전 회차, 등급별 가격. 중지 회차는 SUSPENDED로 남고 지난 회차는 빠진다")
     void detail() {
         long id = sale("A", "오페라의 유령", "뮤지컬", "서울", "공연중", "2026-11-01", "2027-01-31");
         jdbc.update(
@@ -351,7 +351,7 @@ class PerformanceQueryTests extends EventIntegrationTest {
         long later =
                 session(id, "2026-12-25 19:00:00", "2026-12-10 10:00:00", false, Map.of("VIP", 150000, "S", 80000));
         long open = session(id, "2026-12-20 19:00:00", "2026-11-30 10:00:00", false, Map.of("S", 70000));
-        session(id, "2026-12-22 19:00:00", "2026-11-30 10:00:00", true, Map.of("S", 70000));
+        long stopped = session(id, "2026-12-22 19:00:00", "2026-11-30 10:00:00", true, Map.of("S", 70000));
         session(id, "2026-11-25 19:00:00", "2026-11-01 10:00:00", false, Map.of("S", 70000));
 
         JsonNode d = get("/api/v1/performances/" + id);
@@ -361,14 +361,16 @@ class PerformanceQueryTests extends EventIntegrationTest {
         assertThat(d.get("runtime").asText()).isEqualTo("2시간");
         assertThat(d.get("relates").get(0).get("name").asText()).isEqualTo("예매처");
         JsonNode sessions = d.get("sessions");
-        assertThat(sessions).hasSize(2);
+        assertThat(sessions).hasSize(3);
         assertThat(sessions.get(0).get("id").asLong()).isEqualTo(open);
         assertThat(sessions.get(0).get("saleState").asText()).isEqualTo("ON_SALE");
-        assertThat(sessions.get(1).get("id").asLong()).isEqualTo(later);
-        assertThat(sessions.get(1).get("saleState").asText()).isEqualTo("SCHEDULED");
-        assertThat(sessions.get(1).get("prices").get(0).get("grade").asText()).isEqualTo("VIP");
-        assertThat(sessions.get(1).get("prices").get(0).get("price").asInt()).isEqualTo(150000);
-        assertThat(sessions.get(1).get("startAt").asText()).isEqualTo("2026-12-25T19:00:00+09:00");
+        assertThat(sessions.get(1).get("id").asLong()).isEqualTo(stopped);
+        assertThat(sessions.get(1).get("saleState").asText()).isEqualTo("SUSPENDED");
+        assertThat(sessions.get(2).get("id").asLong()).isEqualTo(later);
+        assertThat(sessions.get(2).get("saleState").asText()).isEqualTo("SCHEDULED");
+        assertThat(sessions.get(2).get("prices").get(0).get("grade").asText()).isEqualTo("VIP");
+        assertThat(sessions.get(2).get("prices").get(0).get("price").asInt()).isEqualTo(150000);
+        assertThat(sessions.get(2).get("startAt").asText()).isEqualTo("2026-12-25T19:00:00+09:00");
 
         assertThat(rest.getForEntity("/api/v1/performances/9999", JsonNode.class)
                         .getStatusCode())

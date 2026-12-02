@@ -63,11 +63,11 @@ export function stateOf(sets: StatusSets, seatId: number): SeatState {
 
 export type ToggleResult = { selected: number[]; rejected: 'LIMIT' | 'UNAVAILABLE' | null }
 
-/** 선택 토글. 점유·판매 좌석은 고를 수 없고, 4매를 넘기면 거절한다. */
-export function toggleSeat(selected: number[], seatId: number, state: SeatState): ToggleResult {
+/** 선택 토글. 점유·판매 좌석은 고를 수 없고, limit(이미 예매한 좌석을 뺀 남은 매수)를 넘기면 거절한다. */
+export function toggleSeat(selected: number[], seatId: number, state: SeatState, limit = MAX_SEATS): ToggleResult {
   if (selected.includes(seatId)) return { selected: selected.filter((id) => id !== seatId), rejected: null }
   if (state !== 'FREE') return { selected, rejected: 'UNAVAILABLE' }
-  if (selected.length >= MAX_SEATS) return { selected, rejected: 'LIMIT' }
+  if (selected.length >= limit) return { selected, rejected: 'LIMIT' }
   return { selected: [...selected, seatId], rejected: null }
 }
 

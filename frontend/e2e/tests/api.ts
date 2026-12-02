@@ -47,7 +47,7 @@ export async function createSession(admin: string, performanceId: number, openIn
   return id
 }
 
-export async function seatMap(sessionId: number): Promise<{ seatId: number; x: number; y: number }[]> {
+export async function seatMap(sessionId: number): Promise<{ seatId: number; floor: number; section: string; x: number; y: number }[]> {
   const r = await call('GET', `/sessions/${sessionId}/seat-map`)
   return r.json ?? []
 }
