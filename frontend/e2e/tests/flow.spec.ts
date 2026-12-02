@@ -15,8 +15,9 @@ test.beforeAll(async () => {
 })
 
 async function logout(page: Page) {
+  await page.getByRole('link', { name: 'MY', exact: true }).click()
   await page.getByRole('button', { name: '로그아웃' }).click()
-  await expect(page.getByRole('link', { name: '로그인' })).toBeVisible()
+  await expect(page.getByLabel('주 메뉴').getByRole('link', { name: '로그인' })).toBeVisible()
 }
 
 /** 달력에서 날짜를 고르고 시간을 입력한다. value는 'YYYY-MM-DDTHH:mm'. */
@@ -48,9 +49,9 @@ test('가입부터 결제, 예매 내역 취소까지', async ({ page }) => {
     await page.getByLabel('이메일').fill(email)
     await page.getByLabel(/^비밀번호/).fill(PASSWORD)
     await page.getByLabel('이름').fill('e2e')
-    await page.getByRole('button', { name: '가입' }).click()
-    await expect(page.getByRole('button', { name: '로그아웃' })).toBeVisible()
-    await expect(page.getByRole('link', { name: '예매 내역' })).toBeVisible()
+    await page.getByRole('button', { name: '가입하기' }).click()
+    await expect(page.getByRole('link', { name: 'MY', exact: true })).toBeVisible()
+    await expect(page.getByRole('link', { name: '예매내역' })).toBeVisible()
     await expect(page.getByRole('link', { name: '관리', exact: true })).toHaveCount(0)
   })
 
@@ -67,7 +68,7 @@ test('가입부터 결제, 예매 내역 취소까지', async ({ page }) => {
     await page.getByLabel('이메일').fill(email)
     await page.getByLabel('비밀번호').fill(PASSWORD)
     await page.getByRole('button', { name: '로그인' }).click()
-    await expect(page.getByRole('button', { name: '로그아웃' })).toBeVisible()
+    await expect(page.getByRole('link', { name: 'MY', exact: true })).toBeVisible()
   })
 
   await test.step('공연을 검색해 상세로 들어가고 회차의 대기열로 간다', async () => {
@@ -100,20 +101,21 @@ test('가입부터 결제, 예매 내역 취소까지', async ({ page }) => {
 
   await test.step('결제하면 예매가 확정된다', async () => {
     await page.getByRole('button', { name: '결제하기' }).click()
-    await expect(page.getByRole('button', { name: /원 결제$/ })).toBeVisible()
-    await page.getByRole('button', { name: /원 결제$/ }).click()
-    await expect(page.getByRole('heading', { name: '주문 예매 완료' })).toBeVisible({ timeout: 60_000 })
+    await expect(page.getByRole('heading', { name: '주문 확인' })).toBeVisible()
+    await expect(page.getByRole('button', { name: '결제하기' })).toBeEnabled()
+    await page.getByRole('button', { name: '결제하기' }).click()
+    await expect(page.getByRole('heading', { name: '예매가 완료되었어요' })).toBeVisible({ timeout: 60_000 })
   })
 
   await test.step('예매 내역에서 취소하면 환불되고 취소됨으로 바뀐다', async () => {
     await page.getByRole('link', { name: '예매 내역 보기' }).click()
-    await page.getByRole('link', { name: /1석/ }).first().click()
-    await expect(page.getByRole('button', { name: '예매 취소' })).toBeVisible()
-    page.once('dialog', (d) => void d.accept())
+    await page.locator('.res-table a').first().click()
     await page.getByRole('button', { name: '예매 취소' }).click()
-    await expect(page.getByText('취소되었고 결제 금액이 환불되었습니다.')).toBeVisible({ timeout: 60_000 })
+    await page.getByRole('alertdialog', { name: '예매를 취소할까요?' }).getByRole('button', { name: '예매 취소' }).click()
+    await expect(page.getByText(/취소되었고 결제 금액 .*환불되었어요/)).toBeVisible({ timeout: 60_000 })
     await page.getByRole('link', { name: '← 예매 내역' }).click()
-    await expect(page.getByText('취소됨')).toBeVisible()
+    await page.getByRole('tab', { name: /^지난·취소/ }).click()
+    await expect(page.locator('.res-table').getByText('취소·환불 완료')).toBeVisible()
   })
 })
 

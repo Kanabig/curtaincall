@@ -3,7 +3,9 @@ import { BottomNav, TopNav } from './components/Nav'
 import AdminPage from './pages/AdminPage'
 import CheckoutPage from './pages/CheckoutPage'
 import HomePage from './pages/HomePage'
-import LoginPage from './pages/LoginPage'
+import AuthPage from './pages/AuthPage'
+import MyPage from './pages/MyPage'
+import { ResultPanel } from './components/ResultPanel'
 import PerformanceDetailPage from './pages/PerformanceDetailPage'
 import OrderPage from './pages/OrderPage'
 import PerformanceListPage from './pages/PerformanceListPage'
@@ -11,7 +13,6 @@ import QueuePage from './pages/QueuePage'
 import ReservationListPage from './pages/ReservationListPage'
 import ReservationPage from './pages/ReservationPage'
 import SeatPage from './pages/SeatPage'
-import SignUpPage from './pages/SignUpPage'
 
 export default function App() {
   return (
@@ -29,9 +30,10 @@ export default function App() {
           <Route path="/orders/:orderId" element={<OrderPage />} />
           <Route path="/reservations" element={<ReservationListPage />} />
           <Route path="/reservations/:id" element={<ReservationPage />} />
-          <Route path="/login" element={<LoginPage />} />
-          <Route path="/signup" element={<SignUpPage />} />
-          <Route path="*" element={<p>페이지를 찾을 수 없습니다.</p>} />
+          <Route path="/my" element={<MyPage />} />
+          <Route path="/login" element={<AuthPage initial="login" />} />
+          <Route path="/signup" element={<AuthPage initial="signup" />} />
+          <Route path="*" element={<ResultPanel tone="gray" mark="?" title="페이지를 찾을 수 없어요" desc="주소가 바뀌었거나 없는 페이지예요." primary={{ label: '홈으로', to: '/' }} />} />
         </Routes>
       </main>
       <footer>공연 정보 출처: 공연예술통합전산망(KOPIS)</footer>

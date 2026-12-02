@@ -1,6 +1,7 @@
 @import './styles/tokens.css';
 @import './styles/components.css';
 @import './styles/catalog.css';
+@import './styles/orders.css';
 
 :root { font: var(--text-body); color: var(--ink); background: var(--bg); }
 body { margin: 0; padding-bottom: var(--bottom-nav-h); }

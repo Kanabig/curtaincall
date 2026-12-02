@@ -16,6 +16,7 @@ import type {
   ReservationDetail,
   ReservationPage,
   ReservationStatus,
+  SessionDetail,
   SeatInfo,
   SeatStatus,
   TokenResponse,
@@ -40,6 +41,8 @@ export const api = {
   performances: (f: PerformanceFilter, size?: number) =>
     request<Page<PerformanceItem>>(`/performances?${buildListQuery(f, size)}`),
   performance: (id: string) => request<PerformanceDetail>(`/performances/${encodeURIComponent(id)}`),
+
+  session: (id: number | string) => request<SessionDetail>(`/sessions/${id}`),
 
   searchAssist: (query: string) => request<AssistResult>('/search/assist', { method: 'POST', body: { query } }),
 
@@ -77,8 +80,8 @@ export const api = {
       headers: { 'X-Entry-Token': entryToken, 'Idempotency-Key': idempotencyKey },
     }),
   order: (orderId: string) => request<OrderDetail>(`/orders/${orderId}`, { auth: true }),
-  reservations: (page: number, status?: ReservationStatus) => {
-    const p = new URLSearchParams({ page: String(page), size: '20' })
+  reservations: (page: number, status?: ReservationStatus, size = 20) => {
+    const p = new URLSearchParams({ page: String(page), size: String(size) })
     if (status) p.set('status', status)
     return request<ReservationPage>(`/reservations?${p}`, { auth: true })
   },

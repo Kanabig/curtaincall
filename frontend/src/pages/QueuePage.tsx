@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react'
-import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
+import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import { api } from '../api'
 import { ApiError, errorMessage } from '../api/client'
 import type { QueueEntry } from '../api/types'
 import { useAuth } from '../auth'
+import { LoginRequired } from '../components/ResultPanel'
 import { entryTokens } from '../entryToken'
 import { formatDateTime } from '../format'
 import { isTerminalQueueError, retryDelay } from '../queuePolling'
@@ -92,7 +93,7 @@ export default function QueuePage() {
   }, [sessionId, user, loading, navigate])
 
   if (loading) return <p>불러오는 중</p>
-  if (!user) return <p>대기열에 들어가려면 <Link to="/login">로그인</Link>해 주세요.</p>
+  if (!user) return <LoginRequired />
 
   const leave = async () => {
     try {
