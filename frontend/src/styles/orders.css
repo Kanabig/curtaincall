@@ -1,0 +1,135 @@
+/* 결제·예매 결과·예매 내역·MY·로그인. 모바일이 기본이고 1280px부터 PC 배치 */
+.pill { margin-left: auto; padding: 5px var(--space-3); border-radius: var(--radius-pill); background: var(--line); color: var(--ink-2); font-weight: 700; }
+.pill-danger { background: var(--danger-bg); color: var(--danger); }
+.page-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); }
+.page-head h1 { margin: 0; font-size: 17px; }
+.page-head a { font-weight: 700; text-decoration: none; }
+
+.tabs { display: flex; gap: var(--space-1); padding: var(--space-1); border-radius: var(--radius-md); background: var(--line); }
+.tabs button { flex: 1; border: 0; background: transparent; color: var(--muted); font: var(--text-body); }
+.tabs button[aria-selected='true'] { background: var(--surface); color: var(--ink); font-weight: 800; }
+.tabs button span { margin-left: var(--space-1); color: var(--accent); }
+
+.plain { margin: 0; padding: 0; border: 0; }
+
+/* 결과 화면 */
+.result { display: flex; flex-direction: column; align-items: center; gap: var(--space-3); max-width: 440px; margin: var(--space-8) auto; text-align: center; }
+.result h1 { margin: 0; }
+.result-desc { margin: 0; color: var(--ink-2); white-space: pre-line; }
+.result-mark { display: grid; place-items: center; width: 64px; height: 64px; border-radius: var(--radius-pill); font-size: 28px; font-weight: 800; }
+.result-orange { background: var(--warn-bg); color: var(--accent); }
+.result-red { background: var(--danger-bg); color: var(--danger); }
+.result-gray { background: var(--line); color: var(--ink-2); }
+.result-green { background: var(--success-bg); color: var(--success-fg); }
+.result-info { padding: var(--space-3) var(--space-4); border-radius: var(--radius-md); background: var(--surface); color: var(--ink-2); }
+.result-actions { display: flex; flex-direction: column; align-self: stretch; gap: var(--space-2); margin-top: var(--space-2); }
+.result-actions .btn { font: var(--text-button); }
+
+/* 주문 확인·결제 */
+.checkout { display: flex; flex-direction: column; gap: var(--space-3); padding-bottom: 96px; }
+.checkout-body { display: flex; flex-direction: column; gap: var(--space-3); }
+.checkout-main { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
+.checkout h2, .reservation h2 { margin: 0 0 var(--space-3); }
+.show-card { display: flex; gap: var(--space-4); }
+.show-card > div:last-child { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
+.show-card img, .poster-fallback { width: 72px; height: 96px; flex-shrink: 0; border-radius: var(--radius-sm); background: var(--warn-bg); object-fit: cover; }
+.seat-rows { list-style: none; margin: 0; padding: 0; }
+.seat-rows li { display: flex; justify-content: space-between; gap: var(--space-3); padding: var(--space-2) 0; border-bottom: 1px solid var(--line); }
+.seat-rows li:last-child { border-bottom: 0; }
+.pay-aside { position: fixed; inset: auto 0 0; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-4); padding: var(--space-3) var(--page-pad); border-top: 1px solid var(--line); background: var(--surface); }
+.pay-aside h2, .pay-aside .pay-rows, .pay-aside .pay-note { display: none; }
+.pay-total { display: flex; flex-direction: column; }
+.pay-total strong { font-size: 20px; }
+.pay-aside .btn { min-width: 160px; }
+.pay-aside > .hint[role='status'] { flex-basis: 100%; margin: 0; }
+
+/* 예매 내역 */
+.reservations { display: flex; flex-direction: column; gap: var(--space-3); }
+.reservations h1 { margin: 0; }
+.res-table { width: 100%; border-collapse: collapse; }
+.res-table thead { display: none; }
+.res-table tbody, .res-table td { display: block; }
+.res-table tr { display: flex; flex-direction: column; margin-bottom: var(--space-2); padding: var(--space-3) var(--space-4); border-radius: var(--radius-lg); background: var(--surface); }
+.res-table td { padding: 2px 0; }
+.res-table td:first-child { margin: var(--space-1) 0; }
+.res-table td:first-child a { color: var(--ink); text-decoration: none; }
+.res-table td:not(:first-child, :nth-child(5)) { color: var(--ink-2); font: var(--text-sub); }
+.res-table td:nth-child(5) { order: -1; }
+
+/* 예매 상세 */
+.reservation { display: flex; flex-direction: column; gap: var(--space-3); padding-bottom: 96px; }
+.reservation-body { display: flex; flex-direction: column; gap: var(--space-3); }
+.res-main { display: flex; flex-direction: column; gap: var(--space-4); }
+.res-main > div { min-width: 0; }
+.res-poster, .res-main .poster-fallback { display: none; }
+.res-name { margin: var(--space-2) 0; font-size: 20px; }
+.entry-guide { display: flex; flex-direction: column; gap: var(--space-1); margin-top: var(--space-3); padding: var(--space-3); border-radius: var(--radius-md); background: var(--accent-soft); color: var(--accent-soft-fg); }
+.cancel-bar { position: fixed; inset: auto 0 0; z-index: 2; display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3) var(--page-pad); border-top: 1px solid var(--line); background: var(--surface); }
+.cancel-bar h2, .cancel-bar .cancel-help { display: none; }
+.res-note { padding: var(--space-3); border-radius: var(--radius-md); background: var(--bg); color: var(--ink-2); }
+.res-note-info { background: var(--accent-soft); color: var(--accent-soft-fg); }
+.res-note-danger { background: var(--danger-bg); color: var(--danger); }
+
+/* MY */
+.my { display: flex; flex-direction: column; gap: var(--space-3); }
+.my-menu { display: flex; flex-direction: column; border-radius: var(--radius-lg); background: var(--surface); order: 2; }
+.my-menu a, .my-menu button { justify-content: flex-start; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: transparent; color: var(--ink); font: var(--text-body); text-decoration: none; }
+.my-menu a { display: flex; align-items: center; min-height: var(--touch); padding: 0 var(--space-4); }
+.my-menu a[aria-current='page'] { display: none; }
+.my-menu button { color: var(--muted); }
+.my-main { display: flex; flex-direction: column; gap: var(--space-3); }
+.my-main h2 { margin: 0; }
+.my-profile { display: flex; align-items: center; gap: var(--space-4); }
+.my-profile > div:last-child { display: flex; flex-direction: column; }
+.avatar { display: grid; place-items: center; width: 48px; height: 48px; border-radius: var(--radius-pill); background: var(--warn-bg); color: var(--accent); font-weight: 800; }
+.my-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: var(--space-3); }
+.my-upcoming { display: flex; flex-direction: column; gap: var(--space-1); color: var(--ink); text-decoration: none; }
+
+/* 로그인·가입 */
+.auth { display: flex; justify-content: center; }
+.auth-card { display: flex; flex-direction: column; gap: var(--space-4); box-sizing: border-box; width: 100%; max-width: 440px; margin: var(--space-4) 0; padding: var(--space-6); }
+.auth-card header { display: flex; flex-direction: column; gap: var(--space-1); }
+.auth-card .hint { margin: 0; }
+.auth-form { display: flex; flex-direction: column; gap: var(--space-4); }
+.auth-form input[aria-invalid='true'] { border: 2px solid var(--danger); }
+.auth-form .banner { margin: 0; }
+
+@media (min-width: 1280px) {
+  .tabs { align-self: flex-start; min-width: 360px; }
+  .page-head h1 { font-size: 20px; }
+  .checkout { padding-bottom: var(--space-6); }
+  .checkout-body { flex-direction: row; align-items: flex-start; gap: var(--space-6); }
+  .checkout-main { flex: 1; }
+  .refund-note { display: none; }
+  .show-card img, .poster-fallback { width: 96px; height: 128px; }
+  .pay-aside { position: sticky; top: var(--space-4); inset: var(--space-4) auto auto; z-index: auto; display: flex; flex-direction: column; align-items: stretch; flex: 0 0 340px; padding: var(--space-5); border: 0; border-radius: var(--radius-lg); }
+  .pay-aside h2, .pay-aside .pay-rows, .pay-aside .pay-note { display: block; }
+  .pay-aside h2 { margin: 0; }
+  .pay-rows div, .pay-total { flex-direction: row; justify-content: space-between; }
+  .pay-rows div { display: flex; justify-content: space-between; }
+  .pay-total { padding-top: var(--space-3); border-top: 1px solid var(--line); }
+
+  .res-table { background: var(--surface); border-radius: var(--radius-lg); overflow: hidden; }
+  .res-table thead { display: table-header-group; }
+  .res-table tbody { display: table-row-group; }
+  .res-table tr { display: table-row; margin: 0; padding: 0; border-radius: 0; background: transparent; }
+  .res-table td, .res-table th { display: table-cell; padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--line); text-align: left; vertical-align: middle; font: var(--text-body); color: var(--ink); }
+  .res-table td:nth-child(5) { order: 0; }
+  .res-table td:not(:first-child, :nth-child(5)) { font: var(--text-body); color: var(--ink); }
+  .res-table th { color: var(--muted); font-weight: 700; }
+  .res-table .badge { white-space: nowrap; }
+
+  .reservation { padding-bottom: var(--space-6); }
+  .reservation-body { flex-direction: row; align-items: flex-start; gap: var(--space-6); }
+  .res-main { flex: 1; flex-direction: row; }
+  .res-poster, .res-main .poster-fallback { display: block; width: 140px; height: 187px; flex-shrink: 0; border-radius: var(--radius-md); object-fit: cover; }
+  .cancel-bar { position: static; z-index: auto; flex: 0 0 320px; padding: var(--space-5); border: 0; border-radius: var(--radius-lg); }
+  .cancel-bar h2, .cancel-bar .cancel-help { display: block; }
+  .cancel-bar h2 { margin: 0; }
+
+  .my { flex-direction: row; align-items: flex-start; gap: var(--space-6); }
+  .my-menu { order: 0; flex: 0 0 200px; }
+  .my-menu a[aria-current='page'] { display: flex; font-weight: 800; box-shadow: inset 3px 0 var(--accent); }
+  .my-main { flex: 1; }
+  .auth-card { margin: var(--space-8) 0; }
+}

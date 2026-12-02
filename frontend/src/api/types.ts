@@ -44,6 +44,10 @@ export interface SessionItem {
   maxActiveUsers: number
 }
 
+export interface SessionDetail extends SessionItem {
+  performanceId: number
+}
+
 export interface PerformanceDetail {
   id: number
   name: string
