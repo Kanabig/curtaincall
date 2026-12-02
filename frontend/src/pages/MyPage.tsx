@@ -17,7 +17,7 @@ export default function MyPage() {
     let stale = false
     // 가까운 공연 하나와 건수만 필요하다. 못 읽어도 MY 화면은 열린다
     api
-      .reservations(0, 'CONFIRMED', 50)
+      .reservations(0, undefined, 50)
       .then((d) => {
         const now = Date.now()
         const up = d.items.filter((r) => isUpcoming(r, now)).sort((a, b) => Date.parse(a.sessionStartAt) - Date.parse(b.sessionStartAt))
@@ -38,7 +38,7 @@ export default function MyPage() {
       <nav aria-label="MY 메뉴" className="my-menu">
         <Link to="/my" aria-current="page">내 정보</Link>
         <Link to="/reservations">예매 내역</Link>
-        <button type="button" onClick={() => void logout().then(() => navigate('/login'))}>로그아웃</button>
+        <button type="button" onClick={() => void logout().finally(() => navigate('/login'))}>로그아웃</button>
       </nav>
       <div className="my-main">
         <section className="card my-profile">
