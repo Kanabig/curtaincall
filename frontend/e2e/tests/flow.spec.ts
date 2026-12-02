@@ -17,7 +17,7 @@ test.beforeAll(async () => {
 async function logout(page: Page) {
   await page.getByRole('link', { name: 'MY', exact: true }).click()
   await page.getByRole('button', { name: '로그아웃' }).click()
-  await expect(page.getByRole('link', { name: '로그인' })).toBeVisible()
+  await expect(page.getByLabel('주 메뉴').getByRole('link', { name: '로그인' })).toBeVisible()
 }
 
 /** 달력에서 날짜를 고르고 시간을 입력한다. value는 'YYYY-MM-DDTHH:mm'. */

@@ -10,6 +10,7 @@ import { deadlineLabel, isUpcoming, seatSummary, shortWhen } from '../ticket'
 export default function MyPage() {
   const { user, loading, logout } = useAuth()
   const navigate = useNavigate()
+  const [leaving, setLeaving] = useState(false)
   const [next, setNext] = useState<{ item: Reservation; count: number } | null>(null)
 
   useEffect(() => {
@@ -29,7 +30,8 @@ export default function MyPage() {
     }
   }, [loading, user])
 
-  if (loading) return <p role="status">불러오는 중</p>
+  // 로그아웃으로 user가 비는 순간 '로그인이 필요해요'가 깜박이지 않게 이동할 때까지 비워 둔다
+  if (loading || leaving) return <p role="status">{leaving ? '로그아웃하는 중' : '불러오는 중'}</p>
   if (!user) return <LoginRequired />
 
   return (
@@ -38,7 +40,10 @@ export default function MyPage() {
       <nav aria-label="MY 메뉴" className="my-menu">
         <Link to="/my" aria-current="page">내 정보</Link>
         <Link to="/reservations">예매 내역</Link>
-        <button type="button" onClick={() => void logout().finally(() => navigate('/login'))}>로그아웃</button>
+        <button type="button" onClick={() => {
+            setLeaving(true)
+            void logout().finally(() => navigate('/login'))
+          }}>로그아웃</button>
       </nav>
       <div className="my-main">
         <section className="card my-profile">
