@@ -17,7 +17,7 @@ const sold = seats.filter((s) => [1, 3, 7].includes(s.seatId % 10)).map((s) => s
 const freeSeats = seats.filter((s) => ![0, 5, 1, 3, 7].includes(s.seatId % 10))
 
 const pct = (a, p) => [...a].sort((x, y) => x - y)[Math.min(a.length - 1, Math.ceil((p / 100) * a.length) - 1)]
-const fmt = (a) => `n=${a.length} p50 ${pct(a, 50).toFixed(1)} / p95 ${pct(a, 95).toFixed(1)} / max ${Math.max(...a).toFixed(1)}`
+const fmt = (a) => a.length === 0 ? 'n=0 (측정값 없음)' : `n=${a.length} p50 ${pct(a, 50).toFixed(1)} / p95 ${pct(a, 95).toFixed(1)} / max ${Math.max(...a).toFixed(1)}`
 
 const browser = await chromium.launch()
 const draws = [], frames = [], clicks = []
@@ -82,7 +82,8 @@ for (let run = 0; run < RUNS; run++) {
   await page.evaluate(() => {
     window.__clickMs = []
     const c = document.querySelector('canvas')
-    c.addEventListener('click', () => {
+    // 좌석 선택은 pointerup에서 일어나므로 그 직전(capture)부터 잰다
+    c.addEventListener('pointerup', () => {
       const t = performance.now()
       const n = performance.getEntriesByName('seat-draw').length
       const poll = () => {
