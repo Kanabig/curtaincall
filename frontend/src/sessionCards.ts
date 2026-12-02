@@ -95,7 +95,7 @@ export function cardOf(s: SessionItem): SessionCard {
   }
 }
 
-/** 가격표를 "일반석 15,000원" 목록으로. 같은 가격이면 하나로 줄이지 않는다. */
+/** 모든 회차 가격표에서 가장 싼 가격. 가격표가 없으면 null */
 export function minPrice(sessions: SessionItem[]): number | null {
   const all = sessions.flatMap((s) => s.prices.map((p) => p.price))
   return all.length ? Math.min(...all) : null
