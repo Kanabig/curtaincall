@@ -50,7 +50,8 @@ test('가입부터 결제, 예매 내역 취소까지', async ({ page }) => {
     await page.getByLabel(/^비밀번호/).fill(PASSWORD)
     await page.getByLabel('이름').fill('e2e')
     await page.getByRole('button', { name: '가입하기' }).click()
-    await expect(page.getByRole('link', { name: 'MY', exact: true })).toBeVisible()
+    // 모바일은 하단 메뉴에 MY가 로그인 전에도 보이므로, 가입·로그인 요청이 끝나 화면이 넘어간 것으로 확인한다
+    await expect(page).not.toHaveURL(/\/signup$/)
     await expect(page.getByRole('link', { name: '예매내역' })).toBeVisible()
     await expect(page.getByRole('link', { name: '관리', exact: true })).toHaveCount(0)
   })
@@ -68,7 +69,7 @@ test('가입부터 결제, 예매 내역 취소까지', async ({ page }) => {
     await page.getByLabel('이메일').fill(email)
     await page.getByLabel('비밀번호').fill(PASSWORD)
     await page.getByRole('button', { name: '로그인' }).click()
-    await expect(page.getByRole('link', { name: 'MY', exact: true })).toBeVisible()
+    await expect(page).not.toHaveURL(/\/login$/)
   })
 
   await test.step('공연을 검색해 상세로 들어가고 회차의 대기열로 간다', async () => {
