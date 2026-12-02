@@ -81,8 +81,8 @@ for (let run = 0; run < RUNS; run++) {
   const k = canvasBox.width / contentW
   await page.evaluate(() => {
     window.__clickMs = []
-    const c = document.querySelector('canvas')
-    // 좌석 선택은 pointerup에서 일어나므로 그 직전(capture)부터 잰다
+    const c = document.querySelector('.seatpane')
+    // 좌석 선택은 pane이 pointer를 capture한 pointerup에서 일어난다. pane의 핸들러보다 먼저(capture) 잰다
     c.addEventListener('pointerup', () => {
       const t = performance.now()
       const n = performance.getEntriesByName('seat-draw').length
