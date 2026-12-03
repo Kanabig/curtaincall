@@ -7,8 +7,10 @@ COPY build-logic build-logic
 COPY libs libs
 COPY services services
 ARG SERVICE
+# Maven Central의 일시적 429로 의존성 해석이 실패하면 간격을 두고 세 번까지 시도한다
 RUN --mount=type=cache,target=/root/.gradle \
-    ./gradlew ":services:${SERVICE}:bootJar" --no-daemon --console=plain
+    n=0; until ./gradlew ":services:${SERVICE}:bootJar" --no-daemon --console=plain; do \
+      n=$((n+1)); [ "$n" -ge 3 ] && exit 1; sleep $((n*20)); done
 
 FROM eclipse-temurin:21-jre-noble
 ARG SERVICE
