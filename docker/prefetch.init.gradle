@@ -1,0 +1,11 @@
+// 이미지 빌드에서 소스 없이 의존성만 받아 두기 위한 init 스크립트.
+// 사용: ./gradlew -I docker/prefetch.init.gradle :services:<name>:prefetchDependencies
+allprojects {
+    tasks.register('prefetchDependencies') {
+        doLast {
+            configurations
+                .matching { it.canBeResolved && it.name in ['compileClasspath', 'runtimeClasspath', 'annotationProcessor'] }
+                .each { it.files }
+        }
+    }
+}
