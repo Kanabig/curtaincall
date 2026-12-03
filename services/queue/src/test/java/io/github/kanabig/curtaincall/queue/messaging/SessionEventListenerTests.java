@@ -101,6 +101,40 @@ class SessionEventListenerTests extends QueueIntegrationTest {
     }
 
     @Test
+    @DisplayName("compaction으로 중지 뒤의 SessionUpdated만 남아도 status로 중지가 복원되고, 이후 수정으로 풀리지 않는다")
+    void suspendedStatusOnUpdatedRestoresSuspension() {
+        kafka.send("event.session", String.valueOf(sessionId), updated("2026-11-15T10:00:02.000+09:00", "SUSPENDED"));
+        // 순서가 뒤집혀 늦게 온 판매 중 상태는 ver가 커도 중지를 풀지 않는다
+        kafka.send("event.session", String.valueOf(sessionId), updated("2026-11-15T10:00:03.000+09:00", "ON_SALE"));
+
+        String key = "q:" + sessionId + ":conf";
+        await().atMost(Duration.ofSeconds(20)).untilAsserted(() -> {
+            assertThat(redis.opsForHash().get(key, "status")).isEqualTo("SUSPENDED");
+            assertThat(redis.opsForHash().get(key, "admissionPerSecond")).isEqualTo("50");
+        });
+        await().during(Duration.ofSeconds(2)).atMost(Duration.ofSeconds(5)).untilAsserted(() -> {
+            assertThat(redis.opsForHash().get(key, "status")).isEqualTo("SUSPENDED");
+            assertThat(redis.opsForSet().isMember("q:open", String.valueOf(sessionId)))
+                    .isFalse();
+        });
+    }
+
+    @Test
+    @DisplayName("status가 SUSPENDED인 생성·수정 이벤트는 중지로, 그 밖의 status와 status 없는 옛 메시지는 설정 반영으로 읽는다")
+    void parseByStatus() {
+        String at = "2026-11-15T10:00:00.000+09:00";
+        assertThat(listener.parse(updated(at, "SUSPENDED")).type()).isEqualTo(Type.SUSPEND);
+        assertThat(listener.parse(updated(at, "CLOSED")).type()).isEqualTo(Type.UPSERT);
+        assertThat(listener.parse(created(at, 50)).type()).isEqualTo(Type.UPSERT);
+    }
+
+    private String updated(String occurredAt, String status) {
+        return envelope("SessionUpdated", sessionId, occurredAt, """
+                {"sessionId":%d,"saleOpenAt":"2026-12-01T20:00:00+09:00",
+                 "admissionPerSecond":50,"maxActiveUsers":300,"status":"%s"}""".formatted(sessionId, status));
+    }
+
+    @Test
     @DisplayName("SessionSuspended를 소비하면 판매 중 집합에서 빠지고 상태가 SUSPENDED가 된다")
     void consumesSuspended() {
         kafka.send("event.session", String.valueOf(sessionId), created("2026-11-15T10:00:00.000+09:00", 50));

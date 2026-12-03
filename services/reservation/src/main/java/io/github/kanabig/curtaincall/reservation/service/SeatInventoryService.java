@@ -65,6 +65,15 @@ public class SeatInventoryService {
         repository.markDeleted(sessionId, clock.instant());
     }
 
+    /**
+     * 판매 중지 이벤트. 재고가 아직 없는 회차도 등록해 표시를 남긴다. 중지는 종결 상태라 이벤트 순서를 따지지 않고 적용하며, 늦게 온 생성·수정 이벤트는 이 표시를 지우지 않는다.
+     * 이벤트 소비 트랜잭션 안에서 부른다.
+     */
+    public void suspend(long sessionId, Instant startAt) {
+        requestInventory(sessionId, startAt);
+        repository.markSuspended(sessionId);
+    }
+
     /** 회차 수정 이벤트로 시작 시각을 맞춘다. */
     public void updateStartAt(long sessionId, Instant startAt) {
         repository.updateStartAt(sessionId, startAt);
@@ -192,10 +201,22 @@ public class SeatInventoryService {
         return delay.compareTo(max) > 0 ? max : delay;
     }
 
-    /** 재고가 준비되지 않은 회차는 점유를 받지 않는다. 점유 API가 맨 앞에서 부른다. */
+    /** 새 점유를 받을 수 있는 회차인지 본다: 재고가 준비됐고 판매 중지가 아니다. 점유 API가 맨 앞에서 부른다. */
+    public void requireOnSale(long sessionId) {
+        boolean suspended = repository.findSuspendedIfReady(sessionId).orElseThrow(SeatInventoryService::notReady);
+        if (suspended) {
+            throw new BusinessException(ReservationErrorCode.SESSION_NOT_ON_SALE, "판매가 중지된 회차다");
+        }
+    }
+
+    /** 재고가 준비되지 않은 회차는 좌석 상태를 줄 수 없다. 판매 중지는 보지 않는다. */
     public void requireReady(long sessionId) {
         if (!repository.isReady(sessionId)) {
-            throw new BusinessException(ReservationErrorCode.SESSION_NOT_ON_SALE, "회차 재고가 아직 준비되지 않았다");
+            throw notReady();
         }
+    }
+
+    private static BusinessException notReady() {
+        return new BusinessException(ReservationErrorCode.SESSION_NOT_ON_SALE, "회차 재고가 아직 준비되지 않았다");
     }
 }

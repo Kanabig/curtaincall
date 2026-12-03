@@ -1,4 +1,6 @@
 // 관리자 화면용 순수 함수. 시각은 모두 KST(+09:00) 기준으로 다룬다.
+import type { CandidateReason } from './types'
+
 
 export const EDIT_LOCK_MINUTES = 10
 
@@ -65,4 +67,34 @@ export function pricesFromGrades(grades: string[], values: Record<string, string
 export function gradeDefaults(grades: string[], sessions: { prices: { grade: string; price: number }[] }[]): Record<string, string> {
   const first = sessions.find((s) => s.prices.length > 0)
   return Object.fromEntries(grades.map((g) => [g, String(first?.prices.find((p) => p.grade === g)?.price ?? '')]))
+}
+
+export const REASON_LABEL: Record<CandidateReason, string> = {
+  PERFORMANCE_NOT_SYNCED: '상세 정보 수집 전',
+  HALL_UNKNOWN: '공연장 정보 없음',
+  HALL_NO_SEAT_SCALE: '객석 수 없음',
+  HALL_SEAT_SCALE_TOO_LARGE: '객석 2만 석 초과',
+}
+
+export type CandidateFilter = 'all' | 'registrable' | 'blocked'
+
+/** 이미 등록한 공연은 '등록 가능만'과 '판매 불가만' 어느 쪽에도 넣지 않는다. */
+export function filterCandidates<T extends { registered: boolean; registrable: boolean }>(rows: T[], filter: CandidateFilter): T[] {
+  if (filter === 'all') return rows
+  return rows.filter((r) => !r.registered && r.registrable === (filter === 'registrable'))
+}
+
+/** "판매 불가 2건: 객석 수 없음 2". 없으면 null. */
+export function blockedSummary(rows: { registered: boolean; reason: CandidateReason | null }[]): string | null {
+  const count = new Map<CandidateReason, number>()
+  for (const r of rows) if (!r.registered && r.reason) count.set(r.reason, (count.get(r.reason) ?? 0) + 1)
+  if (count.size === 0) return null
+  const total = [...count.values()].reduce((a, b) => a + b, 0)
+  return `판매 불가 ${total}건: ${[...count].map(([reason, n]) => `${REASON_LABEL[reason]} ${n}`).join(', ')}`
+}
+
+/** 서버가 수동 동기화를 거절할 상황인지. fixture 모드는 한도가 없다. */
+export function quotaShortage(s: { metered: boolean; remaining: number; syncMaxCalls: number }): 'exhausted' | 'low' | null {
+  if (!s.metered || s.remaining >= s.syncMaxCalls) return null
+  return s.remaining === 0 ? 'exhausted' : 'low'
 }

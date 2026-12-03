@@ -5,8 +5,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import io.github.kanabig.curtaincall.event.EventIntegrationTest;
 import io.github.kanabig.curtaincall.event.client.KopisCallException;
 import io.github.kanabig.curtaincall.event.client.KopisClient;
+import io.github.kanabig.curtaincall.event.dto.Category;
 import io.github.kanabig.curtaincall.event.dto.PerformanceQueryDtos.Filter;
+import io.github.kanabig.curtaincall.event.dto.PerformanceSort;
 import io.github.kanabig.curtaincall.event.dto.PerformanceState;
+import io.github.kanabig.curtaincall.event.dto.SaleStateFilter;
 import io.github.kanabig.curtaincall.event.repository.PerformanceQueryRepository;
 import io.github.kanabig.curtaincall.event.repository.PerformanceQueryRepository.Built;
 import io.github.kanabig.curtaincall.event.service.KopisSyncService;
@@ -117,6 +120,27 @@ class PerformanceQueryTests extends EventIntegrationTest {
         return id;
     }
 
+    static Filter filter(
+            String region,
+            String genre,
+            LocalDate from,
+            LocalDate to,
+            PerformanceState state,
+            Integer maxPrice,
+            String keyword) {
+        return new Filter(
+                region == null ? null : List.of(region),
+                genre == null ? null : List.of(genre),
+                from,
+                to,
+                state,
+                null,
+                null,
+                maxPrice,
+                keyword,
+                null);
+    }
+
     JsonNode get(String path, Object... vars) {
         ResponseEntity<JsonNode> r = rest.getForEntity(path, JsonNode.class, vars);
         assertThat(r.getStatusCode()).as(path).isEqualTo(HttpStatus.OK);
@@ -158,6 +182,97 @@ class PerformanceQueryTests extends EventIntegrationTest {
         JsonNode first = get("/api/v1/performances").get("content");
         assertThat(first.get(0).get("state").asText()).isEqualTo("ONGOING");
         assertThat(first.get(2).get("state").asText()).isEqualTo("UPCOMING");
+    }
+
+    @Test
+    @DisplayName("장르는 여러 값이면 OR, 한 값이면 그 장르만")
+    void multipleGenres() {
+        sale("A", "a", "무용(서양/한국무용)", "서울", "공연중", "2026-11-01", "2027-01-31");
+        sale("B", "b", "대중무용", "서울", "공연중", "2026-11-02", "2027-01-31");
+        sale("C", "c", "뮤지컬", "서울", "공연중", "2026-11-03", "2027-01-31");
+
+        assertThat(names(get("/api/v1/performances?genre={g}", "대중무용"))).containsExactly("b");
+        assertThat(names(get("/api/v1/performances?genre={a}&genre={b}", "무용(서양/한국무용)", "대중무용")))
+                .containsExactly("a", "b");
+        assertThat(names(get("/api/v1/performances?genre={g}", "대중무용,뮤지컬"))).containsExactly("b", "c");
+        assertThat(names(get("/api/v1/performances?genre="))).hasSize(3);
+    }
+
+    @Test
+    @DisplayName("목록의 saleState·nextSaleOpenAt은 판매할 수 있는 회차 기준이다")
+    void listSaleFields() {
+        // 현재 2026-12-01T09:00+09:00(KST)
+        long open = sale("A", "a", "뮤지컬", "서울", "공연중", "2026-11-01", "2027-01-31");
+        long soon = sale("B", "b", "뮤지컬", "서울", "공연중", "2026-11-02", "2027-01-31");
+        long none = sale("C", "c", "뮤지컬", "서울", "공연중", "2026-11-03", "2027-01-31");
+        session(open, "2026-12-20 19:00:00", "2026-11-30 10:00:00", false, Map.of("S", 1000));
+        session(open, "2026-12-21 19:00:00", "2026-12-07 10:00:00", false, Map.of("S", 1000));
+        session(soon, "2026-12-20 19:00:00", "2026-12-09 10:00:00", false, Map.of("S", 2000));
+        session(soon, "2026-12-21 19:00:00", "2026-12-05 14:00:00", false, Map.of("VIP", 9000, "S", 3000));
+        session(soon, "2026-12-22 19:00:00", "2026-12-02 10:00:00", true, Map.of("S", 500));
+        session(none, "2026-11-20 19:00:00", "2026-11-01 10:00:00", false, Map.of("S", 1000));
+
+        JsonNode content = get("/api/v1/performances").get("content");
+        assertThat(content.get(0).get("saleState").asText()).isEqualTo("ON_SALE");
+        assertThat(content.get(0).get("nextSaleOpenAt").asText()).isEqualTo("2026-12-07T10:00:00+09:00");
+        assertThat(content.get(1).get("saleState").asText()).isEqualTo("SCHEDULED");
+        assertThat(content.get(1).get("nextSaleOpenAt").asText()).isEqualTo("2026-12-05T14:00:00+09:00");
+        assertThat(content.get(1).get("minPrice").asInt()).isEqualTo(2000);
+        assertThat(content.get(2).get("saleState").isNull()).isTrue();
+        assertThat(content.get(2).get("nextSaleOpenAt").isNull()).isTrue();
+        assertThat(content.get(2).get("minPrice").isNull()).isTrue();
+    }
+
+    @Test
+    @DisplayName("지역·판매 상태·하위 분류는 같은 항목 OR, 항목 간 AND")
+    void multiValueFilters() {
+        // 현재 2026-12-01T09:00+09:00(KST)
+        long open = sale("A", "판매 중", "뮤지컬", "서울", "공연중", "2026-11-01", "2027-01-31");
+        long soon = sale("B", "판매 예정", "뮤지컬", "부산", "공연예정", "2026-12-02", "2027-03-31");
+        long both = sale("C", "판매 중이고 예정도 있음", "뮤지컬", "대구", "공연예정", "2026-12-03", "2027-01-20");
+        long stopped = sale("D", "중지·지난 회차만", "뮤지컬", "서울", "공연중", "2026-12-04", "2027-01-20");
+        session(open, "2026-12-20 19:00:00", "2026-11-30 10:00:00", false, Map.of("S", 1000));
+        session(soon, "2026-12-20 19:00:00", "2026-12-05 10:00:00", false, Map.of("S", 1000));
+        session(both, "2026-12-20 19:00:00", "2026-11-30 10:00:00", false, Map.of("S", 1000));
+        session(both, "2026-12-21 19:00:00", "2026-12-05 10:00:00", false, Map.of("S", 1000));
+        session(stopped, "2026-12-20 19:00:00", "2026-11-30 10:00:00", true, Map.of("S", 1000));
+        session(stopped, "2026-11-20 19:00:00", "2026-11-01 10:00:00", false, Map.of("S", 1000));
+        jdbc.update("UPDATE performance SET is_child = TRUE WHERE mt20id IN ('A', 'B')");
+        jdbc.update("UPDATE performance SET is_visit = TRUE, is_child = FALSE WHERE mt20id = 'C'");
+        jdbc.update("UPDATE performance SET is_daehakro = TRUE WHERE mt20id = 'D'");
+
+        assertThat(names(get("/api/v1/performances?region=서울&region=부산")))
+                .containsExactly("판매 중", "판매 예정", "중지·지난 회차만");
+        assertThat(names(get("/api/v1/performances?saleState=ON_SALE"))).containsExactly("판매 중", "판매 중이고 예정도 있음");
+        assertThat(names(get("/api/v1/performances?saleState=SCHEDULED"))).containsExactly("판매 예정");
+        assertThat(names(get("/api/v1/performances?saleState=ON_SALE,SCHEDULED")))
+                .containsExactly("판매 중", "판매 예정", "판매 중이고 예정도 있음");
+        assertThat(names(get("/api/v1/performances?category=VISIT&category=DAEHAKRO")))
+                .containsExactly("판매 중이고 예정도 있음", "중지·지난 회차만");
+        assertThat(names(get("/api/v1/performances?region=서울,대구&saleState=ON_SALE&category=CHILD,VISIT")))
+                .containsExactly("판매 중", "판매 중이고 예정도 있음");
+        assertThat(names(get("/api/v1/performances?region=부산,대구&saleState=ON_SALE&category=CHILD")))
+                .isEmpty();
+        assertThat(get("/api/v1/performances?saleState=ON_SALE&size=1")
+                        .get("totalElements")
+                        .asLong())
+                .isEqualTo(2);
+        // 빈 값은 조건이 없는 것과 같다
+        assertThat(names(get("/api/v1/performances?region=&saleState=&category=&sort=")))
+                .hasSize(4);
+    }
+
+    @Test
+    @DisplayName("정렬: 임박순(기본)·종료 임박순·최신 등록순, 같은 값은 판매 등록 순서")
+    void sorting() {
+        sale("A", "a", "뮤지컬", "서울", "공연중", "2026-12-03", "2027-01-31");
+        sale("B", "b", "뮤지컬", "서울", "공연중", "2026-12-01", "2027-03-31");
+        sale("C", "c", "뮤지컬", "서울", "공연중", "2026-12-02", "2027-01-31");
+
+        assertThat(names(get("/api/v1/performances"))).containsExactly("b", "c", "a");
+        assertThat(names(get("/api/v1/performances?sort=START"))).containsExactly("b", "c", "a");
+        assertThat(names(get("/api/v1/performances?sort=END"))).containsExactly("a", "c", "b");
+        assertThat(names(get("/api/v1/performances?sort=RECENT"))).containsExactly("c", "b", "a");
     }
 
     @Test
@@ -216,7 +331,11 @@ class PerformanceQueryTests extends EventIntegrationTest {
                 "maxPrice=-1",
                 "state=공연중",
                 "state=ON_SALE",
-                "state=ongoing")) {
+                "state=ongoing",
+                "saleState=SUSPENDED",
+                "category=FESTIVAL",
+                "category=child",
+                "sort=POPULAR")) {
             ResponseEntity<JsonNode> r = rest.getForEntity("/api/v1/performances?" + bad, JsonNode.class);
             assertThat(r.getStatusCode()).as(bad).isEqualTo(HttpStatus.BAD_REQUEST);
             assertThat(r.getBody().get("code").asText()).isEqualTo("INVALID_REQUEST");
@@ -224,7 +343,7 @@ class PerformanceQueryTests extends EventIntegrationTest {
     }
 
     @Test
-    @DisplayName("상세: KOPIS 정보와 판매할 수 있는 회차, 등급별 가격. 중지·종료 회차는 빠진다")
+    @DisplayName("상세: KOPIS 정보와 시작 전 회차, 등급별 가격. 중지 회차는 SUSPENDED로 남고 지난 회차는 빠진다")
     void detail() {
         long id = sale("A", "오페라의 유령", "뮤지컬", "서울", "공연중", "2026-11-01", "2027-01-31");
         jdbc.update(
@@ -232,7 +351,7 @@ class PerformanceQueryTests extends EventIntegrationTest {
         long later =
                 session(id, "2026-12-25 19:00:00", "2026-12-10 10:00:00", false, Map.of("VIP", 150000, "S", 80000));
         long open = session(id, "2026-12-20 19:00:00", "2026-11-30 10:00:00", false, Map.of("S", 70000));
-        session(id, "2026-12-22 19:00:00", "2026-11-30 10:00:00", true, Map.of("S", 70000));
+        long stopped = session(id, "2026-12-22 19:00:00", "2026-11-30 10:00:00", true, Map.of("S", 70000));
         session(id, "2026-11-25 19:00:00", "2026-11-01 10:00:00", false, Map.of("S", 70000));
 
         JsonNode d = get("/api/v1/performances/" + id);
@@ -242,14 +361,16 @@ class PerformanceQueryTests extends EventIntegrationTest {
         assertThat(d.get("runtime").asText()).isEqualTo("2시간");
         assertThat(d.get("relates").get(0).get("name").asText()).isEqualTo("예매처");
         JsonNode sessions = d.get("sessions");
-        assertThat(sessions).hasSize(2);
+        assertThat(sessions).hasSize(3);
         assertThat(sessions.get(0).get("id").asLong()).isEqualTo(open);
         assertThat(sessions.get(0).get("saleState").asText()).isEqualTo("ON_SALE");
-        assertThat(sessions.get(1).get("id").asLong()).isEqualTo(later);
-        assertThat(sessions.get(1).get("saleState").asText()).isEqualTo("SCHEDULED");
-        assertThat(sessions.get(1).get("prices").get(0).get("grade").asText()).isEqualTo("VIP");
-        assertThat(sessions.get(1).get("prices").get(0).get("price").asInt()).isEqualTo(150000);
-        assertThat(sessions.get(1).get("startAt").asText()).isEqualTo("2026-12-25T19:00:00+09:00");
+        assertThat(sessions.get(1).get("id").asLong()).isEqualTo(stopped);
+        assertThat(sessions.get(1).get("saleState").asText()).isEqualTo("SUSPENDED");
+        assertThat(sessions.get(2).get("id").asLong()).isEqualTo(later);
+        assertThat(sessions.get(2).get("saleState").asText()).isEqualTo("SCHEDULED");
+        assertThat(sessions.get(2).get("prices").get(0).get("grade").asText()).isEqualTo("VIP");
+        assertThat(sessions.get(2).get("prices").get(0).get("price").asInt()).isEqualTo(150000);
+        assertThat(sessions.get(2).get("startAt").asText()).isEqualTo("2026-12-25T19:00:00+09:00");
 
         assertThat(rest.getForEntity("/api/v1/performances/9999", JsonNode.class)
                         .getStatusCode())
@@ -361,14 +482,25 @@ class PerformanceQueryTests extends EventIntegrationTest {
         }
 
         List<Filter> filters = List.of(
-                new Filter(null, null, null, null, null, null, null),
-                new Filter("서울", null, null, null, null, null, null),
-                new Filter(null, "뮤지컬", null, null, null, null, null),
-                new Filter(null, null, LocalDate.of(2026, 6, 1), LocalDate.of(2026, 7, 1), null, null, null),
-                new Filter(null, null, null, null, PerformanceState.ONGOING, null, null),
-                new Filter(null, null, null, null, null, 60000, null),
-                new Filter(null, null, null, null, null, null, "공연 1"),
-                new Filter("서울", "뮤지컬", LocalDate.of(2026, 3, 1), null, PerformanceState.ONGOING, 60000, "공연"));
+                filter(null, null, null, null, null, null, null),
+                filter("서울", null, null, null, null, null, null),
+                filter(null, "뮤지컬", null, null, null, null, null),
+                filter(null, null, LocalDate.of(2026, 6, 1), LocalDate.of(2026, 7, 1), null, null, null),
+                filter(null, null, null, null, PerformanceState.ONGOING, null, null),
+                filter(null, null, null, null, null, 60000, null),
+                new Filter(
+                        List.of("서울", "부산"),
+                        null,
+                        null,
+                        null,
+                        null,
+                        List.of(SaleStateFilter.ON_SALE, SaleStateFilter.SCHEDULED),
+                        List.of(Category.CHILD),
+                        null,
+                        null,
+                        PerformanceSort.RECENT),
+                filter(null, null, null, null, null, null, "공연 1"),
+                filter("서울", "뮤지컬", LocalDate.of(2026, 3, 1), null, PerformanceState.ONGOING, 60000, "공연"));
         for (Filter f : filters) {
             for (Built q : List.of(repository.listQuery(f, 0, 20, NOW), repository.countQuery(f, NOW))) {
                 List<Map<String, Object>> plan =

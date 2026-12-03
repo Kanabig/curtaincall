@@ -1,6 +1,10 @@
 export type PerformanceState = 'UPCOMING' | 'ONGOING' | 'ENDED'
 export type SaleState = 'SCHEDULED' | 'ON_SALE' | 'SUSPENDED' | 'CLOSED'
 
+export type Category = 'CHILD' | 'VISIT' | 'LICENSE' | 'CREATIVE' | 'DAEHAKRO' | 'FESTIVAL'
+export type ListSaleState = Extract<SaleState, 'ON_SALE' | 'SCHEDULED'>
+export type PerformanceSort = 'START' | 'END' | 'RECENT'
+
 export interface PerformanceItem {
   id: number
   name: string
@@ -12,6 +16,10 @@ export interface PerformanceItem {
   facilityName: string | null
   poster: string | null
   minPrice: number | null
+  categories: Category[]
+  saleState: ListSaleState | null
+  /** 판매 예정 회차 중 가장 이른 오픈 시각 */
+  nextSaleOpenAt: string | null
 }
 
 export interface Page<T> {
@@ -36,6 +44,10 @@ export interface SessionItem {
   maxActiveUsers: number
 }
 
+export interface SessionDetail extends SessionItem {
+  performanceId: number
+}
+
 export interface PerformanceDetail {
   id: number
   name: string
@@ -54,6 +66,26 @@ export interface PerformanceDetail {
   /** 회차 등록 때 가격을 받아야 하는 등급. 안내문을 읽지 못한 공연은 빈 목록 */
   grades: string[]
   sessions: SessionItem[]
+  cast: string | null
+  producer: string | null
+  introImages: string[]
+  categories: Category[]
+  venue: VenueInfo | null
+}
+
+/** 공연장 시설. 확인되지 않은 항목은 null */
+export interface VenueInfo {
+  phone: string | null
+  website: string | null
+  parkingLot: boolean | null
+  accessibility: { elevator: boolean | null; parking: boolean | null; restroom: boolean | null; ramp: boolean | null } | null
+  amenities: {
+    cafe: boolean | null
+    restaurant: boolean | null
+    store: boolean | null
+    playroom: boolean | null
+    nursingRoom: boolean | null
+  } | null
 }
 
 export interface TokenResponse {
@@ -71,13 +103,29 @@ export interface UserInfo {
 
 export interface PerformanceFilter {
   keyword?: string
-  region?: string
-  genre?: string
+  region?: string[]
+  genre?: string[]
   from?: string
   to?: string
   state?: PerformanceState | ''
   maxPrice?: string
+  saleState?: ListSaleState[]
+  category?: Category[]
+  sort?: PerformanceSort
   page?: number
+}
+
+export interface AssistResult {
+  conditions: {
+    region: string | null
+    dateFrom: string | null
+    dateTo: string | null
+    genre: string | null
+    maxPrice: number | null
+    keyword: string | null
+    categories?: Category[] | null
+  }
+  source: 'LLM' | 'FALLBACK' | 'MOCK'
 }
 
 export interface SessionBody {
@@ -92,6 +140,41 @@ export interface AdminSession extends SessionBody {
   sessionId: number
   performanceId: number
   venueId: string
+}
+
+export type CandidateReason = 'PERFORMANCE_NOT_SYNCED' | 'HALL_UNKNOWN' | 'HALL_NO_SEAT_SCALE' | 'HALL_SEAT_SCALE_TOO_LARGE'
+
+export interface Candidate {
+  kopisId: string
+  name: string
+  facilityName: string | null
+  genre: string | null
+  state: PerformanceState
+  startDate: string
+  endDate: string
+  registered: boolean
+  performanceId: number | null
+  registrable: boolean
+  reason: CandidateReason | null
+}
+
+export interface KopisRun {
+  id: number
+  status: 'RUNNING' | 'SUCCESS' | 'PARTIAL' | 'FAILED' | 'SKIPPED'
+  /** calls·listed·detailsFetched는 실행이 끝날 때 기록된다 */
+  calls: number
+  listed: number
+  detailsFetched: number
+  error: string | null
+}
+
+export interface KopisSyncStatus {
+  /** false면 fixture 모드라 호출 수를 세지 않는다 */
+  metered: boolean
+  dailyLimit: number
+  remaining: number
+  syncMaxCalls: number
+  lastRun: KopisRun | null
 }
 
 export type QueueEntry =

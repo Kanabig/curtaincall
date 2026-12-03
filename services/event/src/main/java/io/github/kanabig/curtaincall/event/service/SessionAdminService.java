@@ -195,7 +195,7 @@ public class SessionAdminService {
     }
 
     private SessionPayload payload(SaleSession session) {
-        return SessionPayload.of(session, properties.zone());
+        return SessionPayload.of(session, properties.zone(), clock.instant());
     }
 
     private static List<Price> toPrices(List<PriceRequest> requests) {

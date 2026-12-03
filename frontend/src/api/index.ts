@@ -1,6 +1,9 @@
 import { request, tokenStore } from './client'
 import type {
   AdminSession,
+  AssistResult,
+  Candidate,
+  KopisSyncStatus,
   Hold,
   Order,
   OrderDetail,
@@ -14,6 +17,7 @@ import type {
   ReservationPage,
   ReservationStatus,
   SeatInfo,
+  SessionDetail,
   SeatStatus,
   TokenResponse,
   SessionBody,
@@ -24,7 +28,9 @@ export function buildListQuery(f: PerformanceFilter, size = 20): string {
   const p = new URLSearchParams()
   for (const [k, v] of Object.entries(f)) {
     if (k === 'page') continue
-    if (typeof v === 'string' && v.trim() !== '') p.set(k, v.trim())
+    for (const item of Array.isArray(v) ? v : [v]) {
+      if (typeof item === 'string' && item.trim() !== '') p.append(k, item.trim())
+    }
   }
   p.set('page', String(f.page ?? 0))
   p.set('size', String(size))
@@ -32,9 +38,13 @@ export function buildListQuery(f: PerformanceFilter, size = 20): string {
 }
 
 export const api = {
-  performances: (f: PerformanceFilter) =>
-    request<Page<PerformanceItem>>(`/performances?${buildListQuery(f)}`),
+  performances: (f: PerformanceFilter, size?: number) =>
+    request<Page<PerformanceItem>>(`/performances?${buildListQuery(f, size)}`),
   performance: (id: string) => request<PerformanceDetail>(`/performances/${encodeURIComponent(id)}`),
+
+  session: (id: number | string) => request<SessionDetail>(`/sessions/${id}`),
+
+  searchAssist: (query: string) => request<AssistResult>('/search/assist', { method: 'POST', body: { query } }),
 
   enterQueue: (sessionId: string) =>
     request<QueueEntry>(`/queue/sessions/${sessionId}/entries`, { method: 'POST', auth: true }),
@@ -70,8 +80,8 @@ export const api = {
       headers: { 'X-Entry-Token': entryToken, 'Idempotency-Key': idempotencyKey },
     }),
   order: (orderId: string) => request<OrderDetail>(`/orders/${orderId}`, { auth: true }),
-  reservations: (page: number, status?: ReservationStatus) => {
-    const p = new URLSearchParams({ page: String(page), size: '20' })
+  reservations: (page: number, status?: ReservationStatus, size = 20) => {
+    const p = new URLSearchParams({ page: String(page), size: String(size) })
     if (status) p.set('status', status)
     return request<ReservationPage>(`/reservations?${p}`, { auth: true })
   },
@@ -101,11 +111,16 @@ export const api = {
     }
   },
   admin: {
-    performances: (keyword = '') => {
-      const p = new URLSearchParams({ page: '0', size: '100' })
-      if (keyword.trim()) p.set('keyword', keyword.trim())
+    performances: (page = 0) => {
+      const p = new URLSearchParams({ page: String(page), size: '100' })
       return request<Page<PerformanceItem>>(`/admin/performances?${p}`, { auth: true })
     },
+    candidates: (keyword: string, page: number, size: number) => {
+      const p = new URLSearchParams({ page: String(page), size: String(size) })
+      if (keyword.trim()) p.set('keyword', keyword.trim())
+      return request<Page<Candidate>>(`/admin/performances/candidates?${p}`, { auth: true })
+    },
+    syncStatus: () => request<KopisSyncStatus>('/admin/kopis/sync', { auth: true }),
     registerPerformance: (kopisId: string) =>
       request<{ id: number; kopisId: string; name: string; venueId: string }>('/admin/performances', {
         method: 'POST',

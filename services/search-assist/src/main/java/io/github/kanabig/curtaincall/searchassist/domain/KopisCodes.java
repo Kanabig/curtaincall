@@ -26,5 +26,8 @@ public final class KopisCodes {
     public static final List<String> GENRES =
             List.of("연극", "무용(서양/한국무용)", "대중무용", "서양음악(클래식)", "한국음악(국악)", "대중음악", "복합", "서커스/마술", "뮤지컬");
 
+    /** event 목록 API의 {@code category} 값. 응답에만 있는 FESTIVAL은 조건으로 받지 않는다. */
+    public static final List<String> CATEGORIES = List.of("CHILD", "VISIT", "LICENSE", "CREATIVE", "DAEHAKRO");
+
     private KopisCodes() {}
 }

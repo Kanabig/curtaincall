@@ -3,6 +3,7 @@ package io.github.kanabig.curtaincall.event.controller;
 import io.github.kanabig.curtaincall.event.config.KopisProperties;
 import io.github.kanabig.curtaincall.event.dto.PerformanceQueryDtos.PerformancePage;
 import io.github.kanabig.curtaincall.event.dto.PerformanceState;
+import io.github.kanabig.curtaincall.event.dto.RegistrationCandidates.CandidatePage;
 import io.github.kanabig.curtaincall.event.dto.SessionPayload;
 import io.github.kanabig.curtaincall.event.dto.SessionRequests.CreateRequest;
 import io.github.kanabig.curtaincall.event.dto.SessionRequests.RegisterPerformanceRequest;
@@ -14,6 +15,7 @@ import io.github.kanabig.curtaincall.event.service.PerformanceAdminService.Regis
 import io.github.kanabig.curtaincall.event.service.PerformanceQueryService;
 import io.github.kanabig.curtaincall.event.service.SessionAdminService;
 import jakarta.validation.Valid;
+import java.time.Clock;
 import java.util.Map;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -36,18 +38,21 @@ public class AdminController {
     private final KopisAdminService kopis;
     private final KopisProperties properties;
     private final PerformanceQueryService queries;
+    private final Clock clock;
 
     public AdminController(
             PerformanceAdminService performances,
             SessionAdminService sessions,
             KopisAdminService kopis,
             KopisProperties properties,
-            PerformanceQueryService queries) {
+            PerformanceQueryService queries,
+            Clock clock) {
         this.performances = performances;
         this.sessions = sessions;
         this.kopis = kopis;
         this.properties = properties;
         this.queries = queries;
+        this.clock = clock;
     }
 
     /** 등록된 공연 목록. 일반 조회와 달리 ADMIN만 호출한다. */
@@ -58,6 +63,15 @@ public class AdminController {
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "" + PerformanceQueryService.DEFAULT_SIZE) int size) {
         return queries.listForAdmin(state, keyword, page, size);
+    }
+
+    /** 등록 후보. 동기화된 공연 전체를 등록 가능 여부·사유와 함께 준다. DB만 읽는다. */
+    @GetMapping("/api/v1/admin/performances/candidates")
+    public CandidatePage candidates(
+            @RequestParam(required = false) String keyword,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "" + PerformanceQueryService.DEFAULT_SIZE) int size) {
+        return performances.candidates(keyword, page, size);
     }
 
     /** 새로 등록하면 201, 이미 등록된 공연이면 200. */
@@ -99,6 +113,6 @@ public class AdminController {
     }
 
     private SessionPayload toPayload(SaleSession s) {
-        return SessionPayload.of(s, properties.zone());
+        return SessionPayload.of(s, properties.zone(), clock.instant());
     }
 }

@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import io.github.kanabig.curtaincall.event.EventIntegrationTest;
 import io.github.kanabig.curtaincall.event.FakeKopisServer;
+import io.github.kanabig.curtaincall.event.FixtureClockConfig;
 import io.github.kanabig.curtaincall.event.entity.SyncRun;
 import io.github.kanabig.curtaincall.event.entity.SyncStatus;
 import io.github.kanabig.curtaincall.event.repository.KopisSyncLockRepository;
@@ -21,6 +22,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.resttestclient.TestRestTemplate;
 import org.springframework.boot.resttestclient.autoconfigure.AutoConfigureTestRestTemplate;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.annotation.Import;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
@@ -34,6 +36,7 @@ import org.springframework.test.context.DynamicPropertySource;
             "curtaincall.kopis.read-timeout=300ms",
             "curtaincall.kopis.scheduler.enabled=false"
         })
+@Import(FixtureClockConfig.class)
 class KopisSyncServiceTests extends EventIntegrationTest {
 
     private static final FakeKopisServer SERVER = new FakeKopisServer();
@@ -230,9 +233,14 @@ class KopisSyncServiceTests extends EventIntegrationTest {
 
         // 목록에 다시 나오지 않는 동안 실행마다 한 번씩 시도하다 세 번째 실패에서 FAILED가 된다
         syncService.sync("TEST");
+        assertThat(jdbc.queryForObject("SELECT detail_status FROM performance WHERE mt20id = 'PF305720'", String.class))
+                .isEqualTo("PENDING");
         syncService.sync("TEST");
         assertThat(jdbc.queryForObject("SELECT detail_status FROM performance WHERE mt20id = 'PF305720'", String.class))
                 .isEqualTo("FAILED");
+        assertThat(jdbc.queryForObject(
+                        "SELECT detail_attempts FROM performance WHERE mt20id = 'PF305720'", Integer.class))
+                .isEqualTo(3);
         SyncRun after = syncService.sync("TEST");
         assertThat(after.calls()).isEqualTo(3);
     }

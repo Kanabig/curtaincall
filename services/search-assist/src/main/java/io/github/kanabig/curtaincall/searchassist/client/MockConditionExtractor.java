@@ -1,5 +1,6 @@
 package io.github.kanabig.curtaincall.searchassist.client;
 
+import io.github.kanabig.curtaincall.searchassist.domain.KopisCodes;
 import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.YearMonth;
@@ -17,7 +18,7 @@ import org.springframework.stereotype.Component;
 /**
  * 규칙 기반 추출기. API 키가 없을 때와 하루 호출 한도를 넘었을 때 쓴다.
  *
- * <p>다루는 것: 시·도 별칭, 장르 별칭, "N만원 이하·미만·대", 날짜 표현(오늘, 내일, 모레, 이번·다음 주말, 다음 주, 다음 달, N월, M월 D일, YYYY-MM-DD). 다루지 못하는 것: 구·동 단위 지역(keyword로
+ * <p>다루는 것: 아동·내한·라이선스·창작·대학로 분류, 시·도 별칭, 장르 별칭, "N만원 이하·미만·대", 날짜 표현(오늘, 내일, 모레, 이번·다음 주말, 다음 주, 다음 달, N월, M월 D일, YYYY-MM-DD). 다루지 못하는 것: 구·동 단위 지역(keyword로
  * 간다), 부정, 복수 조건, 구어 가격. 사전에 걸린 표현을 지운 나머지가 keyword다.
  */
 @Component
@@ -75,6 +76,19 @@ public class MockConditionExtractor implements ConditionExtractor {
             Map.entry("대중무용", "대중무용"),
             Map.entry("서커스", "서커스/마술"),
             Map.entry("마술", "서커스/마술")));
+
+    /** 값은 목록 API의 category. 낱말 앞뒤를 확인해 "아이유", "아이다", "국내한정" 같은 단어는 걸리지 않게 한다. */
+    private static final Map<String, Pattern> CATEGORY_PATTERNS = Map.of(
+            "CHILD",
+            Pattern.compile("(?<![가-힣])(?:(?:아이들|아이|가족)(?:끼리|이랑|하고|에게|랑|와|과|가|도|를)?(?![가-힣])|아동극?|어린이|키즈)"),
+            "VISIT",
+            Pattern.compile("(?<![가-힣])내한"),
+            "LICENSE",
+            Pattern.compile("라이선스|라이센스"),
+            "CREATIVE",
+            Pattern.compile("(?<![가-힣])창작"),
+            "DAEHAKRO",
+            Pattern.compile("대학로(?:에서|에|의)?"));
 
     private static final Set<String> STOPWORDS = Set.of(
             "공연", "공연을", "공연이", "보고", "싶어", "싶다", "싶어요", "찾아줘", "찾아", "알려줘", "추천", "추천해줘", "있어", "있나요", "해줘", "에서",
@@ -164,13 +178,23 @@ public class MockConditionExtractor implements ConditionExtractor {
             }
         }
 
+        List<String> categories = new ArrayList<>();
+        for (String category : KopisCodes.CATEGORIES) {
+            Matcher found = CATEGORY_PATTERNS.get(category).matcher(text);
+            if (found.find()) {
+                categories.add(category);
+                text = found.replaceAll(" ");
+            }
+        }
+
         return new RawConditions(
                 region,
                 from == null ? null : from.toString(),
                 to == null ? null : to.toString(),
                 genre,
                 maxPrice,
-                keyword(text));
+                keyword(text),
+                categories.isEmpty() ? null : categories);
     }
 
     private static LocalDate[] relativeDates(String[] text, LocalDate today) {

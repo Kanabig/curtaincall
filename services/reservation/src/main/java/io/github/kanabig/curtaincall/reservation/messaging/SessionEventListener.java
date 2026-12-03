@@ -14,7 +14,8 @@ import org.springframework.stereotype.Component;
 /**
  * [EVT-9, RSV-9] event.session 토픽의 회차 이벤트를 소비한다. event.session은 compaction 토픽이라 SessionCreated가 이후 SessionUpdated로 대체될 수 있다.
  * 두 이벤트 모두 전체 값을 싣고 재고 등록(insertPending)은 멱등이므로, SessionUpdated도 재고가 없으면 같은 경로로 등록한 뒤 시작 시각과 가격을 맞춘다.
- * SessionDeleted는 아직 재고가 없는 회차의 재고 생성을 막는다.
+ * SessionDeleted는 아직 재고가 없는 회차의 재고 생성을 막는다. 판매 중지(SessionSuspended 또는
+ * payload의 status가 SUSPENDED)는 새 점유를 막는다. compaction으로 중지 뒤의 SessionUpdated만 남을 수 있어 status도 본다.
  */
 @Component
 public class SessionEventListener {
@@ -41,9 +42,11 @@ public class SessionEventListener {
     }
 
     private void handle(EventEnvelope envelope) {
-        if (SESSION_CREATED.equals(envelope.eventType()) || SESSION_SUSPENDED.equals(envelope.eventType())) {
-            // 중지된 회차라도 재고는 있어도 된다(신규 점유는 판매 상태로 거절한다). compaction으로 중지 이벤트만 남은 회차도 재고를 만든다
+        if (SESSION_CREATED.equals(envelope.eventType())) {
             inventoryService.requestInventory(sessionId(envelope), startAt(envelope));
+        } else if (SESSION_SUSPENDED.equals(envelope.eventType())) {
+            // 중지된 회차도 재고는 만든다. compaction으로 중지 이벤트만 남은 회차가 있고, 좌석 상태 조회는 중지 뒤에도 받는다
+            inventoryService.suspend(sessionId(envelope), startAt(envelope));
         } else if (SESSION_DELETED.equals(envelope.eventType())) {
             inventoryService.markDeleted(sessionId(envelope));
         } else if (SESSION_UPDATED.equals(envelope.eventType())) {
@@ -58,6 +61,17 @@ public class SessionEventListener {
                         sessionId, OffsetDateTime.parse(envelope.occurredAt()).toInstant());
             }
         }
+        if ((SESSION_CREATED.equals(envelope.eventType()) || SESSION_UPDATED.equals(envelope.eventType()))
+                && suspendedStatus(envelope)) {
+            inventoryService.suspend(sessionId(envelope), startAt(envelope));
+        }
+    }
+
+    /** status가 없는 옛 메시지는 false. 중지 여부는 이벤트 종류로만 판단한다. */
+    private static boolean suspendedStatus(EventEnvelope envelope) {
+        return envelope.payload() != null
+                && envelope.payload().hasNonNull("status")
+                && "SUSPENDED".equals(envelope.payload().get("status").asText());
     }
 
     private static Instant startAt(EventEnvelope envelope) {

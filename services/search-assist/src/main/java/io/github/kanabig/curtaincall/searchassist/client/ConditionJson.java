@@ -1,5 +1,7 @@
 package io.github.kanabig.curtaincall.searchassist.client;
 
+import java.util.ArrayList;
+import java.util.List;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -54,7 +56,8 @@ final class ConditionJson {
                     text(node, "dateTo"),
                     text(node, "genre"),
                     integer(node, "maxPrice"),
-                    text(node, "keyword"));
+                    text(node, "keyword"),
+                    texts(node, "categories"));
         } catch (JacksonException e) {
             throw ExtractionException.badResponse("llm returned malformed json", e);
         }
@@ -69,6 +72,24 @@ final class ConditionJson {
             throw ExtractionException.badResponse("llm field has wrong type: " + field, null);
         }
         return value.asString();
+    }
+
+    private static List<String> texts(JsonNode node, String field) {
+        JsonNode value = node.get(field);
+        if (value == null || value.isNull()) {
+            return null;
+        }
+        if (!value.isArray()) {
+            throw ExtractionException.badResponse("llm field has wrong type: " + field, null);
+        }
+        List<String> items = new ArrayList<>();
+        for (JsonNode item : value) {
+            if (!item.isString()) {
+                throw ExtractionException.badResponse("llm field has wrong type: " + field, null);
+            }
+            items.add(item.asString());
+        }
+        return items;
     }
 
     private static Long integer(JsonNode node, String field) {

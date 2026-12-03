@@ -3,6 +3,7 @@ package io.github.kanabig.curtaincall.event.service;
 import io.github.kanabig.curtaincall.common.web.error.BusinessException;
 import io.github.kanabig.curtaincall.common.web.error.CommonErrorCode;
 import io.github.kanabig.curtaincall.event.config.KopisProperties;
+import io.github.kanabig.curtaincall.event.dto.Category;
 import io.github.kanabig.curtaincall.event.dto.PerformanceQueryDtos.Filter;
 import io.github.kanabig.curtaincall.event.dto.PerformanceQueryDtos.PerformanceDetail;
 import io.github.kanabig.curtaincall.event.dto.PerformanceQueryDtos.PerformancePage;
@@ -11,15 +12,18 @@ import io.github.kanabig.curtaincall.event.dto.PerformanceQueryDtos.SessionDetai
 import io.github.kanabig.curtaincall.event.dto.PerformanceQueryDtos.SessionItem;
 import io.github.kanabig.curtaincall.event.dto.PerformanceState;
 import io.github.kanabig.curtaincall.event.dto.SaleState;
+import io.github.kanabig.curtaincall.event.dto.TicketInfo;
 import io.github.kanabig.curtaincall.event.entity.SaleSession;
 import io.github.kanabig.curtaincall.event.error.EventErrorCode;
 import io.github.kanabig.curtaincall.event.repository.PerformanceQueryRepository;
 import io.github.kanabig.curtaincall.event.repository.SessionRepository;
+import io.github.kanabig.curtaincall.event.repository.TicketInfoRepository;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
+import java.util.Objects;
 import org.springframework.stereotype.Service;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
@@ -40,13 +44,17 @@ public class PerformanceQueryService {
     private final ObjectMapper mapper;
     private final PriceGuidanceParser priceParser;
 
+    private final TicketInfoRepository ticketInfos;
+
     public PerformanceQueryService(
             PerformanceQueryRepository performances,
             SessionRepository sessions,
             KopisProperties properties,
             Clock clock,
             ObjectMapper mapper,
-            PriceGuidanceParser priceParser) {
+            PriceGuidanceParser priceParser,
+            TicketInfoRepository ticketInfos) {
+        this.ticketInfos = ticketInfos;
         this.performances = performances;
         this.sessions = sessions;
         this.properties = properties;
@@ -57,7 +65,7 @@ public class PerformanceQueryService {
 
     /** [ADM-1] 관리자용 목록. 조건은 state·keyword만 받고 나머지는 걸지 않는다. */
     public PerformancePage listForAdmin(PerformanceState state, String keyword, int page, int size) {
-        return list(new Filter(null, null, null, null, state, null, keyword), page, size);
+        return list(new Filter(null, null, null, null, state, null, null, null, keyword, null), page, size);
     }
 
     public PerformancePage list(Filter filter, int page, int size) {
@@ -72,7 +80,8 @@ public class PerformanceQueryService {
         }
         Filter f = normalize(filter);
         Instant now = clock.instant();
-        return new PerformancePage(performances.list(f, page, size, now), page, size, performances.count(f, now));
+        return new PerformancePage(
+                performances.list(f, page, size, now, properties.zone()), page, size, performances.count(f, now));
     }
 
     private static Filter normalize(Filter f) {
@@ -80,8 +89,33 @@ public class PerformanceQueryService {
         if (keyword != null && keyword.length() > MAX_KEYWORD) {
             throw new BusinessException(CommonErrorCode.INVALID_REQUEST, "keyword는 %d자 이하".formatted(MAX_KEYWORD));
         }
+        if (f.categories() != null && f.categories().contains(Category.FESTIVAL)) {
+            throw new BusinessException(CommonErrorCode.INVALID_REQUEST, "FESTIVAL은 조건으로 쓸 수 없다");
+        }
         return new Filter(
-                blankToNull(f.region()), blankToNull(f.genre()), f.from(), f.to(), f.state(), f.maxPrice(), keyword);
+                distinct(stripped(f.regions())),
+                distinct(stripped(f.genres())),
+                f.from(),
+                f.to(),
+                f.state(),
+                distinct(f.saleStates()),
+                distinct(f.categories()),
+                f.maxPrice(),
+                keyword,
+                f.sort());
+    }
+
+    private static List<String> stripped(List<String> values) {
+        return values == null
+                ? null
+                : values.stream().map(PerformanceQueryService::blankToNull).toList();
+    }
+
+    /** 빈 값을 빼고 중복을 없앤다. */
+    private static <T> List<T> distinct(List<T> values) {
+        return values == null
+                ? List.of()
+                : values.stream().filter(Objects::nonNull).distinct().toList();
     }
 
     private static String blankToNull(String s) {
@@ -91,7 +125,7 @@ public class PerformanceQueryService {
     public PerformanceDetail get(long id) {
         var row = performances.find(id).orElseThrow(() -> new BusinessException(EventErrorCode.PERFORMANCE_NOT_FOUND));
         Instant now = clock.instant();
-        List<SessionItem> items = sessions.findSellable(id, now).stream()
+        List<SessionItem> items = sessions.findUpcoming(id, now).stream()
                 .map(s -> new SessionItem(
                         s.id(),
                         format(s.startAt()),
@@ -120,13 +154,29 @@ public class PerformanceQueryService {
                 row.dateGuidance(),
                 parse(row.relates()),
                 expectedGrades(row.priceGuidance()),
-                items);
+                items,
+                row.cast(),
+                row.producer(),
+                strings(row.introImages()),
+                row.categories(),
+                row.venue());
     }
 
     /** 회차 등록 때 가격을 받아야 하는 등급(SessionAdminService.checkGrades의 기대 등급). 읽지 못한 안내문이면 빈 목록이다. */
     private List<String> expectedGrades(String priceGuidance) {
         var table = priceParser.parse(priceGuidance);
         return table.parsed() ? table.tiers().stream().map(t -> t.grade()).toList() : List.of();
+    }
+
+    /** [NTF-1] 예매 메일의 공연명·일시·좌석 표기. */
+    public TicketInfo getTicketInfo(long sessionId, List<Long> seatIds) {
+        var session = ticketInfos
+                .findSession(sessionId)
+                .orElseThrow(() -> new BusinessException(EventErrorCode.SESSION_NOT_FOUND));
+        return new TicketInfo(
+                session.performanceName(),
+                format(session.startAt()),
+                ticketInfos.findSeats(session.venueId(), seatIds));
     }
 
     public SessionDetail getSession(long id) {
@@ -148,6 +198,13 @@ public class PerformanceQueryService {
 
     private String format(Instant instant) {
         return DateTimeFormatter.ISO_OFFSET_DATE_TIME.format(OffsetDateTime.ofInstant(instant, properties.zone()));
+    }
+
+    private List<String> strings(String json) {
+        JsonNode node = parse(json);
+        return node == null
+                ? List.of()
+                : node.valueStream().map(JsonNode::asString).toList();
     }
 
     private JsonNode parse(String json) {

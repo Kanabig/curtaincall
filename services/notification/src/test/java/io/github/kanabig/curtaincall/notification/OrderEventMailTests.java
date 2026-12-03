@@ -19,6 +19,8 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.kafka.autoconfigure.KafkaConnectionDetails;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -32,7 +34,7 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
-/** NTF-1~3: Kafka를 거친 메일 발송, 중복 소비, SMTP·user 장애. */
+/** NTF-1~3: Kafka를 거친 메일 발송과 본문, 중복 소비, SMTP·user·event 장애. */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @ActiveProfiles("test")
 @Import({TestContainersConfig.class, OrderEventMailTests.Topics.class})
@@ -40,6 +42,7 @@ class OrderEventMailTests {
 
     static final FakeSmtp SMTP = new FakeSmtp();
     static final FakeUser USER = new FakeUser();
+    static final FakeEvent EVENT = new FakeEvent();
 
     @TestConfiguration(proxyBeanMethods = false)
     static class Topics {
@@ -56,6 +59,7 @@ class OrderEventMailTests {
     static void props(DynamicPropertyRegistry registry) {
         registry.add("spring.mail.port", SMTP::port);
         registry.add("curtaincall.user.base-url", USER::baseUrl);
+        registry.add("curtaincall.event.base-url", EVENT::baseUrl);
         registry.add("spring.mail.properties.mail.smtp.timeout", () -> 2000);
     }
 
@@ -77,6 +81,7 @@ class OrderEventMailTests {
     void reset() {
         SMTP.reset();
         USER.reset();
+        EVENT.reset();
         jdbc.update("DELETE FROM processed_event");
     }
 
@@ -84,7 +89,7 @@ class OrderEventMailTests {
         return "{\"eventId\":\"" + eventId + "\",\"eventType\":\"ReservationConfirmed\","
                 + "\"occurredAt\":\"2026-11-15T10:00:00.000+09:00\",\"aggregateId\":\"" + orderId + "\","
                 + "\"payload\":{\"reservationId\":\"rsv_1\",\"orderId\":\"" + orderId + "\",\"userId\":" + userId
-                + ",\"sessionId\":1,\"seatIds\":[\"A-1\",\"A-2\"],\"amount\":120000}}";
+                + ",\"sessionId\":1,\"seatIds\":[901,902],\"amount\":120000}}";
     }
 
     @Test
@@ -107,7 +112,7 @@ class OrderEventMailTests {
                 .filter(m -> m.to().equals("user7@example.com"))
                 .findFirst()
                 .orElseThrow();
-        assertThat(first.decoded()).contains("rsv_1", orderId, "A-1, A-2");
+        assertThat(first.decoded()).contains("rsv_1", orderId);
     }
 
     @Test
@@ -140,24 +145,55 @@ class OrderEventMailTests {
         assertThat(USER.requests.get()).isEqualTo(3);
     }
 
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = {"ReservationConfirmed", "ReservationCancelled", "OrderRefunded"})
+    @DisplayName("메일에 공연명·일시·좌석·금액을 넣고, 확정 메일에만 취소 기한을 넣는다 (NTF-1)")
+    void mailCarriesTicketInfo(String type) throws Exception {
+        String body = sendAndReceive(type);
+
+        assertThat(body)
+                .contains("공연: 햄릿", "일시: 2026년 12월 5일(토) 19:00", "좌석: 1층 B구역 3열 5번, 1층 B구역 3열 6번", "120,000원")
+                .doesNotContain("901");
+        if (type.equals("ReservationConfirmed")) {
+            assertThat(body).contains("취소 기한: 2026년 12월 4일(금) 23:59까지");
+        } else {
+            assertThat(body).doesNotContain("취소 기한");
+        }
+        assertThat(EVENT.requests).containsExactly("/internal/sessions/1/ticket-info?seatIds=901&seatIds=902");
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = {"ReservationConfirmed", "ReservationCancelled", "OrderRefunded"})
+    @DisplayName("공연 정보 조회에 실패해도 번호와 금액만 담아 보낸다 (NTF-1)")
+    void mailWithoutTicketInfo(String type) throws Exception {
+        EVENT.fail = true;
+
+        String body = sendAndReceive(type);
+
+        assertThat(body).contains("주문 번호: ord_", "120,000원").doesNotContain("공연:", "좌석:", "취소 기한", "901");
+    }
+
     @Test
-    @DisplayName("취소·환불 이벤트도 각각 메일이 나간다 (NTF-1)")
-    void cancelAndRefundSendMail() throws Exception {
+    @DisplayName("seatIds가 없는 이전 환불 이벤트는 좌석 줄 없이 보낸다")
+    void refundWithoutSeatIds() throws Exception {
         String orderId = "ord_" + UUID.randomUUID().toString().substring(0, 8);
-        String cancelled = confirmed(UUID.randomUUID().toString(), 12, orderId)
-                .replace("ReservationConfirmed", "ReservationCancelled");
         String refunded = "{\"eventId\":\"" + UUID.randomUUID() + "\",\"eventType\":\"OrderRefunded\","
                 + "\"occurredAt\":\"2026-11-15T10:00:00.000+09:00\",\"aggregateId\":\"" + orderId + "\","
                 + "\"payload\":{\"orderId\":\"" + orderId + "\",\"userId\":13,\"sessionId\":1,\"amount\":50000}}";
-        kafka.send("reservation.order", orderId, cancelled).get();
         kafka.send("reservation.order", orderId, refunded).get();
 
         await().atMost(Duration.ofSeconds(30))
-                .untilAsserted(() -> assertThat(SMTP.mails()).hasSize(2));
-        assertThat(SMTP.mails())
-                .extracting(Mail::decoded)
-                .anyMatch(d -> d.contains("취소"))
-                .anyMatch(d -> d.contains("50,000"));
+                .untilAsserted(() -> assertThat(SMTP.mails()).hasSize(1));
+        assertThat(SMTP.mails().get(0).decoded()).contains("공연: 햄릿", "50,000원").doesNotContain("좌석:");
+    }
+
+    private String sendAndReceive(String type) throws Exception {
+        String orderId = "ord_" + UUID.randomUUID().toString().substring(0, 8);
+        String message = confirmed(UUID.randomUUID().toString(), 12, orderId).replace("ReservationConfirmed", type);
+        kafka.send("reservation.order", orderId, message).get();
+        await().atMost(Duration.ofSeconds(30))
+                .untilAsserted(() -> assertThat(SMTP.mails()).hasSize(1));
+        return SMTP.mails().get(0).decoded();
     }
 
     private ConsumerRecord<String, String> awaitDlt(String key) {

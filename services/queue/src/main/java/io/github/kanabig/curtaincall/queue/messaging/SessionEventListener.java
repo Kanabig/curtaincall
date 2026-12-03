@@ -63,7 +63,10 @@ public class SessionEventListener {
             JsonNode payload = root.get("payload");
             long sessionId = sessionId(root, payload);
             return switch (type) {
-                case "SessionCreated", "SessionUpdated" -> upsert(sessionId, version, payload);
+                case "SessionCreated", "SessionUpdated" ->
+                    suspendedStatus(payload)
+                            ? suspend(sessionId, version, payload)
+                            : upsert(sessionId, version, payload);
                 case "SessionSuspended" -> suspend(sessionId, version, payload);
                 case "SessionDeleted" -> new SessionConf(sessionId, Type.DELETE, version, 0, 0, 0);
                 default -> null;
@@ -71,6 +74,13 @@ public class SessionEventListener {
         } catch (DateTimeParseException e) {
             throw new InvalidSessionEventException("회차 이벤트를 읽을 수 없다", e);
         }
+    }
+
+    /** compaction으로 중지 뒤의 수정 이벤트만 남을 수 있어 status를 본다. status가 없는 옛 메시지는 false. */
+    private static boolean suspendedStatus(JsonNode payload) {
+        return payload != null
+                && payload.hasNonNull("status")
+                && "SUSPENDED".equals(payload.get("status").asText());
     }
 
     /**

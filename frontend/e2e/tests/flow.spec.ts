@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
 import { adminToken, createSession, ensurePerformance, seatMap } from './api'
 
 const CELL = 14
@@ -15,11 +15,25 @@ test.beforeAll(async () => {
 })
 
 async function logout(page: Page) {
+  await page.getByRole('link', { name: 'MY', exact: true }).click()
   await page.getByRole('button', { name: '로그아웃' }).click()
-  await expect(page.getByRole('link', { name: '로그인' })).toBeVisible()
+  await expect(page.getByLabel('주 메뉴').getByRole('link', { name: '로그인' })).toBeVisible()
 }
 
-// datetime-local 입력용 KST 시각(YYYY-MM-DDTHH:mm)
+/** 달력에서 날짜를 고르고 시간을 입력한다. value는 'YYYY-MM-DDTHH:mm'. */
+async function pickDateTime(page: Page, form: Locator, label: string, value: string) {
+  const [date, time] = value.split('T')
+  const [y, m, d] = date.split('-').map(Number)
+  await form.getByRole('button', { name: new RegExp(`^${label} 날짜`) }).click()
+  const calendar = form.getByRole('dialog', { name: `${label} 날짜 고르기` })
+  while (!(await calendar.getByText(`${y}년 ${m}월`, { exact: true }).isVisible())) {
+    await calendar.getByRole('button', { name: '다음 달' }).click()
+  }
+  await calendar.getByRole('button', { name: new RegExp(`^${y}년 ${m}월 ${d}일 `) }).click()
+  await form.getByLabel(`${label} 시간`).fill(time)
+}
+
+// 화면 입력용 KST 시각(YYYY-MM-DDTHH:mm)
 function kst(offsetMs: number): string {
   const p = new Intl.DateTimeFormat('sv-SE', {
     timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false,
@@ -35,9 +49,10 @@ test('가입부터 결제, 예매 내역 취소까지', async ({ page }) => {
     await page.getByLabel('이메일').fill(email)
     await page.getByLabel(/^비밀번호/).fill(PASSWORD)
     await page.getByLabel('이름').fill('e2e')
-    await page.getByRole('button', { name: '가입' }).click()
-    await expect(page.getByRole('button', { name: '로그아웃' })).toBeVisible()
-    await expect(page.getByRole('link', { name: '예매 내역' })).toBeVisible()
+    await page.getByRole('button', { name: '가입하기' }).click()
+    // 모바일은 하단 메뉴에 MY가 로그인 전에도 보이므로, 가입·로그인 요청이 끝나 화면이 넘어간 것으로 확인한다
+    await expect(page).not.toHaveURL(/\/signup$/)
+    await expect(page.getByRole('link', { name: '예매내역' })).toBeVisible()
     await expect(page.getByRole('link', { name: '관리', exact: true })).toHaveCount(0)
   })
 
@@ -54,12 +69,11 @@ test('가입부터 결제, 예매 내역 취소까지', async ({ page }) => {
     await page.getByLabel('이메일').fill(email)
     await page.getByLabel('비밀번호').fill(PASSWORD)
     await page.getByRole('button', { name: '로그인' }).click()
-    await expect(page.getByRole('button', { name: '로그아웃' })).toBeVisible()
+    await expect(page).not.toHaveURL(/\/login$/)
   })
 
   await test.step('공연을 검색해 상세로 들어가고 회차의 대기열로 간다', async () => {
-    await page.getByPlaceholder('공연명').fill(perf.name)
-    await page.getByRole('button', { name: '검색' }).click()
+    await page.goto(`/performances?keyword=${encodeURIComponent(perf.name)}`)
     await page.getByRole('link', { name: new RegExp(perf.name.slice(0, 10)) }).first().click()
     await expect(page.getByRole('heading', { name: perf.name })).toBeVisible()
     await page.locator(`a[href="/sessions/${sessionId}/queue"]`).click()
@@ -76,11 +90,21 @@ test('가입부터 결제, 예매 내역 취소까지', async ({ page }) => {
     const seats = await seatMap(sessionId)
     expect(seats.length).toBeGreaterThan(0)
     const s = seats[0]
+    // 구역이 여럿이면 그 좌석이 있는 구역을 먼저 고른다
+    const sectionButton = page.getByRole('button', { name: new RegExp(`^${s.floor}층 ${s.section}구역`) })
+    if (await sectionButton.count()) await sectionButton.click()
+    const canvas = page.getByLabel('좌석 배치도')
+    await expect(canvas).toBeVisible()
+    const attr = async (name: string) => Number(await canvas.getAttribute(name))
     await expect(async () => {
       if (!(await page.getByText(/점유한 좌석 1석/).isVisible())) {
-        await page.getByLabel('좌석 배치도').click({ position: { x: s.x * CELL + CELL / 2, y: s.y * CELL + CELL / 2 } })
-        await expect(page.getByText(/선택 1\/4석/)).toBeVisible({ timeout: 2000 })
-        await page.getByRole('button', { name: '좌석 점유' }).click()
+        const box = (await canvas.boundingBox())!
+        const k = box.width / (await attr('data-content-w'))
+        const x = ((await attr('data-gutter')) + (s.x - (await attr('data-origin-x'))) * CELL + CELL / 2) * k
+        const y = ((s.y - (await attr('data-origin-y'))) * CELL + CELL / 2) * k
+        await canvas.click({ position: { x, y } })
+        await expect(page.getByText(/선택 1석/)).toBeVisible({ timeout: 2000 })
+        await page.getByRole('button', { name: '1석 선택 완료' }).click()
       }
       await expect(page.getByText(/점유한 좌석 1석/)).toBeVisible({ timeout: 5000 })
     }).toPass({ timeout: 90_000 })
@@ -88,21 +112,46 @@ test('가입부터 결제, 예매 내역 취소까지', async ({ page }) => {
 
   await test.step('결제하면 예매가 확정된다', async () => {
     await page.getByRole('button', { name: '결제하기' }).click()
-    await expect(page.getByRole('button', { name: /원 결제$/ })).toBeVisible()
-    await page.getByRole('button', { name: /원 결제$/ }).click()
-    await expect(page.getByRole('heading', { name: '주문 예매 완료' })).toBeVisible({ timeout: 60_000 })
+    await expect(page.getByRole('heading', { name: '주문 확인' })).toBeVisible()
+    await expect(page.getByRole('button', { name: '결제하기' })).toBeEnabled()
+    await page.getByRole('button', { name: '결제하기' }).click()
+    await expect(page.getByRole('heading', { name: '예매가 완료되었어요' })).toBeVisible({ timeout: 60_000 })
   })
 
   await test.step('예매 내역에서 취소하면 환불되고 취소됨으로 바뀐다', async () => {
     await page.getByRole('link', { name: '예매 내역 보기' }).click()
-    await page.getByRole('link', { name: /1석/ }).first().click()
-    await expect(page.getByRole('button', { name: '예매 취소' })).toBeVisible()
-    page.once('dialog', (d) => void d.accept())
+    await page.locator('.res-table a').first().click()
     await page.getByRole('button', { name: '예매 취소' }).click()
-    await expect(page.getByText('취소되었고 결제 금액이 환불되었습니다.')).toBeVisible({ timeout: 60_000 })
+    await page.getByRole('alertdialog', { name: '예매를 취소할까요?' }).getByRole('button', { name: '예매 취소' }).click()
+    await expect(page.getByText(/취소되었고 결제 금액 .*환불되었어요/)).toBeVisible({ timeout: 60_000 })
     await page.getByRole('link', { name: '← 예매 내역' }).click()
-    await expect(page.getByText('취소됨')).toBeVisible()
+    await page.getByRole('tab', { name: /^지난·취소/ }).click()
+    await expect(page.locator('.res-table').getByText('취소·환불 완료')).toBeVisible()
   })
+})
+
+test('홈에서 장르로 들어가 조건을 고르고 지운다', async ({ page }) => {
+  await page.goto('/')
+  await expect(page.getByRole('heading', { name: '곧 열리는 판매' })).toBeVisible()
+  await page.getByRole('navigation', { name: '장르 바로가기' }).getByRole('link', { name: '뮤지컬' }).click()
+  const applied = page.getByRole('group', { name: '적용된 조건' })
+  await expect(applied.getByRole('button', { name: '뮤지컬 조건 지우기' })).toBeVisible()
+
+  await page.getByRole('button', { name: '지역', exact: true }).click()
+  await page.getByRole('group', { name: '지역 고르기' }).getByRole('button', { name: '제주' }).click()
+  await page.getByRole('group', { name: '뮤지컬 하위 분류' }).getByRole('button', { name: '내한' }).click()
+  await expect(page.getByText('검색된 결과가 없어요.')).toBeVisible()
+  await applied.getByRole('button', { name: '내한 조건 지우기' }).click()
+  await expect(applied.getByRole('button', { name: '내한 조건 지우기' })).toHaveCount(0)
+  await expect(applied.getByRole('button', { name: '제주 조건 지우기' })).toBeVisible()
+
+  await page.getByRole('button', { name: /^정렬/ }).click()
+  await page.getByRole('group', { name: '정렬 고르기' }).getByRole('button', { name: '종료 임박순' }).click()
+  await expect(page).toHaveURL(/sort=END/)
+  // 결과가 있으면 '모두 지우기', 없으면 '조건 모두 지우기'
+  await page.getByRole('button', { name: /모두 지우기$/ }).click()
+  await expect(applied.getByRole('button')).toHaveCount(0)
+  await expect(page).toHaveURL(/\/performances\?sort=END$/)
 })
 
 test('관리자는 관리 메뉴로 회차를 등록한다', async ({ page }) => {
@@ -113,14 +162,17 @@ test('관리자는 관리 메뉴로 회차를 등록한다', async ({ page }) =>
   await page.getByRole('link', { name: '관리', exact: true }).click()
   await expect(page.getByRole('heading', { name: '관리', exact: true })).toBeVisible()
 
-  await page.locator('.admin select').selectOption(String(perf.id))
-  await expect(page.getByRole('heading', { name: '회차 추가' })).toBeVisible()
-  const before = await page.locator('.admin .sessions > li').count()
+  await page.getByRole('link', { name: '회차 관리', exact: true }).click()
+  await page.getByLabel('판매 공연').selectOption(String(perf.id))
+  const form = page.getByRole('complementary', { name: '회차 추가' })
+  await expect(form).toBeVisible()
+  const rows = page.locator('.session-table tbody tr')
+  const before = await rows.count()
 
-  // 시각은 KST 기준 입력. 오픈은 사흘 뒤, 공연은 닷새 뒤라 다른 시험과 겹치지 않는다
-  await page.getByLabel('공연 일시(KST)').last().fill(kst(5 * 86400_000))
-  await page.getByLabel('판매 오픈(KST)').last().fill(kst(3 * 86400_000))
-  await page.getByRole('button', { name: '회차 등록' }).click()
+  // 시각은 KST 기준. 오픈은 사흘 뒤, 공연은 닷새 뒤라 다른 시험과 겹치지 않는다
+  await pickDateTime(page, form, '공연 일시', kst(5 * 86400_000))
+  await pickDateTime(page, form, '판매 오픈', kst(3 * 86400_000))
+  await form.getByRole('button', { name: '회차 등록' }).click()
   await expect(page.getByText('회차를 등록했습니다.')).toBeVisible()
-  await expect(page.locator('.admin .sessions > li')).toHaveCount(before + 1)
+  await expect(rows).toHaveCount(before + 1)
 })

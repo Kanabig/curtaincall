@@ -147,6 +147,68 @@ class SessionEventListenerTests extends InventoryIntegrationTest {
         assertThat(inventoryCount(422L)).isZero();
     }
 
+    @Test
+    @DisplayName("SessionSuspended는 중복돼도, Created·Updated보다 먼저 오거나 뒤에 와도 중지 상태가 남는다")
+    void suspensionSurvivesDuplicatesAndReordering() throws Exception {
+        // 441: 중지가 먼저(재고·등록 행 없음), 442: 등록 뒤 중지와 중복, 이후 늦은 수정
+        kafkaTemplate.send("event.session", "441", sessionSuspended(441L)).get();
+        kafkaTemplate
+                .send("event.session", "441", sessionCreated(UUID.randomUUID().toString(), 441L))
+                .get();
+        kafkaTemplate.send("event.session", "441", sessionUpdated(441L)).get();
+        kafkaTemplate
+                .send("event.session", "442", sessionCreated(UUID.randomUUID().toString(), 442L))
+                .get();
+        String suspended = sessionSuspended(442L);
+        kafkaTemplate.send("event.session", "442", suspended).get();
+        kafkaTemplate.send("event.session", "442", suspended).get();
+        kafkaTemplate.send("event.session", "442", sessionUpdated(442L)).get();
+        awaitMarker(499L);
+
+        for (long id : new long[] {441L, 442L}) {
+            assertThat(suspendedOf(id)).isTrue();
+            assertThat(statusOf(id)).isEqualTo("PENDING");
+        }
+        assertThat(suspendedOf(499L)).isFalse();
+    }
+
+    @Test
+    @DisplayName("compaction으로 중지 뒤의 Updated·Created만 남아도 status로 중지가 복원되고, status 없는 옛 중지 메시지도 그대로 중지다")
+    void suspendedStatusRestoresSuspension() throws Exception {
+        kafkaTemplate
+                .send("event.session", "451", withStatus(sessionUpdated(451L), "SUSPENDED"))
+                .get();
+        kafkaTemplate
+                .send(
+                        "event.session",
+                        "452",
+                        withStatus(sessionCreated(UUID.randomUUID().toString(), 452L), "SUSPENDED"))
+                .get();
+        kafkaTemplate
+                .send("event.session", "453", withStatus(sessionUpdated(453L), "ON_SALE"))
+                .get();
+        kafkaTemplate.send("event.session", "454", sessionSuspended(454L)).get();
+        awaitMarker(499L);
+
+        assertThat(suspendedOf(451L)).isTrue();
+        assertThat(suspendedOf(452L)).isTrue();
+        assertThat(suspendedOf(453L)).isFalse();
+        assertThat(suspendedOf(454L)).isTrue();
+        assertThat(jdbc.queryForObject(
+                        "SELECT start_at IS NOT NULL FROM session_stock WHERE session_id = 451", Boolean.class))
+                .isTrue();
+    }
+
+    private static String withStatus(String envelope, String status) {
+        // 끝의 "}}"를 떼고 payload 마지막 필드로 status를 붙인다
+        return envelope.substring(0, envelope.length() - 2) + ",\"status\":\"" + status + "\"}}";
+    }
+
+    private Boolean suspendedOf(long sessionId) {
+        return jdbc.queryForObject(
+                "SELECT suspended FROM session_stock WHERE session_id = ?", Boolean.class, sessionId);
+    }
+
     /** 뒤에 보낸 마커 회차가 처리되면 같은 파티션의 앞선 레코드도 모두 소비된 것이다. */
     private void awaitMarker(long markerId) throws Exception {
         kafkaTemplate
