@@ -76,7 +76,11 @@ test('가입부터 결제, 예매 내역 취소까지', async ({ page }) => {
     await page.goto(`/performances?keyword=${encodeURIComponent(perf.name)}`)
     await page.getByRole('link', { name: new RegExp(perf.name.slice(0, 10)) }).first().click()
     await expect(page.getByRole('heading', { name: perf.name })).toBeVisible()
-    await page.locator(`a[href="/sessions/${sessionId}/queue"]`).click()
+    // 이전 실행이 남긴 회차가 있으면 기본 선택 날짜에 시험 회차가 없을 수 있어, 링크가 보일 때까지 날짜를 넘겨 본다
+    const link = page.locator(`a[href="/sessions/${sessionId}/queue"]`)
+    const chips = page.getByRole('group', { name: '공연 날짜' }).getByRole('button')
+    for (let i = 0, n = await chips.count(); i < n && !(await link.isVisible()); i++) await chips.nth(i).click()
+    await link.click()
   })
 
   await test.step('오픈 전에는 카운트다운, 오픈되면 자동으로 입장해 좌석 화면이 열린다', async () => {
