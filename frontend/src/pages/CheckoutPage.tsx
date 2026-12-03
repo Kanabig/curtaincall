@@ -66,7 +66,7 @@ export default function CheckoutPage() {
   // 주문을 만든 뒤 점유가 끝나면 주문을 다시 확인한다. 결제 전이면 만료 화면, 아니면 진행 화면으로 보낸다
   const orderId = order?.orderId
   useEffect(() => {
-    if (!orderId || left > 0) return
+    if (!orderId || left > 0 || busy) return
     let stale = false
     api
       .order(orderId)
@@ -79,7 +79,7 @@ export default function CheckoutPage() {
     return () => {
       stale = true
     }
-  }, [orderId, left, navigate])
+  }, [orderId, left, busy, navigate])
 
   const pay = async () => {
     if (!order) return
