@@ -36,7 +36,7 @@ export default function App() {
           <Route path="*" element={<ResultPanel tone="gray" mark="?" title="페이지를 찾을 수 없어요" desc="주소가 바뀌었거나 없는 페이지예요." primary={{ label: '홈으로', to: '/' }} />} />
         </Routes>
       </main>
-      <footer>공연 정보 출처: 공연예술통합전산망(KOPIS)</footer>
+      <footer>공연 정보 출처: (재)예술경영지원센터 공연예술통합전산망(www.kopis.or.kr)</footer>
       <BottomNav />
     </>
   )
