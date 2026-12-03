@@ -26,6 +26,7 @@ export default function CheckoutPage() {
   const [token, setToken] = useState<string>(TEST_CARDS[0].token)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const [expired, setExpired] = useState(false)
   const [now, setNow] = useState(() => Date.now())
   const show = useShow(sessionId)
   const seats = useSeats(sessionId, hold?.seatIds ?? [])
@@ -62,6 +63,24 @@ export default function CheckoutPage() {
     }
   }, [loading, user, hold, sessionId, navigate, tooLate])
 
+  // 주문을 만든 뒤 점유가 끝나면 주문을 다시 확인한다. 결제 전이면 만료 화면, 아니면 진행 화면으로 보낸다
+  const orderId = order?.orderId
+  useEffect(() => {
+    if (!orderId || left > 0) return
+    let stale = false
+    api
+      .order(orderId)
+      .then((d) => {
+        if (stale) return
+        if (d.status === 'PENDING_PAYMENT') setExpired(true)
+        else navigate(`/orders/${orderId}`, { replace: true })
+      })
+      .catch((e) => !stale && setError(errorMessage(e)))
+    return () => {
+      stale = true
+    }
+  }, [orderId, left, navigate])
+
   const pay = async () => {
     if (!order) return
     const entry = entryTokens.get(sessionId)
@@ -83,7 +102,7 @@ export default function CheckoutPage() {
   if (!loading && !user) return <LoginRequired />
   const again = { label: '좌석 다시 고르기', to: `/sessions/${sessionId}/seats` }
   const toShow = show ? { label: '공연 정보로', to: `/performances/${show.performance.id}` } : { label: '공연 목록으로', to: '/performances' }
-  if (!hold) {
+  if (!hold || expired) {
     return (
       <ResultPanel
         role="alert"

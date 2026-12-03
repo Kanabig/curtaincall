@@ -8,13 +8,29 @@ import { Badge } from '../components/ui'
 import { STATE_LABEL, won } from '../format'
 import { cardOf, formatOpenCountdown, groupByDay, minPrice, slotLabel } from '../sessionCards'
 
-type Tab = 'info' | 'venue'
+type Tab = 'book' | 'info' | 'venue'
+
+/** 이 폭부터 예매 패널이 오른쪽에 고정된다(booking.css와 같은 값) */
+const WIDE = '(min-width: 1280px)'
+
+function useWide() {
+  const [wide, setWide] = useState(() => window.matchMedia?.(WIDE).matches ?? false)
+  useEffect(() => {
+    const mq = window.matchMedia?.(WIDE)
+    if (!mq) return
+    const on = () => setWide(mq.matches)
+    mq.addEventListener('change', on)
+    return () => mq.removeEventListener('change', on)
+  }, [])
+  return wide
+}
 
 export default function PerformanceDetailPage() {
   const { id = '' } = useParams()
   const [data, setData] = useState<PerformanceDetail | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [tab, setTab] = useState<Tab>('info')
+  const [tab, setTab] = useState<Tab>('book')
+  const wide = useWide()
 
   useEffect(() => {
     let stale = false
@@ -35,6 +51,8 @@ export default function PerformanceDetailPage() {
   if (!data) return <p>불러오는 중</p>
 
   const price = minPrice(data.sessions)
+  // 넓은 화면은 예매 패널이 따로 있어 예매 탭이 없다
+  const current: Tab = wide && tab === 'book' ? 'info' : tab
   return (
     <div className="detail-layout">
       <article className="detail-main">
@@ -66,10 +84,16 @@ export default function PerformanceDetailPage() {
         </div>
 
         <div role="tablist" aria-label="상세 정보" className="tabs">
-          <TabButton current={tab} name="info" onPick={setTab}>공연정보</TabButton>
-          <TabButton current={tab} name="venue" onPick={setTab}>공연장</TabButton>
+          {!wide && <TabButton current={current} name="book" onPick={setTab}>예매</TabButton>}
+          <TabButton current={current} name="info" onPick={setTab}>공연정보</TabButton>
+          <TabButton current={current} name="venue" onPick={setTab}>공연장</TabButton>
         </div>
-        {tab === 'info' && (
+        {current === 'book' && (
+          <div role="tabpanel" id="panel-book" aria-labelledby="tab-book" className="booking-panel">
+            <Sessions sessions={data.sessions} />
+          </div>
+        )}
+        {current === 'info' && (
           <div role="tabpanel" id="panel-info" aria-labelledby="tab-info" className="intro">
             {data.introImages.length === 0 ? (
               <p className="empty-box">등록된 소개 이미지가 없어요.</p>
@@ -78,7 +102,7 @@ export default function PerformanceDetailPage() {
             )}
           </div>
         )}
-        {tab === 'venue' && (
+        {current === 'venue' && (
           <div role="tabpanel" id="panel-venue" aria-labelledby="tab-venue">
             <VenuePanel name={data.facilityName} venue={data.venue} />
           </div>
@@ -86,9 +110,11 @@ export default function PerformanceDetailPage() {
         <p className="source">공연 정보 출처: 공연예정·상세 정보는 공연예술통합전산망(KOPIS). 회차·좌석·가격은 curtaincall 판매 정보입니다.</p>
       </article>
 
-      <aside aria-label="예매" className="booking-panel">
-        <Sessions sessions={data.sessions} />
-      </aside>
+      {wide && (
+        <aside aria-label="예매" className="booking-panel">
+          <Sessions sessions={data.sessions} />
+        </aside>
+      )}
     </div>
   )
 }
