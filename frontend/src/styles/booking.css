@@ -14,6 +14,8 @@
 .detail-summary h1 { margin: 0; font-size: 26px; }
 .detail-summary dl { margin: 0; }
 .detail-summary dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.detail-meta { margin: 0; color: var(--muted); font-size: 14px; }
+.intro > dl { margin: 0 0 var(--space-5); }
 .detail-genre { color: var(--accent); font-weight: 700; }
 .badges { display: flex; flex-wrap: wrap; gap: var(--space-1); }
 .tabs { display: flex; gap: var(--space-6); border-bottom: 1px solid var(--line); }
@@ -40,6 +42,14 @@
 .countdown { display: flex; justify-content: space-between; align-items: baseline; margin: 0; color: var(--muted); font: var(--text-sub); }
 .countdown strong { color: var(--ink); font: 800 20px/1.3 var(--font); font-variant-numeric: tabular-nums; }
 .session-card .btn { box-sizing: border-box; width: 100%; }
+@media (max-width: 1279px) {
+  .detail-main { gap: var(--space-3); }
+  .detail-summary { gap: var(--space-1); }
+  .detail-summary h1 { font-size: 22px; }
+  .detail-meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #panel-book { padding: var(--space-3) var(--space-4); }
+  #panel-book h2 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+}
 @media (min-width: 1280px) {
   .detail-layout { flex-direction: row; align-items: flex-start; gap: 32px; }
   .detail-main { flex: 1 1 0; }

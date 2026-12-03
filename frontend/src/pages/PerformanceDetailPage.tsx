@@ -58,7 +58,7 @@ export default function PerformanceDetailPage() {
       <article className="detail-main">
         <p><Link to="/performances">← 목록</Link></p>
         <div className="detail-head">
-          {data.poster ? <img src={data.poster} alt="" /> : <div className="poster-empty" aria-hidden="true" />}
+          {wide && (data.poster ? <img src={data.poster} alt="" /> : <div className="poster-empty" aria-hidden="true" />)}
           <div className="detail-summary">
             <span className="detail-genre">{data.genre ?? '공연'}</span>
             {data.categories.length > 0 && (
@@ -67,19 +67,11 @@ export default function PerformanceDetailPage() {
               </span>
             )}
             <h1>{data.name}</h1>
-            <dl>
-              <dt>장소</dt><dd>{[data.facilityName, data.area && `(${data.area})`].filter(Boolean).join(' ') || '-'}</dd>
-              <dt>기간</dt>
-              <dd>
-                {data.startDate} ~ {data.openRun ? '오픈런' : data.endDate} ({STATE_LABEL[data.state]})
-                {data.dateGuidance && <> · {data.dateGuidance}</>}
-              </dd>
-              <dt>관람시간</dt><dd>{data.runtime || '-'}</dd>
-              <dt>관람연령</dt><dd>{data.age || '-'}</dd>
-              {data.cast && <><dt>출연</dt><dd>{data.cast}</dd></>}
-              {data.producer && <><dt>제작사</dt><dd>{data.producer}</dd></>}
-              <dt>가격</dt><dd><strong>{price !== null ? `${won(price)}부터` : (data.priceGuidance ?? '-')}</strong></dd>
-            </dl>
+            {wide ? (
+              <Facts data={data} price={price} />
+            ) : (
+              <p className="detail-meta">{[data.runtime, data.age, data.facilityName].filter(Boolean).join(' · ')}</p>
+            )}
           </div>
         </div>
 
@@ -95,6 +87,7 @@ export default function PerformanceDetailPage() {
         )}
         {current === 'info' && (
           <div role="tabpanel" id="panel-info" aria-labelledby="tab-info" className="intro">
+            {!wide && <Facts data={data} price={price} />}
             {data.introImages.length === 0 ? (
               <p className="empty-box">등록된 소개 이미지가 없어요.</p>
             ) : (
@@ -116,6 +109,24 @@ export default function PerformanceDetailPage() {
         </aside>
       )}
     </div>
+  )
+}
+
+function Facts({ data, price }: { data: PerformanceDetail; price: number | null }) {
+  return (
+    <dl>
+      <dt>장소</dt><dd>{[data.facilityName, data.area && `(${data.area})`].filter(Boolean).join(' ') || '-'}</dd>
+      <dt>기간</dt>
+      <dd>
+        {data.startDate} ~ {data.openRun ? '오픈런' : data.endDate} ({STATE_LABEL[data.state]})
+        {data.dateGuidance && <> · {data.dateGuidance}</>}
+      </dd>
+      <dt>관람시간</dt><dd>{data.runtime || '-'}</dd>
+      <dt>관람연령</dt><dd>{data.age || '-'}</dd>
+      {data.cast && <><dt>출연</dt><dd>{data.cast}</dd></>}
+      {data.producer && <><dt>제작사</dt><dd>{data.producer}</dd></>}
+      <dt>가격</dt><dd><strong>{price !== null ? `${won(price)}부터` : (data.priceGuidance ?? '-')}</strong></dd>
+    </dl>
   )
 }
 
