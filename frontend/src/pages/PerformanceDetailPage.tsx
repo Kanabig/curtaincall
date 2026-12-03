@@ -100,7 +100,6 @@ export default function PerformanceDetailPage() {
             <VenuePanel name={data.facilityName} venue={data.venue} />
           </div>
         )}
-        <p className="source">공연 정보 출처: 공연예정·상세 정보는 공연예술통합전산망(KOPIS). 회차·좌석·가격은 curtaincall 판매 정보입니다.</p>
       </article>
 
       {wide && (
