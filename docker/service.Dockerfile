@@ -10,13 +10,13 @@ COPY build-logic build-logic
 COPY --parents libs/*/build.gradle services/*/build.gradle ./
 COPY docker/prefetch.init.gradle docker/prefetch.init.gradle
 # 의존성은 소스와 분리한 레이어에 받아 둔다(빌드 스크립트가 같으면 캐시를 재사용).
-# Maven Central의 일시적 429를 넘기려고 간격을 두고 세 번까지 시도한다
+# Maven Central의 일시적 429를 넘기려고 간격을 늘려 가며 여섯 번까지 시도한다
 RUN n=0; until ./gradlew -I docker/prefetch.init.gradle ":services:${SERVICE}:prefetchDependencies" --no-daemon --console=plain; do \
-      n=$((n+1)); [ "$n" -ge 3 ] && exit 1; sleep $((n*10)); done
+      n=$((n+1)); [ "$n" -ge 6 ] && exit 1; sleep $((n*20)); done
 COPY libs libs
 COPY services services
 RUN n=0; until ./gradlew ":services:${SERVICE}:bootJar" --no-daemon --console=plain; do \
-      n=$((n+1)); [ "$n" -ge 3 ] && exit 1; sleep $((n*10)); done
+      n=$((n+1)); [ "$n" -ge 6 ] && exit 1; sleep $((n*20)); done
 
 FROM eclipse-temurin:21-jre-noble
 ARG SERVICE
