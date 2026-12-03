@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { api } from '../api'
-import { errorMessage } from '../api/client'
 import type { Page, PerformanceItem } from '../api/types'
 import {
   CATEGORY_LABEL,
@@ -26,6 +25,7 @@ import {
   withParams,
   type Applied,
 } from '../catalog'
+import { ErrorPanel } from '../components/ResultPanel'
 import { Badge, Button, Chip } from '../components/ui'
 import { SALE_LABEL, SALE_TONE, won } from '../format'
 
@@ -104,19 +104,20 @@ export default function PerformanceListPage() {
   const [params, setParams] = useSearchParams()
   const location = useLocation()
   const query = params.toString()
-  const [loaded, setLoaded] = useState<{ query: string; page?: Page<PerformanceItem>; error?: string } | null>(null)
+  const [loaded, setLoaded] = useState<{ query: string; page?: Page<PerformanceItem>; error?: unknown } | null>(null)
   const [open, setOpen] = useState<string | null>(null)
+  const [attempt, setAttempt] = useState(0)
 
   useEffect(() => {
     let stale = false
     api
       .performances(readFilter(new URLSearchParams(query)))
       .then((page) => !stale && setLoaded({ query, page }))
-      .catch((e) => !stale && setLoaded({ query, error: errorMessage(e) }))
+      .catch((e) => !stale && setLoaded({ query, error: e }))
     return () => {
       stale = true
     }
-  }, [query])
+  }, [query, attempt])
 
   // 조건을 바꾼 직후에는 이전 결과를 남겨 두되 빈 결과 화면은 새 응답을 보고 정한다
   const result = loaded?.page
@@ -237,7 +238,10 @@ export default function PerformanceListPage() {
         />
       )}
 
-      {settled && loaded.error && <p role="alert" className="error">{loaded.error}</p>}
+      {settled && loaded.error != null && <ErrorPanel error={loaded.error} onRetry={() => {
+          setLoaded(null)
+          setAttempt(attempt + 1)
+        }} />}
       {!loaded && <p>불러오는 중</p>}
 
       {empty && (

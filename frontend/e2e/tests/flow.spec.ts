@@ -58,7 +58,7 @@ test('가입부터 결제, 예매 내역 취소까지', async ({ page }) => {
 
   await test.step('관리 주소로 직접 들어가도 관리 화면이 열리지 않는다', async () => {
     await page.goto('/admin')
-    await expect(page.getByRole('alert')).toHaveText('관리자만 접근할 수 있습니다.')
+    await expect(page).toHaveURL(/\/$/)
     await expect(page.getByRole('heading', { name: '회차 관리' })).toHaveCount(0)
   })
 
