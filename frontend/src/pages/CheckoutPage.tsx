@@ -9,6 +9,7 @@ import { Button } from '../components/ui'
 import { entryTokens } from '../entryToken'
 import { won } from '../format'
 import { holdStore } from '../holdStore'
+import { afterHoldEnds } from '../pageRules'
 import { TEST_CARDS, checkoutStore, idempotency } from '../orderFlow'
 import { formatCountdown, remainingSeconds } from '../seatGrid'
 import { useSeats, useShow } from '../showInfo'
@@ -72,8 +73,9 @@ export default function CheckoutPage() {
       .order(orderId)
       .then((d) => {
         if (stale) return
-        if (d.status === 'PENDING_PAYMENT') setExpired(true)
-        else navigate(`/orders/${orderId}`, { replace: true })
+        const next = afterHoldEnds(d.status, orderId)
+        if ('expired' in next) setExpired(true)
+        else navigate(next.to, { replace: true })
       })
       .catch((e) => !stale && setError(errorMessage(e)))
     return () => {

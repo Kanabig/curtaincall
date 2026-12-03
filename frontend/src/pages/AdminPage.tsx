@@ -1,5 +1,6 @@
 import { Navigate, NavLink, Route, Routes, useLocation } from 'react-router-dom'
 import { useAuth } from '../auth'
+import { adminRedirect } from '../pageRules'
 import RegisterTab from './admin/RegisterTab'
 import SessionsTab from './admin/SessionsTab'
 
@@ -7,8 +8,8 @@ export default function AdminPage() {
   const { user, loading } = useAuth()
   const loc = useLocation()
   if (loading) return <p>불러오는 중</p>
-  if (!user) return <Navigate to="/login" state={{ from: `${loc.pathname}${loc.search}` }} replace />
-  if (user.role !== 'ADMIN') return <Navigate to="/" replace />
+  const away = adminRedirect(user, loc)
+  if (away) return <Navigate to={away.to} state={away.state} replace />
   return (
     <div className="admin">
       <h1>관리</h1>
