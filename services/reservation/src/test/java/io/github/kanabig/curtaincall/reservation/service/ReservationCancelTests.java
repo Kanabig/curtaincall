@@ -37,8 +37,13 @@ class ReservationCancelTests extends OrderIntegrationTest {
 
     static final int REPEAT = 20;
     static final ZoneId KST = ZoneId.of("Asia/Seoul");
-    /** 공연은 2026-12-01 19:00 KST. 기한은 2026-11-30 23:59:59까지다. */
-    static final ZonedDateTime START = ZonedDateTime.of(2026, 12, 1, 19, 0, 0, 0, KST);
+    /** 공연은 실행일 30일 뒤 19:00 KST. 기한은 공연 전날 23:59:59까지다. */
+    static final ZonedDateTime START = ZonedDateTime.now(KST)
+            .plusDays(30)
+            .withHour(19)
+            .withMinute(0)
+            .withSecond(0)
+            .withNano(0);
 
     @TestConfiguration
     static class ClockConfig {
