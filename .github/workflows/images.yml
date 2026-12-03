@@ -31,6 +31,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
+      max-parallel: 1
       matrix:
         include:
           - { name: gateway, context: ., file: docker/service.Dockerfile, service: gateway }
@@ -45,6 +46,11 @@ jobs:
           - { name: frontend, context: ./frontend, file: frontend/Dockerfile, service: '' }
     steps:
       - uses: actions/checkout@v7
+      - name: probe maven central
+        run: |
+          U=https://repo.maven.apache.org/maven2/com/diffplug/spotless/spotless-lib/4.12.0/spotless-lib-4.12.0.pom
+          curl -sI "$U" | grep -iE "^(HTTP|retry-after|x-ratelimit|ratelimit|age|via)" || true
+          for i in $(seq 1 40); do curl -s -o /dev/null -w "%{http_code} " "$U"; done; echo
       - uses: docker/setup-buildx-action@v4
 
       # 스캔용으로 로컬에만 적재한다. PR에서는 push하지 않는다
