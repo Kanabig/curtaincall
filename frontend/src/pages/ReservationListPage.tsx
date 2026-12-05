@@ -6,6 +6,7 @@ import { useAuth } from '../auth'
 import { ErrorPanel, LoginRequired } from '../components/ResultPanel'
 import { Badge, EmptyState, type Tone } from '../components/ui'
 import { won } from '../format'
+import { practiceStore } from '../practice'
 import { useSeats, useShow } from '../showInfo'
 import { VIEW_TEXT, deadlineLabel, isUpcoming, reservationView, seatSummary, shortWhen, type ReservationView } from '../ticket'
 
@@ -102,7 +103,7 @@ function Row({ r, now }: { r: Reservation; now: number }) {
     view === 'ACTIVE' ? `${deadlineLabel(r.sessionStartAt)}까지` : view === 'CANCELLED' ? '환불 완료' : view === 'CANCELING' ? '환불 처리 중' : '-'
   return (
     <tr>
-      <td data-label="공연"><Link to={`/reservations/${r.reservationId}`}><strong>{name}</strong></Link></td>
+      <td data-label="공연"><Link to={`/reservations/${r.reservationId}`}><strong>{name}</strong></Link>{practiceStore.isPracticeSession(r.sessionId) && <> <Badge>연습</Badge></>}</td>
       <td data-label="일시">{shortWhen(r.sessionStartAt)}</td>
       <td data-label="좌석">{seats?.length ? seatSummary(seats) : `${r.seatIds.length}석`}</td>
       <td data-label="결제">{won(r.amount)}{view === 'CANCELLED' ? ' 환불' : ''}</td>

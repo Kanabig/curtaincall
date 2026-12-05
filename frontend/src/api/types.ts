@@ -258,3 +258,45 @@ export interface ReservationPage {
   totalElements: number
   totalPages: number
 }
+
+export type PracticeReaction = 'SLOW' | 'NORMAL' | 'FAST'
+
+export interface PracticeSettings {
+  bots: number
+  seats: number
+  countdownSeconds: number
+  reaction: PracticeReaction
+}
+
+export interface PracticeConfig {
+  maxBots: number
+  maxSeats: number
+  maxCountdownSeconds: number
+  retentionMinutes: number
+  defaults: PracticeSettings
+}
+
+export interface PracticeStarted {
+  practiceId: string
+  sessionId: number
+  saleOpenAt: string
+  applied: PracticeSettings
+}
+
+export type PracticeStatus = 'COUNTDOWN' | 'RUNNING' | 'FINISHED' | 'EXPIRED'
+
+export interface PracticeResult {
+  practiceId: string
+  sessionId: number
+  status: PracticeStatus
+  saleOpenAt: string
+  expiresAt: string
+  bots: { planned: number; entered: number; admitted: number; finished: number }
+  holds: { attempts: number; succeeded: number; conflicts: number }
+  orders: { confirmed: number; failed: number }
+  soldOut: boolean
+  soldOutAfterMs: number | null
+  seatsTotal: number
+  seatsTakenByBots: number
+  duplicateSeats: number
+}
