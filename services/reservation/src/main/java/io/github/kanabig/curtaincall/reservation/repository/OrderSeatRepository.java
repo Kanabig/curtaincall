@@ -17,6 +17,15 @@ public class OrderSeatRepository {
         this.jdbc = jdbc;
     }
 
+    /** 같은 사용자의 새 점유와 결제 시작을 직렬화한다. 점유와 같은 순서(한도 행 → 좌석 행)로 잠근다. 행이 없으면(재고만 만든 경우) 잠글 것이 없다. */
+    public void lockQuota(long userId, long sessionId) {
+        jdbc.query(
+                "SELECT user_id FROM user_session_quota WHERE user_id = ? AND session_id = ? FOR UPDATE",
+                rs -> {},
+                userId,
+                sessionId);
+    }
+
     /** hold_id를 가진 좌석을 상태와 상관없이 잠그고 읽는다. */
     public List<HeldSeat> lockByHold(String holdId) {
         return jdbc.query(
@@ -37,7 +46,7 @@ public class OrderSeatRepository {
     /** 확정. 만료 시각은 보지 않는다. 시간이 지났어도 아무도 가져가지 않았으면 결제한 사람의 좌석이다(점유 hold_id가 그대로다). */
     public int markSold(String holdId) {
         return jdbc.update(
-                "UPDATE seat_inventory SET status = 'SOLD', version = version + 1 WHERE hold_id = ? AND status = 'HELD'",
+                "UPDATE seat_inventory SET status = 'SOLD', pay_locked = FALSE, version = version + 1 WHERE hold_id = ? AND status = 'HELD'",
                 holdId);
     }
 
@@ -45,7 +54,7 @@ public class OrderSeatRepository {
     public int releaseHeld(String holdId) {
         return jdbc.update(
                 "UPDATE seat_inventory SET status = 'AVAILABLE', hold_id = NULL, holder_id = NULL, expires_at = NULL,"
-                        + " version = version + 1 WHERE hold_id = ? AND status = 'HELD'",
+                        + " pay_locked = FALSE, version = version + 1 WHERE hold_id = ? AND status = 'HELD'",
                 holdId);
     }
 
@@ -53,28 +62,30 @@ public class OrderSeatRepository {
     public int releaseSold(String holdId) {
         return jdbc.update(
                 "UPDATE seat_inventory SET status = 'AVAILABLE', hold_id = NULL, holder_id = NULL, expires_at = NULL,"
-                        + " version = version + 1 WHERE hold_id = ? AND status = 'SOLD'",
+                        + " pay_locked = FALSE, version = version + 1 WHERE hold_id = ? AND status = 'SOLD'",
                 holdId);
     }
 
     /**
-     * 결제를 시작하며 점유를 {@code expiresAt}까지 늘린다. 아직 만료되지 않은 내 점유만 늘리므로, 바뀐 행 수가 주문 좌석 수보다 적으면 호출하는 쪽이 거절한다.
+     * 결제를 시작하며 좌석에 결제 진행 표시를 한다. 표시된 좌석은 점유가 만료돼도 1인 한도에 계속 포함된다. 아직 만료되지 않은 내 점유만 표시하므로, 바뀐 행 수가 주문 좌석 수보다
+     * 적으면 호출하는 쪽이 거절한다. 만료 시각은 {@code minExpiresAt}보다 이르면 그 값으로 늘린다(0이면 그대로).
      */
-    public int extendForPayment(String holdId, long userId, Instant now, Instant expiresAt) {
+    public int markPaying(String holdId, long userId, Instant now, Instant minExpiresAt) {
         return jdbc.update(
-                "UPDATE seat_inventory SET expires_at = ?, version = version + 1 WHERE hold_id = ? AND holder_id = ?"
-                        + " AND status = 'HELD' AND expires_at > ?",
-                Timestamp.from(expiresAt),
+                "UPDATE seat_inventory SET pay_locked = TRUE, expires_at = GREATEST(expires_at, ?), version = version + 1"
+                        + " WHERE hold_id = ? AND holder_id = ? AND status = 'HELD' AND expires_at > ?",
+                Timestamp.from(minExpiresAt),
                 holdId,
                 userId,
                 Timestamp.from(now));
     }
 
-    /** 명령을 다시 보낼 때 연장을 갱신한다. 이미 결제 중인 주문이라 만료 조건은 두지 않는다(아무도 가져가지 않았으면 hold_id가 그대로다). */
-    public int renewForPayment(String holdId, Instant expiresAt) {
+    /** 명령을 다시 보낼 때 표시를 맞춘다. 이미 결제 중인 주문이라 만료 조건은 두지 않는다(다른 사람이 가져갔다면 hold_id가 바뀌어 대상이 아니다). */
+    public int renewPaying(String holdId, Instant minExpiresAt) {
         return jdbc.update(
-                "UPDATE seat_inventory SET expires_at = ?, version = version + 1 WHERE hold_id = ? AND status = 'HELD'",
-                Timestamp.from(expiresAt),
+                "UPDATE seat_inventory SET pay_locked = TRUE, expires_at = GREATEST(expires_at, ?), version = version + 1"
+                        + " WHERE hold_id = ? AND status = 'HELD'",
+                Timestamp.from(minExpiresAt),
                 holdId);
     }
 }
