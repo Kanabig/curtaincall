@@ -9,7 +9,6 @@ import { won } from '../format'
 import { ErrorPanel, LoginRequired, ResultPanel } from '../components/ResultPanel'
 import { useSeats, useShow } from '../showInfo'
 import { deadlineLabel, seatSummary, shortWhen } from '../ticket'
-import { practiceStore } from '../practice'
 import { holdStore } from '../holdStore'
 import { isTerminal, orderDetailText } from '../orderFlow'
 
@@ -66,8 +65,7 @@ export default function OrderPage() {
     ? `${show.performance.name} · ${shortWhen(show.session.startAt)}${seats?.length ? ` · ${seatSummary(seats)}` : ''} · ${won(order.amount)}`
     : `${order.seatIds.length}석 · ${won(order.amount)}`
   const toList = { label: '예매 내역 보기', to: '/reservations' }
-  const rec = practiceStore.forSession(user?.id, order.sessionId)
-  const toHome = rec ? { label: '연습 결과 보기', to: `/practice/${rec.practiceId}` } : { label: '홈으로', to: '/' }
+  const toHome = { label: '홈으로', to: '/' }
 
   switch (order.status) {
     case 'PENDING_PAYMENT':

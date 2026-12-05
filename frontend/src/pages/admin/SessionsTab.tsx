@@ -8,16 +8,7 @@ import { Badge, Button, EmptyState } from '../../components/ui'
 import { SALE_LABEL, SALE_TONE, formatDateTime } from '../../format'
 import SessionForm from './SessionForm'
 import { adminErrorMessage } from './errorMessage'
-
-/** 등록한 공연 전체. 서버 한 페이지(100건)를 넘으면 이어서 읽는다. */
-async function allPerformances(): Promise<PerformanceItem[]> {
-  const all: PerformanceItem[] = []
-  for (let page = 0; ; page++) {
-    const p = await api.admin.performances(page)
-    all.push(...p.content)
-    if (p.content.length === 0 || all.length >= p.totalElements) return all
-  }
-}
+import { allPerformances } from './performances'
 
 type Dialog = { kind: 'edit' | 'delete' | 'suspend'; session: SessionItem }
 

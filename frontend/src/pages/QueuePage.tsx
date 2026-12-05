@@ -7,7 +7,6 @@ import { useAuth } from '../auth'
 import { Modal } from '../components/Modal'
 import { LoginRequired } from '../components/ResultPanel'
 import { entryTokens } from '../entryToken'
-import { practiceStore } from '../practice'
 import { isTerminalQueueError, retryDelay } from '../queuePolling'
 import { etaLabel, queueProgress } from '../queueView'
 import { remainingSeconds } from '../seatGrid'
@@ -75,7 +74,6 @@ export default function QueuePage() {
         }
       } else {
         queued = true
-        practiceStore.recordPosition(sessionId, entry.position)
         lastPollAfterMs = entry.pollAfterMs
         if (entry.ahead > maxAhead) {
           maxAhead = entry.ahead

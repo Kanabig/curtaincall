@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { api } from '../api'
-import { useAuth } from '../auth'
 import { ApiError, errorMessage } from '../api/client'
 import type { PerformanceDetail, SessionItem, VenueInfo } from '../api/types'
 import { CATEGORY_LABEL } from '../catalog'
@@ -26,28 +25,8 @@ function useWide() {
   return wide
 }
 
-/** 연습 기능이 켜져 있을 때만 true. 설정 호출이 실패하면(꺼짐·비로그인) 버튼을 숨긴다 */
-function usePracticeEnabled(): boolean {
-  const { user } = useAuth()
-  const userId = user?.id
-  const [on, setOn] = useState<number | null>(null)
-  useEffect(() => {
-    if (userId === undefined) return
-    let stale = false
-    api.practice
-      .config()
-      .then(() => !stale && setOn(userId))
-      .catch(() => !stale && setOn(null))
-    return () => {
-      stale = true
-    }
-  }, [userId])
-  return userId !== undefined && on === userId
-}
-
 export default function PerformanceDetailPage() {
   const { id = '' } = useParams()
-  const practice = usePracticeEnabled()
   const [data, setData] = useState<PerformanceDetail | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [tab, setTab] = useState<Tab>('book')
@@ -103,7 +82,7 @@ export default function PerformanceDetailPage() {
         </div>
         {current === 'book' && (
           <div role="tabpanel" id="panel-book" aria-labelledby="tab-book" className="booking-panel">
-            <Sessions sessions={data.sessions} practiceTo={practice ? `/performances/${data.id}/practice` : null} />
+            <Sessions sessions={data.sessions} />
           </div>
         )}
         {current === 'info' && (
@@ -125,7 +104,7 @@ export default function PerformanceDetailPage() {
 
       {wide && (
         <aside aria-label="예매" className="booking-panel">
-          <Sessions sessions={data.sessions} practiceTo={practice ? `/performances/${data.id}/practice` : null} />
+          <Sessions sessions={data.sessions} />
         </aside>
       )}
     </div>
@@ -208,7 +187,7 @@ function VenuePanel({ name, venue }: { name: string | null; venue: VenueInfo | n
   )
 }
 
-function Sessions({ sessions, practiceTo }: { sessions: SessionItem[]; practiceTo: string | null }) {
+function Sessions({ sessions }: { sessions: SessionItem[] }) {
   const days = useMemo(() => groupByDay(sessions), [sessions])
   const [picked, setPicked] = useState<string | null>(null)
   const [now, setNow] = useState(() => Date.now())
@@ -263,12 +242,6 @@ function Sessions({ sessions, practiceTo }: { sessions: SessionItem[]; practiceT
         })}
       </ul>
       <p className="hint">1인 회차당 4매 · 공연 전날 23:59까지 전액 환불</p>
-      {practiceTo && (
-        <div className="practice-entry">
-          <Link to={practiceTo} className="btn btn-outline">연습하기</Link>
-          <span className="hint">봇과 경쟁하며 실제 예매 흐름을 미리 겪어 볼 수 있어요.</span>
-        </div>
-      )}
     </>
   )
 }
