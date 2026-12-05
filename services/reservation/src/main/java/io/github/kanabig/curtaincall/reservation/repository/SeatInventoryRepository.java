@@ -39,12 +39,12 @@ public class SeatInventoryRepository {
 
     /**
      * 삭제된 회차로 표시한다. 재고를 아직 만들지 않은(PENDING) 회차는 만들지 않도록 DELETED로 바꾸고, 행이 없으면 DELETED 행을 남겨 뒤늦게 온 Created·Updated가
-     * 재고를 만들지 못하게 한다. 이미 재고가 만들어진 회차는 그대로 둔다(예매 이력과 점유가 남아 있다).
+     * 재고를 만들지 못하게 한다. 재고가 만들어진 회차(READY)도 DELETED로 바꿔 신규 점유·주문을 막는다. 재고 행과 기존 주문·예매 이력은 지우지 않는다.
      */
     public void markDeleted(long sessionId, Instant now) {
         jdbc.update(
                 "INSERT INTO session_stock (session_id, status, next_attempt_at) VALUES (?, 'DELETED', ?)"
-                        + " ON DUPLICATE KEY UPDATE status = IF(status = 'PENDING', 'DELETED', status)",
+                        + " ON DUPLICATE KEY UPDATE status = IF(status IN ('PENDING', 'READY'), 'DELETED', status)",
                 sessionId,
                 Timestamp.from(now));
     }
@@ -229,6 +229,14 @@ public class SeatInventoryRepository {
                         sessionId)
                 .stream()
                 .findFirst();
+    }
+
+    public boolean isDeleted(long sessionId) {
+        Integer deleted = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM session_stock WHERE session_id = ? AND status = 'DELETED'",
+                Integer.class,
+                sessionId);
+        return deleted != null && deleted > 0;
     }
 
     public boolean isReady(long sessionId) {

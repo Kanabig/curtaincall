@@ -356,4 +356,37 @@ class PracticeSessionTests extends EventIntegrationTest {
         assertThat(seatMapSize(normal)).isEqualTo(100);
         assertThat(outboxTypes()).endsWith("SessionDeleted");
     }
+
+    @Test
+    @DisplayName("같은 소유자의 동시 생성은 201 또는 409 PRACTICE_CONFLICT이고 500이 없으며 연습 회차는 하나만 남는다")
+    void concurrentCreateSameOwner() throws Exception {
+        for (int round = 0; round < 3; round++) {
+            // 첫 라운드는 이전 회차 없음, 이후는 있음(교착은 이전 회차를 서로 지우려 할 때 난다)
+            int threads = 8;
+            var pool = java.util.concurrent.Executors.newFixedThreadPool(threads);
+            var start = new java.util.concurrent.CountDownLatch(1);
+            List<java.util.concurrent.Future<ResponseEntity<JsonNode>>> futures = new java.util.ArrayList<>();
+            for (int i = 0; i < threads; i++) {
+                futures.add(pool.submit(() -> {
+                    start.await();
+                    return createPractice(7, 10, NOW.plusSeconds(60));
+                }));
+            }
+            start.countDown();
+            int created = 0;
+            for (var f : futures) {
+                ResponseEntity<JsonNode> r = f.get(30, java.util.concurrent.TimeUnit.SECONDS);
+                if (r.getStatusCode() == HttpStatus.CREATED) {
+                    created++;
+                } else {
+                    assertThat(r.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+                    assertThat(r.getBody().get("code").asText()).isEqualTo("PRACTICE_CONFLICT");
+                }
+            }
+            pool.shutdown();
+            assertThat(created).isGreaterThanOrEqualTo(1);
+            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM session WHERE practice_owner_id = 7", Integer.class))
+                    .isEqualTo(1);
+        }
+    }
 }

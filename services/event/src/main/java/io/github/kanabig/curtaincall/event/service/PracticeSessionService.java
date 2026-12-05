@@ -24,6 +24,7 @@ import java.util.List;
 import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.ConcurrencyFailureException;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -87,14 +88,15 @@ public class PracticeSessionService {
                 .toList();
 
         // 이전 회차를 먼저 지운다. 같은 소유자의 동시 요청은 소유자 유니크 키가 하나만 통과시킨다
-        Long replaced =
-                sessions.findPracticeByOwnerForUpdate(request.ownerUserId()).orElse(null);
-        if (replaced != null) {
-            remove(replaced);
-        }
         Instant expiresAt = now.plus(properties.retention());
+        Long replaced;
         long id;
         try {
+            replaced =
+                    sessions.findPracticeByOwnerForUpdate(request.ownerUserId()).orElse(null);
+            if (replaced != null) {
+                remove(replaced);
+            }
             id = sessions.insert(
                     performanceId,
                     saleOpenAt.plus(properties.startAfterOpen()),
@@ -104,7 +106,8 @@ public class PracticeSessionService {
                     request.maxActiveUsers(),
                     now);
             sessions.markPractice(id, request.ownerUserId(), expiresAt, seatLimit);
-        } catch (DuplicateKeyException e) {
+        } catch (DuplicateKeyException | ConcurrencyFailureException e) {
+            // 같은 소유자의 동시 생성: 유니크 키 충돌이거나 gap lock 교착(트랜잭션은 롤백된다). 호출자가 다시 시도한다
             throw new BusinessException(EventErrorCode.PRACTICE_CONFLICT);
         }
         SaleSession created = sessions.find(id).orElseThrow();

@@ -60,7 +60,7 @@ public class SeatInventoryService {
         repository.insertPending(sessionId, clock.instant(), startAt);
     }
 
-    /** 회차 삭제 이벤트. 아직 재고가 없는 회차는 이후에도 재고를 만들지 않는다. */
+    /** 회차 삭제 이벤트. 재고가 없는 회차는 이후에도 재고를 만들지 않고, 재고가 있는 회차는 신규 점유·주문을 막는다. */
     public void markDeleted(long sessionId) {
         repository.markDeleted(sessionId, clock.instant());
     }
@@ -206,6 +206,13 @@ public class SeatInventoryService {
         boolean suspended = repository.findSuspendedIfReady(sessionId).orElseThrow(SeatInventoryService::notReady);
         if (suspended) {
             throw new BusinessException(ReservationErrorCode.SESSION_NOT_ON_SALE, "판매가 중지된 회차다");
+        }
+    }
+
+    /** 삭제된 회차에는 주문을 새로 만들 수 없다. */
+    public void requireNotDeleted(long sessionId) {
+        if (repository.isDeleted(sessionId)) {
+            throw new BusinessException(ReservationErrorCode.SESSION_NOT_ON_SALE, "삭제된 회차다");
         }
     }
 

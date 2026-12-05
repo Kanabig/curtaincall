@@ -47,6 +47,18 @@ class OrderServiceTests extends OrderIntegrationTest {
     }
 
     @Test
+    @DisplayName("회차가 삭제됐으면 기존 점유로도 주문할 수 없다(SESSION_NOT_ON_SALE)")
+    void deletedSessionRejectsOrder() {
+        var hold = hold(USER, 4L);
+        jdbc.update("UPDATE session_stock SET status = 'DELETED' WHERE session_id = ?", SESSION);
+
+        assertThatThrownBy(() -> orderService.createOrder(USER, SESSION, key(), hold.holdId()))
+                .isInstanceOfSatisfying(
+                        BusinessException.class,
+                        e -> assertThat(e.errorCode()).isEqualTo(ReservationErrorCode.SESSION_NOT_ON_SALE));
+    }
+
+    @Test
     @DisplayName("없는 점유, 남의 점유로는 주문할 수 없다(HOLD_NOT_FOUND)")
     void holdNotFound() {
         var other = hold(USER + 1, 3L);

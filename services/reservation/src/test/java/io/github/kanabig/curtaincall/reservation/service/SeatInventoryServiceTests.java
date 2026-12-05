@@ -82,17 +82,24 @@ class SeatInventoryServiceTests extends InventoryIntegrationTest {
     }
 
     @Test
-    @DisplayName("READY 회차에 SessionDeleted가 와도 상태와 재고는 그대로다")
-    void deleteDoesNotTouchReadyInventory() {
+    @DisplayName("READY 회차에 SessionDeleted가 오면 DELETED로 바뀌어 점유가 막히고 재고 행은 남는다")
+    void deleteBlocksReadyInventory() {
         doReturn(seatMap(50)).when(eventClient).fetchSeatMap(5L);
         tx.executeWithoutResult(status -> service.requestInventory(5L));
         assertThat(service.processPending()).isEqualTo(1);
+        assertThatCode(() -> service.requireOnSale(5L)).doesNotThrowAnyException();
 
         service.markDeleted(5L);
+        service.markDeleted(5L); // 중복 이벤트
 
         assertThat(jdbc.queryForObject("SELECT status FROM session_stock WHERE session_id = 5", String.class))
-                .isEqualTo("READY");
+                .isEqualTo("DELETED");
         assertThat(inventoryCount(5L)).isEqualTo(50);
+        assertThatThrownBy(() -> service.requireOnSale(5L))
+                .isInstanceOfSatisfying(
+                        BusinessException.class,
+                        e -> assertThat(e.errorCode()).isEqualTo(ReservationErrorCode.SESSION_NOT_ON_SALE));
+        assertThatThrownBy(() -> service.requireNotDeleted(5L)).isInstanceOf(BusinessException.class);
     }
 
     @Test

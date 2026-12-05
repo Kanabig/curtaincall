@@ -31,6 +31,7 @@ public class OrderService {
     private final OrderRepository orders;
     private final OrderSeatRepository seats;
     private final OrderEvents events;
+    private final SeatInventoryService inventory;
     private final IdempotentRequests idempotency;
     private final OrderProperties properties;
     private final Clock clock;
@@ -39,12 +40,14 @@ public class OrderService {
             OrderRepository orders,
             OrderSeatRepository seats,
             OrderEvents events,
+            SeatInventoryService inventory,
             IdempotentRequests idempotency,
             OrderProperties properties,
             Clock clock) {
         this.orders = orders;
         this.seats = seats;
         this.events = events;
+        this.inventory = inventory;
         this.idempotency = idempotency;
         this.properties = properties;
         this.clock = clock;
@@ -100,6 +103,7 @@ public class OrderService {
             throw new BusinessException(ReservationErrorCode.HOLD_NOT_FOUND);
         }
         EntrySession.require(entrySessionId, held.get(0).sessionId());
+        inventory.requireNotDeleted(held.get(0).sessionId());
         Instant now = clock.instant();
         Instant expiresAt = earliestExpiry(held);
         if (!expiresAt.isAfter(now)) {
