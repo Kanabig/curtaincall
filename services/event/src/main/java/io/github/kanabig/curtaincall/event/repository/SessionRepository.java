@@ -98,7 +98,8 @@ public class SessionRepository {
     /** 공연의 아직 시작 전인 회차(판매 중지 회차 포함). 시작 시각순이고 가격표를 함께 읽는다. */
     public List<SaleSession> findUpcoming(long performanceId, Instant now) {
         List<SaleSession> sessions = jdbc.query(
-                SELECT + " WHERE s.performance_id = ? AND s.start_at > ? ORDER BY s.start_at, s.id",
+                SELECT
+                        + " WHERE s.performance_id = ? AND s.start_at > ? AND s.practice_owner_id IS NULL ORDER BY s.start_at, s.id",
                 (rs, i) -> new SaleSession(
                         rs.getLong("id"),
                         rs.getLong("performance_id"),
@@ -167,6 +168,55 @@ public class SessionRepository {
 
     public void delete(long id) {
         jdbc.update("DELETE FROM session WHERE id = ?", id);
+    }
+
+    /** 방금 넣은 회차를 연습 회차로 표시한다. 같은 트랜잭션 안이라 공개 조회에 일반 회차로 보이는 순간은 없다. */
+    public void markPractice(long id, long ownerUserId, Instant expiresAt, int seatLimit) {
+        jdbc.update(
+                "UPDATE session SET practice_owner_id = ?, practice_expires_at = ?, seat_limit = ? WHERE id = ?",
+                ownerUserId,
+                Timestamp.from(expiresAt),
+                seatLimit,
+                id);
+    }
+
+    /** 배치도에 싣는 좌석 수 제한. 일반 회차와 제한이 없는 회차는 null이다. */
+    public Integer seatLimit(long id) {
+        List<Integer> found =
+                jdbc.query("SELECT seat_limit FROM session WHERE id = ?", (rs, i) -> (Integer) rs.getObject(1), id);
+        return found.isEmpty() ? null : found.get(0);
+    }
+
+    /** 소유자의 연습 회차 ID를 잠그고 읽는다. */
+    public Optional<Long> findPracticeByOwnerForUpdate(long ownerUserId) {
+        return jdbc
+                .query(
+                        "SELECT id FROM session WHERE practice_owner_id = ? FOR UPDATE",
+                        (rs, i) -> rs.getLong(1),
+                        ownerUserId)
+                .stream()
+                .findFirst();
+    }
+
+    /** 연습 회차면 만료 시각을 돌려주고 행을 잠근다. 일반 회차나 없는 회차는 비어 있다. */
+    public Optional<Instant> findPracticeExpiryForUpdate(long id) {
+        return jdbc
+                .query(
+                        "SELECT practice_expires_at FROM session WHERE id = ? AND practice_owner_id IS NOT NULL FOR UPDATE",
+                        (rs, i) -> rs.getTimestamp(1).toInstant(),
+                        id)
+                .stream()
+                .findFirst();
+    }
+
+    /** 만료된 연습 회차를 잠그고 읽는다. 다른 인스턴스가 잡은 행은 건너뛰어 같은 회차를 두 번 지우지 않는다. */
+    public List<Long> findExpiredPracticeForUpdate(Instant now, int limit) {
+        return jdbc.query(
+                "SELECT id FROM session WHERE practice_expires_at <= ? ORDER BY practice_expires_at LIMIT ?"
+                        + " FOR UPDATE SKIP LOCKED",
+                (rs, i) -> rs.getLong(1),
+                Timestamp.from(now),
+                limit);
     }
 
     private void insertPrices(long sessionId, List<Price> prices) {

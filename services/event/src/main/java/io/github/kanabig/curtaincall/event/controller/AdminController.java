@@ -3,9 +3,11 @@ package io.github.kanabig.curtaincall.event.controller;
 import io.github.kanabig.curtaincall.event.config.KopisProperties;
 import io.github.kanabig.curtaincall.event.dto.PerformanceQueryDtos.PerformancePage;
 import io.github.kanabig.curtaincall.event.dto.PerformanceState;
+import io.github.kanabig.curtaincall.event.dto.PracticeSessionView;
 import io.github.kanabig.curtaincall.event.dto.RegistrationCandidates.CandidatePage;
 import io.github.kanabig.curtaincall.event.dto.SessionPayload;
 import io.github.kanabig.curtaincall.event.dto.SessionRequests.CreateRequest;
+import io.github.kanabig.curtaincall.event.dto.SessionRequests.PracticeRequest;
 import io.github.kanabig.curtaincall.event.dto.SessionRequests.RegisterPerformanceRequest;
 import io.github.kanabig.curtaincall.event.dto.SessionRequests.UpdateRequest;
 import io.github.kanabig.curtaincall.event.entity.SaleSession;
@@ -13,6 +15,7 @@ import io.github.kanabig.curtaincall.event.service.KopisAdminService;
 import io.github.kanabig.curtaincall.event.service.PerformanceAdminService;
 import io.github.kanabig.curtaincall.event.service.PerformanceAdminService.Registered;
 import io.github.kanabig.curtaincall.event.service.PerformanceQueryService;
+import io.github.kanabig.curtaincall.event.service.PracticeSessionService;
 import io.github.kanabig.curtaincall.event.service.SessionAdminService;
 import jakarta.validation.Valid;
 import java.time.Clock;
@@ -35,6 +38,7 @@ public class AdminController {
 
     private final PerformanceAdminService performances;
     private final SessionAdminService sessions;
+    private final PracticeSessionService practice;
     private final KopisAdminService kopis;
     private final KopisProperties properties;
     private final PerformanceQueryService queries;
@@ -43,12 +47,14 @@ public class AdminController {
     public AdminController(
             PerformanceAdminService performances,
             SessionAdminService sessions,
+            PracticeSessionService practice,
             KopisAdminService kopis,
             KopisProperties properties,
             PerformanceQueryService queries,
             Clock clock) {
         this.performances = performances;
         this.sessions = sessions;
+        this.practice = practice;
         this.kopis = kopis;
         this.properties = properties;
         this.queries = queries;
@@ -104,6 +110,19 @@ public class AdminController {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void suspendSession(@PathVariable long id) {
         sessions.suspend(id);
+    }
+
+    /** [PRA-1] demo-bot이 만든다. 같은 소유자의 이전 연습 회차는 같은 요청에서 지운다. */
+    @PostMapping("/api/v1/admin/practice-sessions")
+    @ResponseStatus(HttpStatus.CREATED)
+    public PracticeSessionView createPracticeSession(@Valid @RequestBody PracticeRequest request) {
+        return practice.create(request);
+    }
+
+    @DeleteMapping("/api/v1/admin/practice-sessions/{id}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void deletePracticeSession(@PathVariable long id) {
+        practice.delete(id);
     }
 
     @PostMapping("/api/v1/admin/kopis/sync")

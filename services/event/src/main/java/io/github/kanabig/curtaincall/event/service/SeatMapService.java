@@ -134,6 +134,11 @@ public class SeatMapService {
                         .toList(),
                 true);
         List<SeatRow> rows = seats.findSeatRows(session.venueId());
+        Integer seatLimit = sessions.seatLimit(sessionId);
+        if (seatLimit != null && seatLimit < rows.size()) {
+            // 연습 회차: 배치는 공연장 것을 그대로 쓰고 무대 쪽(y, x 순)에서 앞쪽 좌석만 싣는다
+            rows = rows.subList(0, seatLimit);
+        }
         List<SeatMapEntry> entries = new ArrayList<>(rows.size());
         for (SeatRow row : rows) {
             var spec = row.spec();

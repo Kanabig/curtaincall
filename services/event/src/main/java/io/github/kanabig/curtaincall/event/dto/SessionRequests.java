@@ -32,4 +32,13 @@ public final class SessionRequests {
             @Min(1) Integer maxActiveUsers) {}
 
     public record RegisterPerformanceRequest(@NotBlank String kopisId) {}
+
+    /** demo-bot이 호출하는 연습 회차 생성. 일정은 오픈 시각만 받고 공연 시작은 서버가 정한다. */
+    public record PracticeRequest(
+            @NotNull Long performanceId,
+            @NotNull Long ownerUserId,
+            @Min(1) int seatLimit,
+            @NotNull OffsetDateTime saleOpenAt,
+            @Min(1) int admissionPerSecond,
+            @Min(1) int maxActiveUsers) {}
 }

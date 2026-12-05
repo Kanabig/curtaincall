@@ -105,7 +105,8 @@ public class PerformanceQueryRepository {
             // 판매할 수 있는 회차 중 최저 등급가가 maxPrice 이하인 회차가 하나라도 있는 공연
             sb.append(
                     " AND EXISTS (SELECT /*+ NO_SEMIJOIN() */ 1 FROM session s JOIN session_price pr ON pr.session_id = s.id"
-                            + " WHERE s.performance_id = sp.id AND s.suspended = FALSE AND s.start_at > ? AND pr.price <= ?)");
+                            + " WHERE s.performance_id = sp.id AND s.practice_owner_id IS NULL AND s.suspended = FALSE"
+                            + " AND s.start_at > ? AND pr.price <= ?)");
             args.add(Timestamp.from(now));
             args.add(f.maxPrice());
         }
@@ -115,7 +116,7 @@ public class PerformanceQueryRepository {
     private static String saleStateCondition(SaleStateFilter state, Instant now, List<Object> args) {
         Timestamp ts = Timestamp.from(now);
         String exists = "EXISTS (SELECT /*+ NO_SEMIJOIN() */ 1 FROM session s WHERE s.performance_id = sp.id"
-                + " AND s.suspended = FALSE AND s.start_at > ?";
+                + " AND s.practice_owner_id IS NULL AND s.suspended = FALSE AND s.start_at > ?";
         args.add(ts);
         args.add(ts);
         if (state == SaleStateFilter.ON_SALE) {
@@ -217,7 +218,8 @@ public class PerformanceQueryRepository {
                                 + " MIN(CASE WHEN s.sale_open_at > ? THEN s.sale_open_at END) AS next_open_at"
                                 + " FROM session s LEFT JOIN session_price pr ON pr.session_id = s.id"
                                 + " WHERE s.performance_id IN (" + "?,".repeat(ids.size() - 1) + "?)"
-                                + " AND s.suspended = FALSE AND s.start_at > ? GROUP BY s.performance_id",
+                                + " AND s.practice_owner_id IS NULL AND s.suspended = FALSE AND s.start_at > ?"
+                                + " GROUP BY s.performance_id",
                         (rs, i) -> {
                             int price = rs.getInt("min_price");
                             Integer minPrice = rs.wasNull() ? null : price;

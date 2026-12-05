@@ -108,6 +108,10 @@ public class HallSeatRepository {
                 mt13id);
     }
 
+    public int countSeats(String mt13id) {
+        return jdbc.queryForObject("SELECT COUNT(*) FROM hall_seat WHERE mt13id = ?", Integer.class, mt13id);
+    }
+
     public record SeatRow(long seatId, SeatSpec spec) {}
 
     public record HallScale(Integer seatScale, Integer disabledSeatScale) {}
