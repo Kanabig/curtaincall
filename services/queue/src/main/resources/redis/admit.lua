@@ -8,7 +8,8 @@
 -- 지우는 수가 ARGV[5]에 닿으면 이번 틱은 거기서 멈춘다(Redis를 오래 잡지 않기 위해). 나머지는 다음 틱과 이탈 정리가 맡는다.
 -- 활동이 idleMs(ARGV[6]) 넘게 없는 활성 사용자는 활성 목록에서 빼고 자리를 채운다(#145). 활동 시각은 gateway가 예매 API 요청 때 activity에 남기고,
 -- 입장시킬 때 입장 시각으로 시작한다. 빠진 사용자의 토큰은 gateway가 활성 소속을 확인해 거절한다. idleMs가 0이면 회수하지 않는다. 한 틱에 dropLimit명까지.
--- KEYS: conf, waiting, seen, active, activity   ARGV: nowMs(빈 문자열이면 TIME), entryTtlMs, tickKeyPrefix, admitStaleMs, dropLimit, idleMs
+-- 입장시킬 때 입장 시각을 KEYS[6](log)에 처음 한 번만 남긴다(결과 조회용, RSV-12).
+-- KEYS: conf, waiting, seen, active, activity, log   ARGV: nowMs(빈 문자열이면 TIME), entryTtlMs, tickKeyPrefix, admitStaleMs, dropLimit, idleMs
 -- 매진(conf.soldOut=1)이면 입장 0명, 만료 정리만 한다.
 -- 반환: {0} 이번 초는 다른 인스턴스가 처리 | {1, 입장 수, 입장 뒤 활성 수, 폴링이 끊겨 지운 수, 활동 없어 회수한 수} | {-1} 판매 중이 아니거나 회차 없음
 local now = tonumber(ARGV[1])
@@ -71,6 +72,7 @@ while need > 0 and dropped < dropLimit do
     if lastSeen and tonumber(lastSeen) >= freshAfter then
       redis.call('ZADD', KEYS[4], exp, popped[i])
       redis.call('ZADD', KEYS[5], now, popped[i])
+      redis.call('HSETNX', KEYS[6], popped[i] .. ':adm', now)
       admitted = admitted + 1
       need = need - 1
     else

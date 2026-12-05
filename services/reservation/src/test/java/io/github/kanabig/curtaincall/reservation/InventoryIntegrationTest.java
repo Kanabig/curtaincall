@@ -36,6 +36,8 @@ public abstract class InventoryIntegrationTest {
         jdbc.update("DELETE FROM reservation");
         jdbc.update("DELETE FROM orders");
         jdbc.update("DELETE FROM idempotency_key");
+        jdbc.update("DELETE FROM order_status_history");
+        jdbc.update("DELETE FROM user_hold_stats");
     }
 
     protected static List<SeatMapEntry> seatMap(int count) {

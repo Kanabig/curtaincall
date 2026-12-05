@@ -26,11 +26,13 @@ public class OrderRepository {
             + " hold_expires_at, card_token, payment_id, command_sent_count, failure_code";
 
     private final JdbcTemplate jdbc;
+    private final ResultRecordRepository history;
     private final ObjectMapper objectMapper;
     private final RowMapper<Order> mapper = this::map;
 
-    public OrderRepository(JdbcTemplate jdbc, ObjectMapper objectMapper) {
+    public OrderRepository(JdbcTemplate jdbc, ResultRecordRepository history, ObjectMapper objectMapper) {
         this.jdbc = jdbc;
+        this.history = history;
         this.objectMapper = objectMapper;
     }
 
@@ -46,6 +48,7 @@ public class OrderRepository {
                 order.amount(),
                 order.status().name(),
                 Timestamp.from(order.holdExpiresAt()));
+        history.recordStatus(order.orderId(), order.status().name(), Instant.now());
     }
 
     public Optional<Order> find(String orderId) {
@@ -67,18 +70,22 @@ public class OrderRepository {
     /** 현재 상태가 {@code from}일 때만 바꾼다. 바뀌지 않았으면 false. */
     public boolean transition(String orderId, OrderStatus from, OrderStatus to, Instant now) {
         from.requireTransitionTo(to);
-        return jdbc.update(
+        boolean changed = jdbc.update(
                         "UPDATE orders SET status = ?, updated_at = ? WHERE order_id = ? AND status = ?",
                         to.name(),
                         Timestamp.from(now),
                         orderId,
                         from.name())
                 == 1;
+        if (changed) {
+            history.recordStatus(orderId, to.name(), now);
+        }
+        return changed;
     }
 
     /** 결제를 시작한다. 첫 명령을 보낸 것으로 센다. */
     public boolean startPayment(String orderId, String cardToken, Instant now, Instant nextResendAt) {
-        return jdbc.update(
+        boolean started = jdbc.update(
                         "UPDATE orders SET status = ?, card_token = ?, command_sent_count = 1, next_resend_at = ?,"
                                 + " updated_at = ? WHERE order_id = ? AND status = ?",
                         OrderStatus.PAYMENT_REQUESTED.name(),
@@ -88,6 +95,10 @@ public class OrderRepository {
                         orderId,
                         OrderStatus.PENDING_PAYMENT.name())
                 == 1;
+        if (started) {
+            history.recordStatus(orderId, OrderStatus.PAYMENT_REQUESTED.name(), now);
+        }
+        return started;
     }
 
     /** 명령을 다시 보냈다고 기록한다. {@code nextResendAt}이 null이면 더 보내지 않는다. */
@@ -143,10 +154,12 @@ public class OrderRepository {
                 new ArrayList<>(List.of(OrderStatus.EXPIRED.name(), FailureCodes.HOLD_EXPIRED, Timestamp.from(now)));
         args.addAll(ids);
         args.add(OrderStatus.PENDING_PAYMENT.name());
-        return jdbc.update(
+        int expired = jdbc.update(
                 "UPDATE orders SET status = ?, failure_code = ?, updated_at = ? WHERE order_id IN (" + marks
                         + ") AND status = ?",
                 args.toArray());
+        history.recordStatuses(ids, OrderStatus.EXPIRED.name(), now);
+        return expired;
     }
 
     public int countByStatus(OrderStatus status) {

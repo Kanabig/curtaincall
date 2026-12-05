@@ -138,6 +138,11 @@ class ReservationCancelTests extends OrderIntegrationTest {
         deliver("PaymentCancelled", orderId, Map.of("amount", 220_000, "reason", "USER_CANCEL"));
 
         assertThat(reservationStatus(orderId)).isEqualTo("CANCELLED");
+        assertThat(jdbc.queryForList(
+                        "SELECT status FROM order_status_history WHERE order_id = ? ORDER BY id",
+                        String.class,
+                        orderId))
+                .containsExactly("PENDING_PAYMENT", "PAYMENT_REQUESTED", "CONFIRMED", "CANCEL_REQUESTED", "CANCELLED");
         assertThat(seatsWithStatus("AVAILABLE")).isEqualTo(20);
         assertThat(status(orderId)).isEqualTo("CONFIRMED");
         assertThat(outboxTypes(orderId))
