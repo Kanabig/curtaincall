@@ -39,6 +39,17 @@ public class RoundSessions {
         this.gateway = gateway;
         this.properties = properties;
         this.clock = clock;
+        // 설정이 틀리면 라운드마다 실패하지 않고 기동에서 드러나게 한다
+        requireCancelWindow();
+    }
+
+    private void requireCancelWindow() {
+        var phases = properties.phases();
+        Duration roundLength = phases.open().plus(phases.soldOut()).plus(phases.release());
+        if (properties.showOffset().compareTo(Duration.ofHours(24).plus(roundLength)) < 0) {
+            throw new IllegalStateException(
+                    "round.show-offset은 24시간 + 오픈~취소표 구간 길이 이상이어야 한다: " + properties.showOffset());
+        }
     }
 
     /** 공연의 등급마다 가격을 하나씩 붙여 회차를 만든다. 공연은 이미 등록돼 있어야 한다. */
@@ -73,12 +84,6 @@ public class RoundSessions {
      * 앞서므로 이 조건이면 기한이 오픈 뒤 라운드 길이 이상 남는다.
      */
     public Instant showStartAt(Instant saleOpenAt) {
-        var phases = properties.phases();
-        Duration roundLength = phases.open().plus(phases.soldOut()).plus(phases.release());
-        if (properties.showOffset().compareTo(Duration.ofHours(24).plus(roundLength)) < 0) {
-            throw new IllegalStateException(
-                    "round.show-offset은 24시간 + 오픈~취소표 구간 길이 이상이어야 한다: " + properties.showOffset());
-        }
         return saleOpenAt.plus(properties.showOffset());
     }
 
