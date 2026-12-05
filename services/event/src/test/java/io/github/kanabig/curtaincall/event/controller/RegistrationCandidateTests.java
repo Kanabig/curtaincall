@@ -32,7 +32,11 @@ import tools.jackson.databind.JsonNode;
 @AutoConfigureTestRestTemplate
 @SpringBootTest(
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-        properties = {"curtaincall.kopis.scheduler.enabled=false", "curtaincall.outbox.relay.auto-start=false"})
+        properties = {
+            "curtaincall.kopis.scheduler.enabled=false",
+            "curtaincall.kopis.bootstrap=true",
+            "curtaincall.outbox.relay.auto-start=false"
+        })
 class RegistrationCandidateTests extends EventIntegrationTest {
 
     static final String CANDIDATES = "/api/v1/admin/performances/candidates";

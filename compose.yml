@@ -160,6 +160,9 @@ services:
       SPRING_JPA_HIBERNATE_DDL_AUTO: validate
       # 비워 두면 fixture 모드로 동작한다
       KOPIS_API_KEY: ${KOPIS_API_KEY:-}
+      # 키가 없을 때 기동 시 응답 파일로 공연을 적재할지, 응답 파일을 읽는 위치(컨테이너 안 경로)
+      KOPIS_BOOTSTRAP: ${KOPIS_BOOTSTRAP:-false}
+      KOPIS_FIXTURE_DIR: ${KOPIS_FIXTURE_DIR:-classpath:kopis/fixture}
     depends_on:
       mysql: { condition: service_healthy }
       kafka: { condition: service_healthy }

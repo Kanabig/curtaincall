@@ -34,6 +34,10 @@ curtaincall:
   kopis:
     # auto: 키가 있으면 live, 없으면 fixture
     mode: auto
+    # true면 fixture 모드에서 기동 때 공연이 없으면 응답 파일로 한 번 적재한다
+    bootstrap: ${KOPIS_BOOTSTRAP:false}
+    # fixture 모드가 읽는 응답 파일 디렉터리. 스킴이 없으면 파일 경로
+    fixture-dir: ${KOPIS_FIXTURE_DIR:classpath:kopis/fixture}
     api-key: ${KOPIS_API_KEY:}
     base-url: http://www.kopis.or.kr/openApi/restful
     connect-timeout: 3s

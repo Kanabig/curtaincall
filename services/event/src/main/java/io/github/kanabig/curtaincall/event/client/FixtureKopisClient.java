@@ -5,20 +5,34 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
-import org.springframework.core.io.ClassPathResource;
+import org.springframework.core.io.Resource;
+import org.springframework.core.io.ResourceLoader;
 import org.springframework.stereotype.Component;
 
 /**
- * EVT-2. 키가 없을 때 쓰는 저장된 실제 응답(classpath {@code kopis/fixture}). 목록은 조회 기간과 무관하게 같은 파일을 첫 페이지에만 돌려준다. 같은 공연이
+ * EVT-2. 키가 없을 때 쓰는 저장된 실제 응답. 읽는 위치는 {@code curtaincall.kopis.fixture-dir}이고 기본값은 classpath {@code kopis/fixture}다.
+ * 스킴이 없는 값은 파일 시스템 경로로 본다. 목록은 조회 기간과 무관하게 같은 파일을 첫 페이지에만 돌려준다. 같은 공연이
  * 여러 기간 창에서 오더라도 저장이 upsert라 결과가 같고, 외부 호출이 아니라 한도를 쓰지 않는다.
  */
 @Component
 @ConditionalOnExpression(KopisModes.FIXTURE)
 public class FixtureKopisClient implements KopisClient {
 
-    private static final String DIR = "kopis/fixture/";
+    static final String DEFAULT_DIR = "classpath:kopis/fixture";
     private static final String EMPTY = "<?xml version=\"1.0\" encoding=\"UTF-8\"?><dbs></dbs>";
+
+    private final ResourceLoader resources;
+    private final String dir;
+
+    public FixtureKopisClient(
+            ResourceLoader resources, @Value("${curtaincall.kopis.fixture-dir:" + DEFAULT_DIR + "}") String dir) {
+        this.resources = resources;
+        String base = dir.isBlank() ? DEFAULT_DIR : dir;
+        base = base.contains(":") ? base : "file:" + base;
+        this.dir = base.endsWith("/") ? base : base + "/";
+    }
 
     @Override
     public boolean metered() {
@@ -40,8 +54,8 @@ public class FixtureKopisClient implements KopisClient {
         return read("prfplc-" + mt10id + ".xml");
     }
 
-    private static String read(String name) {
-        ClassPathResource resource = new ClassPathResource(DIR + name);
+    private String read(String name) {
+        Resource resource = resources.getResource(dir + name);
         if (!resource.exists()) {
             // 저장해 둔 응답에 없는 대상. 실제 KOPIS의 "없음"과 같게 빈 목록으로 답한다
             return EMPTY;
