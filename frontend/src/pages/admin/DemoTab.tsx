@@ -73,7 +73,7 @@ export default function DemoTab() {
             </label>
             <Field label={`봇 수 (최대 ${config.maxBots.toLocaleString('ko-KR')}명)`} type="number" inputMode="numeric" min={1} max={config.maxBots} value={form.bots} onChange={(e) => set('bots', Number(e.target.value))} />
             <Field label={`오픈까지 카운트다운 (초, 최대 ${config.maxCountdownSeconds}초)`} type="number" inputMode="numeric" min={1} max={config.maxCountdownSeconds} value={form.countdownSeconds} onChange={(e) => set('countdownSeconds', Number(e.target.value))} />
-            <fieldset className="demo-reaction">
+            <fieldset className="plain demo-reaction">
               <legend>봇 반응 속도</legend>
               {REACTIONS.map((r: PracticeReaction) => (
                 <label key={r} className="radio">
@@ -151,7 +151,11 @@ function DemoResult({ practiceId, onClose }: { practiceId: string; onClose: () =
       </dl>
       <p className="hint">봇 {n(result.bots.planned)}명 중 {n(result.bots.entered)}명 진입, {n(result.bots.admitted)}명 입장, {n(result.bots.finished)}명 종료. 봇 주문 {n(result.orders.confirmed)}건 확정, {n(result.orders.failed)}건 실패.</p>
       <div className="demo-actions">
-        <Link className="btn btn-primary" to={`/sessions/${result.sessionId}/queue`}>이 회차로 예매 참여</Link>
+        {running ? (
+          <Link className="btn btn-primary" to={`/sessions/${result.sessionId}/queue`}>이 회차로 예매 참여</Link>
+        ) : (
+          <p className="hint">종료된 시연이에요. 회차는 중지돼 예매에 참여할 수 없어요.</p>
+        )}
         <Button type="button" onClick={() => void stop()} disabled={stopping}>{running ? '중단하고 회차 중지' : '시연 종료(회차 중지)'}</Button>
         <Button type="button" onClick={onClose}>새 시연</Button>
       </div>
