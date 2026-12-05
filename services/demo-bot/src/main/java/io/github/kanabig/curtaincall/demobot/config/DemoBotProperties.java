@@ -33,6 +33,6 @@ public record DemoBotProperties(
             @DefaultValue("0.2") double abandonRate,
             @DefaultValue("10") int maxHoldAttempts,
             @DefaultValue("8") int prepareConcurrency,
-            @DefaultValue("15") int maxRunMinutes,
+            @DefaultValue("3") int maxRunMinutes,
             @DefaultValue("tok_approve") String cardToken) {}
 }

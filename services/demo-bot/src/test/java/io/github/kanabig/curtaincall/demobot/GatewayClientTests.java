@@ -25,7 +25,7 @@ class GatewayClientTests {
                 new DemoBotProperties.Defaults(100, 200, 30, null),
                 30,
                 200,
-                new DemoBotProperties.Bot(0.2, 10, 8, 15, "tok_approve"));
+                new DemoBotProperties.Bot(0.2, 10, 8, 3, "tok_approve"));
         return new GatewayClient(HttpClient.newHttpClient(), new ObjectMapper(), properties);
     }
 

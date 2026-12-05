@@ -32,6 +32,7 @@ public class PracticeService {
     private static final Logger log = LoggerFactory.getLogger(PracticeService.class);
     private static final int MIN_COUNTDOWN_SECONDS = 5;
     private static final long MONITOR_INTERVAL_MILLIS = 1000;
+    private static final long SOLD_OUT_GRACE_MILLIS = 10_000;
 
     private final DemoBotProperties properties;
     private final GatewayClient gateway;
@@ -188,7 +189,10 @@ public class PracticeService {
             Instant giveUp =
                     run.saleOpenAt.plus(Duration.ofMinutes(properties.bot().maxRunMinutes()));
             while (run.finished.get() < run.applied.bots() && !run.stopped) {
-                if (clock.instant().isAfter(giveUp)) {
+                long soldOutAt = run.soldOutAtMillis.get();
+                // 매진 뒤에는 남은 봇이 할 일이 없다. 잠깐 두었다가 닫는다
+                boolean soldOutLong = soldOutAt >= 0 && clock.millis() - soldOutAt > SOLD_OUT_GRACE_MILLIS;
+                if (soldOutLong || clock.instant().isAfter(giveUp)) {
                     run.stopped = true;
                     bots.shutdownNow();
                     break;
