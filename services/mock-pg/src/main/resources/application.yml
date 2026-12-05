@@ -16,6 +16,8 @@ server:
 mock-pg:
   # 타임아웃 모드에서 응답 없이 붙잡아 두는 시간. 클라이언트 read timeout보다 충분히 길어야 한다
   timeout-hang-ms: 60000
+  # 장애 주입을 켜지 않았을 때의 승인 지연(정상 범위). 초기화(DELETE)하면 이 값으로 돌아간다
+  default-delay-ms: ${MOCK_PG_DEFAULT_DELAY_MS:0}
 logging:
   pattern:
     level: "%5p [${spring.application.name}]"
