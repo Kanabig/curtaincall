@@ -23,6 +23,7 @@ class ReactionSamplerTests {
             Duration.ofSeconds(4),
             0.15,
             Duration.ofSeconds(6),
+            0.3,
             "tok_approve");
 
     @Test

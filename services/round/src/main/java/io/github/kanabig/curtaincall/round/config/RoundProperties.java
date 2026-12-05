@@ -53,6 +53,7 @@ public record RoundProperties(
      * @param maxHoldAttempts 점유 시도 상한. 풀린 좌석을 다시 노릴 여유
      * @param noSeatLeaveAfter 후보 좌석이 연속으로 이만큼 없으면 그만둔다
      * @param latePayRate 점유 뒤 점유가 끝날 즈음에 결제를 시작하는 봇의 비율
+     * @param cancelRate 확정한 주문을 취소표 구간에 취소하는 봇의 비율
      * @param latePayRemaining 늦게 결제하는 봇이 점유 만료 몇 초 전에 결제를 시작할지. 결제 시작 최소 잔여 시간보다 크고 승인 지연보다 작아야 승인 중에 점유가 만료된다
      */
     public record Bot(
@@ -66,5 +67,6 @@ public record RoundProperties(
             @DefaultValue("4s") Duration reactionMax,
             @DefaultValue("0.15") double latePayRate,
             @DefaultValue("2500ms") Duration latePayRemaining,
+            @DefaultValue("0.3") double cancelRate,
             @DefaultValue("tok_approve") String cardToken) {}
 }

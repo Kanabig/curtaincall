@@ -7,6 +7,7 @@ import io.github.kanabig.curtaincall.round.config.RoundProperties;
 import io.github.kanabig.curtaincall.round.error.RoundErrorCode;
 import io.github.kanabig.curtaincall.round.error.UpstreamErrorCode;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -50,7 +51,7 @@ public class RoundSessions {
         detail.body().path("grades").forEach(grade -> prices.add(Map.of("grade", grade.asString(), "price", PRICE)));
 
         Map<String, Object> body = new HashMap<>();
-        body.put("startAt", saleOpenAt.plus(properties.showOffset()).toString());
+        body.put("startAt", showStartAt(saleOpenAt).toString());
         body.put("saleOpenAt", saleOpenAt.toString());
         body.put("prices", prices);
         body.put("admissionPerSecond", properties.admissionPerSecond());
@@ -65,6 +66,20 @@ public class RoundSessions {
             throw upstream(response);
         }
         return response.body().path("sessionId").asLong();
+    }
+
+    /**
+     * 공연 시작 시각. 취소는 시작일(KST) 전날 23:59까지라 시작일 0시가 취소 기한이다. 시작이 판매 오픈보다 하루 + 라운드 길이 넘게 뒤여야 취소표 구간에 기한이 지나지 않는다. 시작일 0시는 시작 시각보다 최대 24시간
+     * 앞서므로 이 조건이면 기한이 오픈 뒤 라운드 길이 이상 남는다.
+     */
+    public Instant showStartAt(Instant saleOpenAt) {
+        var phases = properties.phases();
+        Duration roundLength = phases.open().plus(phases.soldOut()).plus(phases.release());
+        if (properties.showOffset().compareTo(Duration.ofHours(24).plus(roundLength)) < 0) {
+            throw new IllegalStateException(
+                    "round.show-offset은 24시간 + 오픈~취소표 구간 길이 이상이어야 한다: " + properties.showOffset());
+        }
+        return saleOpenAt.plus(properties.showOffset());
     }
 
     /** 끝난 라운드의 회차는 지우지 않고 판매를 중지한다. 이미 중지한 회차에 다시 불러도 같다. */

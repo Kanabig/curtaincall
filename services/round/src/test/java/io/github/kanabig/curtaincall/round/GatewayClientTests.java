@@ -37,6 +37,7 @@ class GatewayClientTests {
                         java.time.Duration.ofSeconds(4),
                         0.15,
                         java.time.Duration.ofSeconds(6),
+                        0.3,
                         "tok_approve"),
                 null);
         return new GatewayClient(HttpClient.newHttpClient(), new ObjectMapper(), properties);
