@@ -135,6 +135,9 @@ public class OrderService {
         if (order.status() != OrderStatus.PENDING_PAYMENT) {
             throw new BusinessException(ReservationErrorCode.ORDER_NOT_PAYABLE);
         }
+        // 새 점유의 한도 계산과 표시가 엇갈리지 않도록 점유와 같은 순서로 한도 행을 먼저 잠근다.
+        // 잠금을 기다리는 동안 만료 경계가 지날 수 있어 현재 시각은 잠근 뒤에 읽는다.
+        seats.lockQuota(order.userId(), order.sessionId());
         Instant now = clock.instant();
         secureSeatsForPayment(order, now);
         Instant nextResendAt = now.plus(properties.responseTimeout());
@@ -159,8 +162,8 @@ public class OrderService {
     }
 
     /**
-     * 결제가 도는 동안 좌석을 지킨다. 남은 시간이 짧으면 거절하고, 아니면 점유를 결제 마감까지 늘린다. 결제 도중 점유가 풀려 같은 사용자가 다른 탭에서 새로 잡은 좌석과
-     * 늦은 승인으로 확정된 좌석이 합쳐져 회차당 한도를 넘는 일을 막는다. 주문 상태 전이와 같은 트랜잭션에서 부른다.
+     * 결제가 도는 동안 좌석을 한도 계산에 묶는다. 남은 시간이 짧으면 거절하고, 아니면 좌석에 결제 진행 표시를 한다. 결제 도중 점유가 만료돼 같은 사용자가 다른 탭에서 새로 잡은
+     * 좌석과 늦은 승인으로 확정된 좌석이 합쳐져 회차당 한도를 넘는 일을 막는다. 주문 상태 전이와 같은 트랜잭션에서, 한도 행을 잠근 뒤에 부른다.
      */
     private void secureSeatsForPayment(Order order, Instant now) {
         List<HeldSeat> held = seats.lockByHold(order.holdId());
@@ -178,11 +181,14 @@ public class OrderService {
         if (expiresAt.isBefore(now.plus(properties.minHoldRemaining()))) {
             throw new BusinessException(ReservationErrorCode.HOLD_EXPIRING);
         }
-        int extended = seats.extendForPayment(
-                order.holdId(), order.userId(), now, now.plus(properties.paymentHoldExtension()));
+        int extended = seats.markPaying(order.holdId(), order.userId(), now, minExpiry(now));
         if (extended < order.seatIds().size()) {
             throw new BusinessException(ReservationErrorCode.HOLD_EXPIRED);
         }
+    }
+
+    private Instant minExpiry(Instant now) {
+        return properties.paymentHoldExtension().isZero() ? null : now.plus(properties.paymentHoldExtension());
     }
 
     private static Instant earliestExpiry(List<HeldSeat> held) {

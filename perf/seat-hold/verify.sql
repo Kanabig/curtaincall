@@ -10,6 +10,9 @@ UNION ALL
 SELECT 'AVAILABLE인데 점유 정보가 남음', COUNT(*) FROM seat_inventory
     WHERE status = 'AVAILABLE' AND (hold_id IS NOT NULL OR holder_id IS NOT NULL)
 UNION ALL
+SELECT 'HELD가 아닌데 pay_locked', COUNT(*) FROM seat_inventory
+    WHERE status <> 'HELD' AND pay_locked
+UNION ALL
 SELECT '점유·판매 수가 좌석 수를 넘음', COUNT(*) FROM (
     SELECT s.session_id FROM session_stock s JOIN seat_inventory i USING (session_id)
     WHERE i.status IN ('HELD', 'SOLD') GROUP BY s.session_id, s.seat_count

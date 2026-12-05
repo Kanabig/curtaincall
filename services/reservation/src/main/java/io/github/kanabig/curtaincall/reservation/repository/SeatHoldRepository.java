@@ -41,11 +41,11 @@ public class SeatHoldRepository {
                 sessionId);
     }
 
-    /** 사용자가 이 회차에서 가진 좌석 수: 판매된 좌석 + 만료 전 점유. */
+    /** 사용자가 이 회차에서 가진 좌석 수: 판매된 좌석 + 만료 전 점유 + 결제가 진행 중인 점유(만료됐어도). */
     public int countOwned(long sessionId, long userId, Instant now) {
         Integer count = jdbc.queryForObject(
                 "SELECT COUNT(*) FROM seat_inventory WHERE session_id = ? AND holder_id = ?"
-                        + " AND (status = 'SOLD' OR (status = 'HELD' AND expires_at >= ?))",
+                        + " AND (status = 'SOLD' OR (status = 'HELD' AND (expires_at >= ? OR pay_locked)))",
                 Integer.class,
                 sessionId,
                 userId,
@@ -64,7 +64,7 @@ public class SeatHoldRepository {
         args.addAll(seatIds);
         args.add(Timestamp.from(now));
         return jdbc.update(
-                "UPDATE seat_inventory SET status = 'HELD', hold_id = ?, holder_id = ?, expires_at = ?,"
+                "UPDATE seat_inventory SET status = 'HELD', hold_id = ?, holder_id = ?, expires_at = ?, pay_locked = FALSE,"
                         + " version = version + 1 WHERE session_id = ? AND seat_id IN (" + placeholders(seatIds.size())
                         + ") AND " + HOLDABLE,
                 args.toArray());
@@ -135,7 +135,7 @@ public class SeatHoldRepository {
     public int release(String holdId, long userId) {
         return jdbc.update(
                 "UPDATE seat_inventory SET status = 'AVAILABLE', hold_id = NULL, holder_id = NULL, expires_at = NULL,"
-                        + " version = version + 1 WHERE hold_id = ? AND holder_id = ? AND status = 'HELD'",
+                        + " pay_locked = FALSE, version = version + 1 WHERE hold_id = ? AND holder_id = ? AND status = 'HELD'",
                 holdId,
                 userId);
     }
