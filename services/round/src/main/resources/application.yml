@@ -37,7 +37,7 @@ round:
     reaction-median: ${ROUND_BOT_REACTION_MEDIAN:600ms}
     reaction-sigma: ${ROUND_BOT_REACTION_SIGMA:0.7}
     late-pay-rate: ${ROUND_BOT_LATE_PAY_RATE:0.15}
-    late-pay-remaining: ${ROUND_BOT_LATE_PAY_REMAINING:6s}
+    late-pay-remaining: ${ROUND_BOT_LATE_PAY_REMAINING:2500ms}
 logging:
   pattern:
     level: "%5p [${spring.application.name},%X{requestId:-}]"
