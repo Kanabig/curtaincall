@@ -1,0 +1,49 @@
+spring:
+  datasource:
+    hikari:
+      data-source-properties:
+        # JVM·서버 시간대와 무관하게 시각을 UTC로 쓰고 읽는다
+        connectionTimeZone: UTC
+        forceConnectionTimeZoneToSession: true
+  jackson:
+    deserialization:
+      fail-on-null-for-primitives: false
+  application:
+    name: round
+  threads:
+    virtual:
+      enabled: true
+server:
+  port: 8088
+round:
+  # 봇과 관리 호출은 모두 gateway의 공개 경로로만 나간다
+  gateway-url: ${ROUND_GATEWAY_URL:http://gateway:8080}
+  admin-email: ${ROUND_ADMIN_EMAIL:}
+  admin-password: ${ROUND_ADMIN_PASSWORD:}
+  # 0이면 라운드를 시작하지 않는다. 등록된 공연의 ID를 넣는다
+  performance-id: ${ROUND_PERFORMANCE_ID:0}
+  enabled: ${ROUND_ENABLED:true}
+  phases:
+    waiting: ${ROUND_WAITING:30s}
+    open: ${ROUND_OPEN:120s}
+    sold-out: ${ROUND_SOLD_OUT:5s}
+    release: ${ROUND_RELEASE:20s}
+    result: ${ROUND_RESULT:20s}
+  bots: ${ROUND_BOTS:50}
+  reaction: ${ROUND_REACTION:NORMAL}
+  admission-per-second: ${ROUND_ADMISSION_PER_SECOND:30}
+  max-active-users: ${ROUND_MAX_ACTIVE_USERS:200}
+logging:
+  pattern:
+    level: "%5p [${spring.application.name},%X{requestId:-}]"
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,prometheus
+  metrics:
+    tags:
+      application: ${spring.application.name}
+    distribution:
+      percentiles-histogram:
+        "[http.server.requests]": true

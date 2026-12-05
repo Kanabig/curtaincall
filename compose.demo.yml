@@ -1,4 +1,4 @@
-# 시연 스택. 운영 스택과 따로 띄운다(동시에 띄우지 않는다: 호스트 포트가 같다).
+# 라운드 스택. 운영 스택과 따로 띄운다(동시에 띄우지 않는다: 호스트 포트가 같다).
 #   docker compose -p demo -f compose.yml -f compose.demo.yml up -d --build --wait
 # 되돌리려면 `docker compose -p demo -f compose.yml -f compose.demo.yml down -v`.
 services:
@@ -18,23 +18,27 @@ services:
     volumes:
       - ${DEMO_KOPIS_DIR:-./demo/kopis}:/kopis-fixture:ro
 
-  # 티켓팅 연습 봇. gateway 공개 API만 쓰므로 DB·Kafka 설정이 없다
-  demo-bot:
+  # 라운드 엔진. 라운드를 고정 주기로 순환시키고 봇을 돌린다. 예매는 gateway 공개 API만 쓰고 상태는 round_db에 둔다
+  round:
     restart: unless-stopped
-    build: { context: ., dockerfile: docker/service.Dockerfile, args: { SERVICE: demo-bot } }
-    image: ${IMAGE_REGISTRY:-curtaincall}/demo-bot:${IMAGE_TAG:-local}
+    build: { context: ., dockerfile: docker/service.Dockerfile, args: { SERVICE: round } }
+    image: ${IMAGE_REGISTRY:-curtaincall}/round:${IMAGE_TAG:-local}
     environment:
-      DEMO_BOT_GATEWAY_URL: http://gateway:8080
-      # 연습 회차를 만들 때만 쓰는 관리자 계정. 봇 계정 비밀번호도 이 값으로 계산한다
-      DEMO_BOT_ADMIN_EMAIL: ${ADMIN_EMAIL}
-      DEMO_BOT_ADMIN_PASSWORD: ${ADMIN_PASSWORD}
-      # 사용자가 정한 값이 이 상한을 넘으면 상한으로 줄인다
-      DEMO_BOT_MAX_BOTS: ${DEMO_BOT_MAX_BOTS:-300}
-      DEMO_BOT_MAX_COUNTDOWN_SECONDS: ${DEMO_BOT_MAX_COUNTDOWN_SECONDS:-120}
-      # 동시에 진행할 수 있는 연습 수(봇 총량 제한)
-      DEMO_BOT_MAX_CONCURRENT_PRACTICES: ${DEMO_BOT_MAX_CONCURRENT_PRACTICES:-1}
+      ROUND_GATEWAY_URL: http://gateway:8080
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/round_db
+      SPRING_DATASOURCE_USERNAME: round_app
+      SPRING_DATASOURCE_PASSWORD: ${ROUND_APP_PASSWORD}
+      SPRING_FLYWAY_USER: round_flyway
+      SPRING_FLYWAY_PASSWORD: ${ROUND_FLYWAY_PASSWORD}
+      # 라운드 회차를 만들 때만 쓰는 관리자 계정. 봇 계정 비밀번호도 이 값으로 계산한다
+      ROUND_ADMIN_EMAIL: ${ADMIN_EMAIL}
+      ROUND_ADMIN_PASSWORD: ${ADMIN_PASSWORD}
+      # 라운드에 쓸 공연. 0이면 라운드를 시작하지 않는다
+      ROUND_PERFORMANCE_ID: ${ROUND_PERFORMANCE_ID:-0}
+      ROUND_BOTS: ${ROUND_BOTS:-50}
     depends_on:
       gateway: { condition: service_healthy }
+      mysql: { condition: service_healthy }
     healthcheck:
       interval: 10s
       timeout: 3s

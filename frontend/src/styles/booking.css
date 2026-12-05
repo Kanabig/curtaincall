@@ -136,29 +136,3 @@
   .seat-toast { bottom: var(--space-6); }
 }
 
-/* 관리자 시연 */
-.demo { display: flex; flex-direction: column; gap: var(--space-4); max-width: 640px; }
-.demo p { margin: 0; }
-.demo-notice { padding: var(--space-3) var(--space-4); border-radius: var(--radius-md); background: var(--accent-soft); color: var(--accent-soft-fg); }
-.demo-form { display: flex; flex-direction: column; gap: var(--space-4); padding: var(--space-5); }
-.demo-reaction { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); }
-.demo-reaction .radio { flex-direction: row; flex-wrap: nowrap; white-space: nowrap; }
-.demo-reaction legend { padding: 0; font-weight: 700; }
-.demo-result { display: flex; flex-direction: column; gap: var(--space-3); }
-.demo-result h2 { margin: 0; }
-.demo-stats { display: grid; grid-template-columns: repeat(2, 1fr); gap: var(--space-2); margin: 0; }
-.demo-stats > div { padding: var(--space-3) var(--space-4); border-radius: var(--radius-md); background: var(--surface); }
-.demo-stats dt { color: var(--muted); font: var(--text-sub); }
-.demo-stats dd { margin: 0; font-size: 18px; font-weight: 800; }
-.demo-stats .danger dd { color: var(--danger); }
-.demo-actions { display: flex; flex-direction: column; gap: var(--space-2); }
-@media (min-width: 768px) {
-  .demo-stats { grid-template-columns: repeat(3, 1fr); }
-  .demo-actions { flex-direction: row; }
-}
-.demo-recent h3 { margin: 0 0 var(--space-2); font: var(--text-sub); color: var(--muted); }
-.demo-recent ul { display: flex; flex-direction: column; gap: var(--space-1); margin: 0; padding: 0; list-style: none; }
-.demo-recent-item { display: flex; justify-content: space-between; gap: var(--space-3); width: 100%; min-height: 44px; padding: var(--space-2) var(--space-3); border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface); color: inherit; font: inherit; text-align: left; cursor: pointer; }
-.demo-recent-item[aria-current='true'] { border-color: var(--accent); font-weight: 700; }
-.demo-recent-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.demo-recent-item time { flex: none; color: var(--muted); font: var(--text-sub); }

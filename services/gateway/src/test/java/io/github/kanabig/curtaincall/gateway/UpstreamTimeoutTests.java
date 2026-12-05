@@ -61,8 +61,8 @@ class UpstreamTimeoutTests {
         registry.add("EVENT_SERVICE_URL", () -> url);
         // 아무도 듣지 않는 포트
         registry.add("USER_SERVICE_URL", () -> "http://localhost:1");
-        // 컨테이너가 없어 이름을 해석할 수 없는 호스트(compose 프로파일 demo가 꺼진 상태)
-        registry.add("DEMO_BOT_SERVICE_URL", () -> "http://demo-bot.invalid:8088");
+        // 컨테이너가 없어 이름을 해석할 수 없는 호스트
+        registry.add("QUEUE_SERVICE_URL", () -> "http://queue.invalid:8083");
     }
 
     @AfterAll
@@ -120,7 +120,7 @@ class UpstreamTimeoutTests {
     }
 
     @Test
-    @DisplayName("이름을 해석할 수 없는 서비스(연습 봇이 꺼진 상태)도 503 Problem Details")
+    @DisplayName("이름을 해석할 수 없는 서비스도 503 Problem Details")
     void unknownHost() {
         String token = GatewayAuthTests.token(
                 "1",
@@ -129,7 +129,7 @@ class UpstreamTimeoutTests {
                 java.time.Instant.now().plusSeconds(600),
                 "test-access-secret-0123456789abcdef-test");
         client.get()
-                .uri("/api/v1/practice/config")
+                .uri("/api/v1/queue/status")
                 .headers(h -> h.setBearerAuth(token))
                 .exchange()
                 .expectStatus()
