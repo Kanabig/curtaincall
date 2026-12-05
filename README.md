@@ -46,6 +46,20 @@ docker compose up -d --build --wait
 - 화면 E2E는 `E2E` 워크플로가 키 없는 기본값으로 돌린다. 로컬 실행은 `frontend/README.md`를 본다.
 - 빌드 없이 띄우려면 `.env`에 `IMAGE_REGISTRY=ghcr.io/kanabig/curtaincall`, `IMAGE_TAG=latest`를 넣고 `docker compose up -d --no-build --wait`.
 
+## 시연 스택
+
+티켓팅 연습 봇은 운영 스택과 따로 띄운다. 프로젝트 이름을 `demo`로 두어 DB·Kafka·Redis가 운영 스택과 분리되고, 호스트 포트가 같아 동시에 띄우지 않는다.
+
+```bash
+docker compose -p demo -f compose.yml -f compose.demo.yml up -d --build --wait
+docker compose -p demo -f compose.yml -f compose.demo.yml down -v   # 되돌리기
+```
+
+- `compose.demo.yml`이 demo-bot과 봇 상한(`DEMO_BOT_*`), event의 공연 적재 설정을 더한다. 연습 API는 관리자 계정만 쓰고, 봇은 일반 회차를 만들어 겨루다가 끝나면 판매를 중지한다.
+- 봇은 한 컨테이너 IP로 gateway에 들어온다. 그래서 시연 스택은 gateway IP 한도를 초당 1000/버스트 2000(폴링 경로도 같은 값)으로 올린다. 운영 스택은 `application.yml`의 기본값(50/100, 폴링 100/200) 그대로라 두 스택의 한도가 다르다.
+- 공연은 `scripts/kopis-save.sh`로 저장한 KOPIS 응답 디렉터리(기본 `./demo/kopis`, `DEMO_KOPIS_DIR`로 변경)를 기동 시 읽어 채운다. 디렉터리를 먼저 만들어 응답을 저장해 둔다. 없는 경로면 docker가 빈 디렉터리를 만들고 event는 오류 없이 공연 0건으로 뜬다. 공연 상태(예정·공연중·완료)는 저장한 값 그대로라서 저장한 직후에 쓰는 편이 좋다.
+- 봇 300명이 한 번에 최대 4석을 잡는다고 보면 이론상 상한은 1,200석이지만, 실제로는 점유 포기(20%)와 충돌로 이보다 적게 잡는다. 그래서 객석이 수백 석을 넘는 공연장은 매진되지 않을 수 있고, 그때 연습은 오픈 3분 뒤(`maxRunMinutes`) 닫히며 매진까지 걸린 시간은 비어 있다. 측정은 70석 공연장에서만 했고 더 큰 공연장은 확인하지 못했다. 봇이 모두 끝난 뒤에도 좌석이 일부 남을 수 있다. 시연 공연은 객석 수를 보고 고른다.
+
 ## 데이터 출처
 
 - 공연·공연장 정보: (재)예술경영지원센터 공연예술통합전산망(www.kopis.or.kr)
