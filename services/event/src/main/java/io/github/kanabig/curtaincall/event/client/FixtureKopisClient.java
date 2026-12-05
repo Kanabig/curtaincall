@@ -13,7 +13,7 @@ import org.springframework.stereotype.Component;
 
 /**
  * EVT-2. 키가 없을 때 쓰는 저장된 실제 응답. 읽는 위치는 {@code curtaincall.kopis.fixture-dir}이고 기본값은 classpath {@code kopis/fixture}다.
- * 스킴이 없는 값은 파일 시스템 경로로 본다. 목록은 조회 기간과 무관하게 같은 파일을 첫 페이지에만 돌려준다. 같은 공연이
+ * 스킴이 없는 값은 파일 시스템 경로로 본다(값에 ":"가 있으면 스킴으로 보므로 Windows 경로는 {@code file:}을 직접 붙인다). 목록은 조회 기간과 무관하게 같은 파일을 첫 페이지에만 돌려준다. 같은 공연이
  * 여러 기간 창에서 오더라도 저장이 upsert라 결과가 같고, 외부 호출이 아니라 한도를 쓰지 않는다.
  */
 @Component

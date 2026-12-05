@@ -6,9 +6,11 @@
 #   KOPIS_API_KEY=... scripts/kopis-save.sh <저장 디렉터리> [시작일 YYYYMMDD] [종료일 YYYYMMDD]
 # 환경 변수:
 #   MAX_LIST_PAGES  목록 최대 페이지 수(기본 2). 페이지당 ROWS건(기본 100)
-#   MAX_CALLS       이번 실행의 최대 호출 수(기본 90). KOPIS는 하루 호출 수가 제한된다
+#   MAX_CALLS       이번 실행의 최대 호출 수(기본 50). 하루 100회 한도이고 이 스크립트는 event의 호출 장부를 거치지 않으므로,
+#                  같은 날 live 모드 동기화와 합쳐 100회 안이어야 한다
 #   BASE_URL        기본 http://www.kopis.or.kr/openApi/restful
 #
+# GNU date가 필요하다(종료일 기본값 계산).
 # 이미 저장한 상세·공연장 파일은 다시 받지 않는다. 한도에 걸리면 같은 명령을 다음 날 다시 실행하면 이어서 받는다.
 # 목록은 매번 새로 받으므로 호출 수에 들어간다. 응답을 서비스에 쓰기 전에 KOPIS 이용 약관과 출처 표기 의무를 확인한다.
 set -euo pipefail
@@ -19,7 +21,7 @@ TO="${3:-$(date -d "+90 days" +%Y%m%d)}"
 BASE_URL="${BASE_URL:-http://www.kopis.or.kr/openApi/restful}"
 ROWS="${ROWS:-100}"
 MAX_LIST_PAGES="${MAX_LIST_PAGES:-2}"
-MAX_CALLS="${MAX_CALLS:-90}"
+MAX_CALLS="${MAX_CALLS:-50}"
 : "${KOPIS_API_KEY:?KOPIS_API_KEY가 필요하다}"
 
 mkdir -p "$OUT"
