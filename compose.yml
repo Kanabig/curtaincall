@@ -107,11 +107,6 @@ services:
       CURTAINCALL_JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET}
       # queue가 서명한 입장 토큰을 같은 키로 검증한다
       CURTAINCALL_JWT_ENTRY_SECRET: ${JWT_ENTRY_SECRET}
-      # IP 한도. 연습 봇은 한 컨테이너 IP로 몰려 오므로 봇을 많이 쓸 때는 .env에서 올린다
-      RATE_LIMIT_IP_PER_SECOND: ${RATE_LIMIT_IP_PER_SECOND:-50}
-      RATE_LIMIT_IP_BURST: ${RATE_LIMIT_IP_BURST:-100}
-      RATE_LIMIT_IP_POLL_PER_SECOND: ${RATE_LIMIT_IP_POLL_PER_SECOND:-100}
-      RATE_LIMIT_IP_POLL_BURST: ${RATE_LIMIT_IP_POLL_BURST:-200}
     healthcheck:
       <<: *java-health
       # actuator는 외부 포트(8080)와 분리된 관리 포트에서만 연다
@@ -286,26 +281,6 @@ services:
     healthcheck:
       <<: *java-health
       test: ["CMD", "curl", "-fs", "http://localhost:8087/actuator/health"]
-
-  # 티켓팅 연습 봇. `docker compose --profile demo up -d`로만 뜬다. gateway 공개 API만 쓰므로 DB·Kafka 설정이 없다
-  demo-bot:
-    profiles: ["demo"]
-    restart: unless-stopped
-    build: { context: ., dockerfile: docker/service.Dockerfile, args: { SERVICE: demo-bot } }
-    image: ${IMAGE_REGISTRY:-curtaincall}/demo-bot:${IMAGE_TAG:-local}
-    environment:
-      DEMO_BOT_GATEWAY_URL: http://gateway:8080
-      # 연습 회차를 만들 때만 쓰는 관리자 계정. 봇 계정 비밀번호도 이 값으로 계산한다
-      DEMO_BOT_ADMIN_EMAIL: ${ADMIN_EMAIL}
-      DEMO_BOT_ADMIN_PASSWORD: ${ADMIN_PASSWORD}
-      DEMO_BOT_MAX_BOTS: ${DEMO_BOT_MAX_BOTS:-300}
-      DEMO_BOT_MAX_COUNTDOWN_SECONDS: ${DEMO_BOT_MAX_COUNTDOWN_SECONDS:-120}
-      DEMO_BOT_MAX_CONCURRENT_PRACTICES: ${DEMO_BOT_MAX_CONCURRENT_PRACTICES:-1}
-    depends_on:
-      gateway: { condition: service_healthy }
-    healthcheck:
-      <<: *java-health
-      test: ["CMD", "curl", "-fs", "http://localhost:8088/actuator/health"]
 
   prometheus:
     image: prom/prometheus:v3.16.0
