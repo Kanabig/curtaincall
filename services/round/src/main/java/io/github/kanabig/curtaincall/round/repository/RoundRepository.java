@@ -1,0 +1,152 @@
+package io.github.kanabig.curtaincall.round.repository;
+
+import io.github.kanabig.curtaincall.round.domain.Phase;
+import io.github.kanabig.curtaincall.round.domain.Round;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Statement;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
+import java.util.Optional;
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowMapper;
+import org.springframework.jdbc.support.GeneratedKeyHolder;
+import org.springframework.stereotype.Repository;
+
+/**
+ * round 테이블. 시각 판단은 앱이 아니라 DB 시각({@code CURRENT_TIMESTAMP(6)})으로 한다. 재시작이나 앱 시계 차이와 무관하게 같은 기준으로 이어 가려는 것이다. 전이는 {@code WHERE id AND phase}가
+ * 걸린 UPDATE이고 반영된 행이 있을 때만 true다.
+ */
+@Repository
+public class RoundRepository {
+
+    private static final String COLUMNS = "id, phase, phase_ends_at, sale_open_at, session_id, outcome";
+    private static final RowMapper<Round> MAPPER = RoundRepository::map;
+
+    private final JdbcTemplate jdbc;
+
+    public RoundRepository(JdbcTemplate jdbc) {
+        this.jdbc = jdbc;
+    }
+
+    /** 끝나지 않은 라운드. 유니크 제약 때문에 최대 하나다. */
+    public Optional<Round> findActive() {
+        return jdbc.query("SELECT " + COLUMNS + " FROM round WHERE active_slot = 1", MAPPER).stream()
+                .findFirst();
+    }
+
+    /** DB 시각 기준으로 현재 단계의 종료 시각이 지났는가. */
+    public boolean isDue(long id) {
+        Integer due = jdbc.queryForObject(
+                "SELECT phase_ends_at <= CURRENT_TIMESTAMP(6) FROM round WHERE id = ?", Integer.class, id);
+        return due != null && due == 1;
+    }
+
+    /** 오픈 시각이 DB 시각보다 최소 {@code marginMillis} 뒤인가. */
+    public boolean opensAfter(long id, long marginMillis) {
+        Integer ahead = jdbc.queryForObject(
+                "SELECT sale_open_at > TIMESTAMPADD(MICROSECOND, ?, CURRENT_TIMESTAMP(6)) FROM round WHERE id = ?",
+                Integer.class,
+                marginMillis * 1000,
+                id);
+        return ahead != null && ahead == 1;
+    }
+
+    /**
+     * 대기실을 연다. 끝나지 않은 라운드가 있으면 유니크 제약이 막아 empty. 오픈 시각 = 대기실 종료 시각.
+     */
+    public Optional<Round> createWaiting(long waitingMillis) {
+        GeneratedKeyHolder keys = new GeneratedKeyHolder();
+        try {
+            jdbc.update(
+                    con -> {
+                        PreparedStatement ps = con.prepareStatement(
+                                "INSERT INTO round (phase, phase_ends_at, sale_open_at) VALUES ('WAITING',"
+                                        + " TIMESTAMPADD(MICROSECOND, ?, CURRENT_TIMESTAMP(6)),"
+                                        + " TIMESTAMPADD(MICROSECOND, ?, CURRENT_TIMESTAMP(6)))",
+                                Statement.RETURN_GENERATED_KEYS);
+                        ps.setLong(1, waitingMillis * 1000);
+                        ps.setLong(2, waitingMillis * 1000);
+                        return ps;
+                    },
+                    keys);
+        } catch (DuplicateKeyException e) {
+            return Optional.empty();
+        }
+        return find(keys.getKey().longValue());
+    }
+
+    public Optional<Round> find(long id) {
+        return jdbc.query("SELECT " + COLUMNS + " FROM round WHERE id = ?", MAPPER, id).stream()
+                .findFirst();
+    }
+
+    /** 대기실 행에 회차를 붙인다. 아직 WAITING이고 회차가 비었을 때만. */
+    public boolean attachSession(long id, long sessionId) {
+        return jdbc.update(
+                        "UPDATE round SET session_id = ? WHERE id = ? AND phase = 'WAITING' AND session_id IS NULL",
+                        sessionId,
+                        id)
+                == 1;
+    }
+
+    /** {@code from}에 있을 때만 {@code to}로 옮기고 현재 시각 + durationMillis를 단계 종료 시각으로 둔다. */
+    public boolean transition(long id, Phase from, Phase to, long durationMillis) {
+        return jdbc.update(
+                        "UPDATE round SET phase = ?, phase_ends_at = TIMESTAMPADD(MICROSECOND, ?, CURRENT_TIMESTAMP(6))"
+                                + " WHERE id = ? AND phase = ?",
+                        to.name(),
+                        durationMillis * 1000,
+                        id,
+                        from.name())
+                == 1;
+    }
+
+    /** 오픈 단계는 오픈 시각부터 최대 길이까지다. 대기실 → 오픈 전이에서 쓴다. */
+    public boolean transitionToOpen(long id, long openMillis) {
+        return jdbc.update(
+                        "UPDATE round SET phase = 'OPEN', phase_ends_at = TIMESTAMPADD(MICROSECOND, ?, sale_open_at)"
+                                + " WHERE id = ? AND phase = 'WAITING' AND session_id IS NOT NULL",
+                        openMillis * 1000,
+                        id)
+                == 1;
+    }
+
+    /** 끝낸다. 끝난 라운드는 active_slot을 비워 다음 라운드를 만들 수 있게 한다. outcome은 처음 정한 값을 유지한다. */
+    public boolean end(long id, Phase from, String outcome) {
+        return jdbc.update(
+                        "UPDATE round SET phase = 'ENDED', active_slot = NULL, ended_at = CURRENT_TIMESTAMP(6),"
+                                + " outcome = COALESCE(outcome, ?) WHERE id = ? AND phase = ?",
+                        outcome,
+                        id,
+                        from.name())
+                == 1;
+    }
+
+    /** 결과 등 후속 단계로 옮기면서 결과 구분을 남긴다(이미 있으면 유지). */
+    public boolean transitionWithOutcome(long id, Phase from, Phase to, long durationMillis, String outcome) {
+        return jdbc.update(
+                        "UPDATE round SET phase = ?, phase_ends_at = TIMESTAMPADD(MICROSECOND, ?, CURRENT_TIMESTAMP(6)),"
+                                + " outcome = COALESCE(outcome, ?) WHERE id = ? AND phase = ?",
+                        to.name(),
+                        durationMillis * 1000,
+                        outcome,
+                        id,
+                        from.name())
+                == 1;
+    }
+
+    private static Round map(ResultSet rs, int row) throws SQLException {
+        long session = rs.getLong("session_id");
+        boolean noSession = rs.wasNull();
+        return new Round(
+                rs.getLong("id"),
+                Phase.valueOf(rs.getString("phase")),
+                rs.getObject("phase_ends_at", LocalDateTime.class).toInstant(ZoneOffset.UTC),
+                rs.getObject("sale_open_at", LocalDateTime.class).toInstant(ZoneOffset.UTC),
+                noSession ? null : session,
+                rs.getString("outcome"));
+    }
+}

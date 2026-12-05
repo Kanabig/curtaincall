@@ -1,0 +1,31 @@
+package io.github.kanabig.curtaincall.round.error;
+
+import io.github.kanabig.curtaincall.common.web.error.ErrorCode;
+import org.springframework.http.HttpStatus;
+
+public enum RoundErrorCode implements ErrorCode {
+    ROUND_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "라운드를 준비하지 못했다");
+
+    private final HttpStatus status;
+    private final String message;
+
+    RoundErrorCode(HttpStatus status, String message) {
+        this.status = status;
+        this.message = message;
+    }
+
+    @Override
+    public String code() {
+        return name();
+    }
+
+    @Override
+    public HttpStatus status() {
+        return status;
+    }
+
+    @Override
+    public String message() {
+        return message;
+    }
+}

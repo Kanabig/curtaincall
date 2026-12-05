@@ -1,0 +1,276 @@
+package io.github.kanabig.curtaincall.round.service;
+
+import io.github.kanabig.curtaincall.round.config.RoundProperties;
+import io.github.kanabig.curtaincall.round.domain.Phase;
+import io.github.kanabig.curtaincall.round.domain.Round;
+import io.github.kanabig.curtaincall.round.repository.RoundRepository;
+import io.micrometer.core.instrument.MeterRegistry;
+import java.time.Clock;
+import java.time.Instant;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.locks.ReentrantLock;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.stereotype.Service;
+
+/**
+ * [RND-1~3] 라운드 순환 엔진. 대기실 → 오픈 → 매진 → 취소표 구간 → 결과를 고정 주기로 돌고 결과가 끝나면 다음 대기실을 연다.
+ *
+ * <p>상태는 round 행의 phase와 phase_ends_at에 있고 전이는 조건부 UPDATE다. 부수 효과(봇 시작·중지, 회차 중지)는 전이에 성공한 쪽만 한다. 봇 집계는 메모리에만 있어서 재시작 뒤에는 이어 갈 수 없다. 오픈 전이면 봇을
+ * 다시 띄워 이어 가고, 이미 열렸으면 결과 단계로 정리한다(outcome ABORTED).
+ */
+@Service
+public class RoundEngine {
+
+    private static final Logger log = LoggerFactory.getLogger(RoundEngine.class);
+    static final String COMPLETED = "COMPLETED";
+    static final String ABORTED = "ABORTED";
+    static final String FAILED = "FAILED";
+
+    private final RoundProperties properties;
+    private final RoundRepository rounds;
+    private final RoundSessions sessions;
+    private final BotSwarm swarm;
+    private final Clock clock;
+    private final MeterRegistry meters;
+    private final ReentrantLock tickLock = new ReentrantLock();
+    private final Map<Long, RoundRun> runs = new ConcurrentHashMap<>();
+    private volatile Instant nextCreateAt = Instant.EPOCH;
+    private volatile boolean unconfiguredLogged;
+
+    public RoundEngine(
+            RoundProperties properties,
+            RoundRepository rounds,
+            RoundSessions sessions,
+            BotSwarm swarm,
+            Clock clock,
+            MeterRegistry meters) {
+        this.properties = properties;
+        this.rounds = rounds;
+        this.sessions = sessions;
+        this.swarm = swarm;
+        this.clock = clock;
+        this.meters = meters;
+    }
+
+    @Scheduled(fixedDelayString = "${round.tick-millis:500}")
+    void scheduledTick() {
+        try {
+            tick();
+        } catch (RuntimeException e) {
+            log.warn("라운드 tick 실패 {}", e.toString());
+        }
+    }
+
+    /** 한 번 진행한다. 몇 번을 불러도 전이는 한 번씩만 반영된다. */
+    public void tick() {
+        if (!properties.enabled()) {
+            return;
+        }
+        if (properties.performanceId() <= 0) {
+            if (!unconfiguredLogged) {
+                unconfiguredLogged = true;
+                log.warn("round.performance-id가 없어 라운드를 시작하지 않는다");
+            }
+            return;
+        }
+        tickLock.lock();
+        try {
+            Optional<Round> active = rounds.findActive();
+            if (active.isEmpty()) {
+                startNext();
+                return;
+            }
+            advance(active.get());
+        } finally {
+            tickLock.unlock();
+        }
+    }
+
+    private void advance(Round round) {
+        switch (round.phase()) {
+            case WAITING -> tickWaiting(round);
+            case OPEN -> tickOpen(round);
+            case SOLD_OUT -> {
+                if (rounds.isDue(round.id())) {
+                    move(
+                            round,
+                            Phase.SOLD_OUT,
+                            Phase.RELEASE,
+                            millis(properties.phases().release()));
+                }
+            }
+            case RELEASE -> {
+                if (rounds.isDue(round.id())) {
+                    toResult(round, Phase.RELEASE, COMPLETED);
+                }
+            }
+            case RESULT -> {
+                if (rounds.isDue(round.id()) && rounds.end(round.id(), Phase.RESULT, COMPLETED)) {
+                    count(Phase.RESULT, Phase.ENDED);
+                    log.info("라운드 종료 round={}", round.id());
+                }
+            }
+            case ENDED -> {}
+        }
+    }
+
+    private void startNext() {
+        if (clock.instant().isBefore(nextCreateAt)) {
+            return;
+        }
+        Optional<Round> created =
+                rounds.createWaiting(millis(properties.phases().waiting()));
+        if (created.isEmpty()) {
+            return;
+        }
+        count(null, Phase.WAITING);
+        log.info(
+                "라운드 대기실 열림 round={} saleOpenAt={}",
+                created.get().id(),
+                created.get().saleOpenAt());
+        tickWaiting(created.get());
+    }
+
+    private void tickWaiting(Round round) {
+        long id = round.id();
+        if (round.sessionId() == null && !prepareSession(round)) {
+            return;
+        }
+        Round current = rounds.find(id).orElse(round);
+        if (current.phase() != Phase.WAITING) {
+            return;
+        }
+        boolean due = rounds.isDue(id);
+        RoundRun run = runs.get(id);
+        if (run == null && !due) {
+            // 대기실 중간에 재시작했다. 오픈이 충분히 남았으면 봇을 다시 띄운다
+            if (rounds.opensAfter(id, minLeadMillis())) {
+                startBots(current);
+            } else {
+                toResult(current, Phase.WAITING, ABORTED);
+                return;
+            }
+            run = runs.get(id);
+        }
+        if (due) {
+            if (run == null) {
+                toResult(current, Phase.WAITING, ABORTED);
+            } else if (rounds.transitionToOpen(id, millis(properties.phases().open()))) {
+                count(Phase.WAITING, Phase.OPEN);
+                log.info("라운드 오픈 round={} session={}", id, current.sessionId());
+            }
+        }
+    }
+
+    /** 대기실 시간 안에 회차를 만들고 붙인다. 만들지 못하면 라운드를 접고 잠시 뒤 다시 시도한다. */
+    private boolean prepareSession(Round round) {
+        long id = round.id();
+        if (!rounds.opensAfter(id, minLeadMillis())) {
+            failRound(round, null, "대기실 시간 안에 회차를 준비하지 못했다");
+            return false;
+        }
+        long sessionId;
+        try {
+            sessionId = sessions.create(properties.performanceId(), round.saleOpenAt());
+        } catch (RuntimeException e) {
+            failRound(round, null, "회차 생성 실패 " + e.getMessage());
+            return false;
+        }
+        if (!rounds.attachSession(id, sessionId)) {
+            sessions.suspend(sessionId);
+            return false;
+        }
+        startBots(rounds.find(id).orElse(round));
+        return true;
+    }
+
+    private void startBots(Round round) {
+        Long sessionId = round.sessionId();
+        if (sessionId == null || runs.containsKey(round.id())) {
+            return;
+        }
+        List<SeatInfo> seats;
+        try {
+            seats = sessions.seats(sessionId);
+        } catch (RuntimeException e) {
+            failRound(round, sessionId, "좌석 배치 조회 실패 " + e.getMessage());
+            return;
+        }
+        RoundRun run =
+                new RoundRun(round.id(), sessionId, round.saleOpenAt(), properties.bots(), properties.reaction());
+        run.seats = seats;
+        runs.put(round.id(), run);
+        swarm.start(run);
+    }
+
+    private void failRound(Round round, Long sessionId, String reason) {
+        log.warn("라운드 실패 round={} {}", round.id(), reason);
+        if (rounds.end(round.id(), round.phase(), FAILED)) {
+            count(round.phase(), Phase.ENDED);
+            if (sessionId != null) {
+                sessions.suspend(sessionId);
+            }
+            RoundRun run = runs.remove(round.id());
+            if (run != null) {
+                swarm.stop(run);
+            }
+            nextCreateAt = clock.instant().plus(properties.createRetryDelay());
+        }
+    }
+
+    private void tickOpen(Round round) {
+        RoundRun run = runs.get(round.id());
+        if (run == null) {
+            // 재시작으로 봇 집계를 잃었다. 이미 열린 라운드는 이어 갈 수 없어 결과로 정리한다
+            toResult(round, Phase.OPEN, ABORTED);
+        } else if (run.soldOut()) {
+            move(round, Phase.OPEN, Phase.SOLD_OUT, millis(properties.phases().soldOut()));
+        } else if (run.done || rounds.isDue(round.id())) {
+            toResult(round, Phase.OPEN, COMPLETED);
+        }
+    }
+
+    private void move(Round round, Phase from, Phase to, long durationMillis) {
+        if (rounds.transition(round.id(), from, to, durationMillis)) {
+            count(from, to);
+            log.info("라운드 {} → {} round={}", from, to, round.id());
+        }
+    }
+
+    /** 결과 단계로 옮기고, 옮긴 쪽이 봇과 판매를 멈춘다. */
+    private void toResult(Round round, Phase from, String outcome) {
+        if (!rounds.transitionWithOutcome(
+                round.id(), from, Phase.RESULT, millis(properties.phases().result()), outcome)) {
+            return;
+        }
+        count(from, Phase.RESULT);
+        RoundRun run = runs.remove(round.id());
+        if (run != null) {
+            swarm.stop(run);
+            log.info("라운드 결과 {}", run.summary());
+        }
+        if (round.sessionId() != null) {
+            sessions.suspend(round.sessionId());
+        }
+        log.info("라운드 결과 단계 round={} outcome={}", round.id(), outcome);
+    }
+
+    private void count(Phase from, Phase to) {
+        meters.counter("round.transitions", "from", from == null ? "NONE" : from.name(), "to", to.name())
+                .increment();
+    }
+
+    /** 오픈 시각이 이만큼 남아 있어야 회차를 만들고 봇을 띄운다. 계정 준비와 대기열 입장 tick(1초)이 이 안에 들어가야 한다. */
+    private long minLeadMillis() {
+        return properties.minLead().toMillis();
+    }
+
+    private static long millis(java.time.Duration duration) {
+        return duration.toMillis();
+    }
+}

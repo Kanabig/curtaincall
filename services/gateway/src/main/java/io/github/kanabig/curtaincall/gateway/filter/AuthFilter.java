@@ -41,8 +41,6 @@ public class AuthFilter implements GlobalFilter, Ordered {
 
     private static final PathPattern INTERNAL = pattern("/internal/**");
     private static final PathPattern ADMIN = pattern("/api/v1/admin/**");
-    /** 시연용 연습 봇은 관리자만 쓴다. */
-    private static final PathPattern PRACTICE = pattern("/api/v1/practice/**");
 
     /** 로그인 없이 부를 수 있는 API. 가입·로그인·게스트 입장·재발급, 공연 조회, 검색 보조. */
     private static final List<PublicRoute> PUBLIC_ROUTES = List.of(
@@ -104,7 +102,7 @@ public class AuthFilter implements GlobalFilter, Ordered {
 
     private Mono<Void> authorize(ServerWebExchange exchange, GatewayFilterChain chain, PathContainer path, Jwt jwt) {
         String role = jwt.getClaimAsString("role");
-        if ((ADMIN.matches(path) || PRACTICE.matches(path)) && !"ADMIN".equals(role)) {
+        if (ADMIN.matches(path) && !"ADMIN".equals(role)) {
             return reject(exchange, HttpStatus.FORBIDDEN, "FORBIDDEN", "관리자만 사용할 수 있다");
         }
         exchange.getAttributes().put(AccessLogFilter.USER_ID_ATTRIBUTE, jwt.getSubject());

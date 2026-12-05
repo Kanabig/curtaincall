@@ -39,11 +39,6 @@ spring:
               metadata:
                 # search-assist의 LLM 호출 제한(2s)보다 조금 길게
                 response-timeout: ${GATEWAY_SEARCH_RESPONSE_TIMEOUT_MS:3000}
-            # compose 프로파일 demo로만 뜬다. 꺼져 있으면 연결·이름 해석 실패가 503 UPSTREAM_UNAVAILABLE이 된다
-            - id: demo-bot
-              uri: ${DEMO_BOT_SERVICE_URL:http://demo-bot:8088}
-              predicates:
-                - Path=/api/v1/practice/**
   data:
     redis:
       # Redis가 느리거나 죽어도 요청이 오래 붙잡히지 않게 짧게 둔다(속도 제한은 fail-open)

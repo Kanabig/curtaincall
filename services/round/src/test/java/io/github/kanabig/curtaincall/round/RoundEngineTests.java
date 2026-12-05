@@ -1,0 +1,91 @@
+package io.github.kanabig.curtaincall.round;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
+
+import io.github.kanabig.curtaincall.testsupport.TestContainersConfig;
+import java.io.IOException;
+import java.time.Duration;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.annotation.Import;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.annotation.DirtiesContext;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+
+/** [RND-1~3] 가짜 gateway를 상대로 사용자 개입 없이 라운드가 연속으로 순환하는지 본다. */
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
+@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
+@Import(TestContainersConfig.class)
+@Timeout(value = 3, unit = java.util.concurrent.TimeUnit.MINUTES)
+class RoundEngineTests {
+
+    static final FakeGateway GATEWAY = newGateway();
+
+    private static FakeGateway newGateway() {
+        try {
+            return new FakeGateway(30);
+        } catch (IOException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    @DynamicPropertySource
+    static void properties(DynamicPropertyRegistry registry) {
+        registry.add("round.gateway-url", GATEWAY::url);
+        registry.add("round.admin-email", () -> FakeGateway.ADMIN_EMAIL);
+        registry.add("round.admin-password", () -> FakeGateway.ADMIN_PASSWORD);
+        registry.add("round.performance-id", () -> "5");
+        registry.add("round.bots", () -> "20");
+        registry.add("round.reaction", () -> "FAST");
+        registry.add("round.min-lead", () -> "1s");
+        registry.add("round.phases.waiting", () -> "3s");
+        registry.add("round.phases.open", () -> "20s");
+        registry.add("round.phases.sold-out", () -> "1s");
+        registry.add("round.phases.release", () -> "1s");
+        registry.add("round.phases.result", () -> "1s");
+        registry.add("round.tick-millis", () -> "100");
+    }
+
+    @AfterAll
+    static void stop() {
+        GATEWAY.close();
+    }
+
+    @Autowired
+    JdbcTemplate jdbc;
+
+    @Test
+    @DisplayName("사용자 개입 없이 라운드가 연속 3회 순환하고, 동시에 두 라운드가 열리지 않으며 초과 판매가 없다")
+    void cyclesWithoutIntervention() {
+        AtomicInteger maxActive = new AtomicInteger();
+        await().atMost(Duration.ofSeconds(150))
+                .pollInterval(Duration.ofMillis(100))
+                .until(() -> {
+                    Integer active = jdbc.queryForObject(
+                            "SELECT COUNT(*) FROM round WHERE active_slot IS NOT NULL", Integer.class);
+                    maxActive.accumulateAndGet(active, Math::max);
+                    Integer ended =
+                            jdbc.queryForObject("SELECT COUNT(*) FROM round WHERE phase = 'ENDED'", Integer.class);
+                    return ended >= 3;
+                });
+
+        assertThat(maxActive.get()).isLessThanOrEqualTo(1);
+        List<String> outcomes =
+                jdbc.queryForList("SELECT outcome FROM round WHERE phase = 'ENDED' ORDER BY id", String.class);
+        assertThat(outcomes).hasSizeGreaterThanOrEqualTo(3).allMatch("COMPLETED"::equals);
+        // 라운드마다 회차를 새로 만들고 끝나면 판매를 중지한다
+        assertThat(GATEWAY.createRequests.size()).isGreaterThanOrEqualTo(3);
+        assertThat(GATEWAY.suspends.get()).isGreaterThanOrEqualTo(3);
+        assertThat(GATEWAY.doubleSold.get()).isZero();
+        // gateway 공개 경로만 썼다
+        assertThat(GATEWAY.paths).allMatch(path -> path.contains(" /api/v1/"));
+    }
+}
