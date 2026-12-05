@@ -54,6 +54,10 @@ public class NotificationService {
             return;
         }
         UserContact contact = userClient.fetch(payload.get("userId").asLong());
+        if (contact.email() == null || contact.email().isBlank()) {
+            log.info("이메일이 없는 사용자라 메일을 건너뛴다: eventId={} type={}", envelope.eventId(), envelope.eventType());
+            return;
+        }
 
         SimpleMailMessage message = new SimpleMailMessage();
         message.setFrom(properties.from());

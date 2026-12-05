@@ -40,6 +40,8 @@ import org.springframework.test.web.reactive.server.WebTestClient;
             "curtaincall.rate-limit.ip.burst=6",
             "curtaincall.rate-limit.ip-poll.rate-per-second=0.1",
             "curtaincall.rate-limit.ip-poll.burst=4",
+            "curtaincall.rate-limit.ip-guest.rate-per-second=0.1",
+            "curtaincall.rate-limit.ip-guest.burst=3",
             "curtaincall.rate-limit.user.rate-per-second=0.1",
             "curtaincall.rate-limit.user.burst=3"
         })
@@ -219,6 +221,28 @@ class RateLimitTests {
                 .exchange()
                 .expectStatus()
                 .isOk();
+    }
+
+    @Test
+    @DisplayName("[USR-5] 게스트 발급은 자기 IP 버킷에서 429가 나고, 일반 요청의 IP 한도와 서로 영향이 없다")
+    void guestIssueHasItsOwnIpBucket() {
+        for (int i = 0; i < 3; i++) {
+            client.post().uri("/api/v1/auth/guest").exchange().expectStatus().isOk();
+        }
+        double before = counter("gateway.ratelimit.rejected", "ip:guest");
+        client.post()
+                .uri("/api/v1/auth/guest")
+                .exchange()
+                .expectStatus()
+                .isEqualTo(429)
+                .expectHeader()
+                .exists(HttpHeaders.RETRY_AFTER);
+        assertThat(counter("gateway.ratelimit.rejected", "ip:guest")).isEqualTo(before + 1);
+        // 일반 버킷(burst 6)은 발급 요청이 쓰지 않았다
+        for (int i = 0; i < 6; i++) {
+            client.get().uri("/api/v1/performances").exchange().expectStatus().isOk();
+        }
+        assertThat(redis.keys("gateway:rl:ip:guest:*").count().block()).isEqualTo(1);
     }
 
     private double counter(String name, String scope) {

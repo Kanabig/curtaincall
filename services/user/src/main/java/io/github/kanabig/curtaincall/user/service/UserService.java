@@ -9,6 +9,7 @@ import io.github.kanabig.curtaincall.user.error.UserErrorCode;
 import io.github.kanabig.curtaincall.user.repository.UserRepository;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
+import java.time.Instant;
 import java.util.Locale;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -42,6 +43,21 @@ public class UserService {
             return;
         }
         create(email, password, "관리자", Role.ADMIN);
+    }
+
+    /** [USR-5] 이메일·비밀번호 없이 닉네임만으로 만든다. 비밀번호 해시를 계산하지 않는다. */
+    @Transactional
+    public User createGuest(String nickname) {
+        Instant now = clock.instant();
+        User user = new User(null, null, nickname.trim(), Role.GUEST, now);
+        user.markActive(now);
+        return repository.saveAndFlush(user);
+    }
+
+    /** [USR-5] 게스트의 마지막 활동 시각을 갱신한다. 일반 회원이면 아무것도 하지 않는다. */
+    @Transactional
+    public void touchGuest(long userId) {
+        repository.touchGuest(userId, clock.instant());
     }
 
     public User get(long userId) {

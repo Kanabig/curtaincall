@@ -23,6 +23,8 @@ public class RateLimitConfig {
     private static final PathPattern QUEUE_POLL =
             PathPatternParser.defaultInstance.parse("/api/v1/queue/sessions/{sessionId}/entries/me");
 
+    private static final PathPattern GUEST_ISSUE = PathPatternParser.defaultInstance.parse("/api/v1/auth/guest");
+
     @Bean
     RateLimitFilter ipRateLimitFilter(
             RateLimitProperties properties, TokenBucketLimiter limiter, ProblemWriter problems, MeterRegistry meters) {
@@ -30,7 +32,7 @@ public class RateLimitConfig {
                 "ip",
                 Ordered.HIGHEST_PRECEDENCE + 5,
                 properties.ip(),
-                exchange -> isQueuePoll(exchange)
+                exchange -> isQueuePoll(exchange) || isGuestIssue(exchange)
                         ? null
                         : ClientIp.resolve(exchange.getRequest(), properties.trustForwardedFor()),
                 limiter,
@@ -52,6 +54,28 @@ public class RateLimitConfig {
                 limiter,
                 problems,
                 meters);
+    }
+
+    /** 게스트 발급 전용 IP 한도. 키가 "ip:guest:<IP>"라 일반 IP 버킷과 섞이지 않는다. */
+    @Bean
+    RateLimitFilter ipGuestRateLimitFilter(
+            RateLimitProperties properties, TokenBucketLimiter limiter, ProblemWriter problems, MeterRegistry meters) {
+        return new RateLimitFilter(
+                "ip:guest",
+                Ordered.HIGHEST_PRECEDENCE + 7,
+                properties.ipGuest(),
+                exchange -> isGuestIssue(exchange)
+                        ? ClientIp.resolve(exchange.getRequest(), properties.trustForwardedFor())
+                        : null,
+                limiter,
+                problems,
+                meters);
+    }
+
+    /** POST /api/v1/auth/guest. */
+    private static boolean isGuestIssue(ServerWebExchange exchange) {
+        return HttpMethod.POST.equals(exchange.getRequest().getMethod())
+                && GUEST_ISSUE.matches(exchange.getRequest().getPath().pathWithinApplication());
     }
 
     /** GET /api/v1/queue/sessions/{id}/entries/me. 화면이 주기적으로 부르는 순번 조회다. */
