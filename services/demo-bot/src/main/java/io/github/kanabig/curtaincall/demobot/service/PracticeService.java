@@ -182,6 +182,11 @@ public class PracticeService {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         } finally {
+            // 마지막 구매가 감시 주기 사이에 끝나도 매진을 놓치지 않게 한 번 더 본다
+            ApiResponse last = gateway.seatStatus(accounts.tokenFor(0), run.sessionId);
+            if (last.ok()) {
+                run.markSoldOutIfFull(last.body().path("sold").size(), clock.millis());
+            }
             run.done = true;
             suspend(run);
             log.info("연습 종료 {}", run.snapshot(clock.instant()));
@@ -200,11 +205,8 @@ public class PracticeService {
                     continue;
                 }
                 ApiResponse status = gateway.seatStatus(token, run.sessionId);
-                if (status.ok() && run.soldOutAtMillis.get() < 0) {
-                    int sold = status.body().path("sold").size();
-                    if (!run.seats.isEmpty() && sold >= run.seats.size()) {
-                        run.soldOutAtMillis.set(clock.millis());
-                    }
+                if (status.ok()) {
+                    run.markSoldOutIfFull(status.body().path("sold").size(), clock.millis());
                 }
             }
         } catch (InterruptedException e) {

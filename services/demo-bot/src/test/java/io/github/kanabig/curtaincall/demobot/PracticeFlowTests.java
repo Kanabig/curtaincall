@@ -107,6 +107,8 @@ class PracticeFlowTests {
         assertThat(result.seatsTotal()).isEqualTo(30);
         assertThat(result.seatsTakenByBots()).isEqualTo(GATEWAY.soldCount());
         assertThat(result.duplicateSeats()).isZero();
+        // 전부 팔렸다면 봇이 모두 먼저 끝나도 매진으로 판정한다
+        assertThat(result.soldOut()).isEqualTo(GATEWAY.soldCount() == result.seatsTotal());
         assertThat(GATEWAY.doubleSold.get()).isZero();
 
         // 봇 계정은 풀로 쓴다: 가입은 봇 수만큼(+모니터용 1), 같은 계정으로 다시 가입하지 않는다

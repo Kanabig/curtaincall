@@ -59,6 +59,13 @@ public class PracticeRun {
         return !done && !stopped;
     }
 
+    /** 팔린 좌석이 전체 좌석 수에 이르면 처음 본 시각을 매진 시각으로 잡는다. */
+    void markSoldOutIfFull(int sold, long nowMillis) {
+        if (!seats.isEmpty() && sold >= seats.size()) {
+            soldOutAtMillis.compareAndSet(-1, nowMillis);
+        }
+    }
+
     void recordConfirmed(List<Long> seatIds) {
         seatIds.forEach(id -> confirmedSeats.merge(id, 1, Integer::sum));
     }

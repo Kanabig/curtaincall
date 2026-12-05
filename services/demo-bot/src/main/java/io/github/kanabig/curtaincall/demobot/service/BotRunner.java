@@ -270,6 +270,7 @@ class BotRunner implements Runnable {
         Set<Long> unavailable = new HashSet<>();
         status.body().path("held").forEach(id -> unavailable.add(id.asLong()));
         status.body().path("sold").forEach(id -> unavailable.add(id.asLong()));
+        run.markSoldOutIfFull(status.body().path("sold").size(), clock.millis());
         return unavailable;
     }
 
