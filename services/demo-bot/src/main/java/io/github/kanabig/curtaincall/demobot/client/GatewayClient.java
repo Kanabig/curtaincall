@@ -26,7 +26,7 @@ public class GatewayClient {
 
     private static final Logger log = LoggerFactory.getLogger(GatewayClient.class);
     private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(10);
-    private static final int MAX_THROTTLE_RETRIES = 6;
+    private static final int MAX_THROTTLE_RETRIES = 12;
     private static final long MAX_RETRY_AFTER_MILLIS = 5_000;
 
     private final HttpClient http;

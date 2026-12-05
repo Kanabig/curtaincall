@@ -163,6 +163,8 @@ class BotRunner implements Runnable {
         run.throttled.addAndGet(order.throttled());
         if (!order.ok()) {
             log.info("봇 {} 주문 생성 실패 {} {}", index, order.status(), order.code());
+            // 점유가 TTL(5분)까지 남아 다른 봇을 막지 않게 푼다
+            gateway.releaseHold(token, holdId);
             run.failed.incrementAndGet();
             return;
         }
