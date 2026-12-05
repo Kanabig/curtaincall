@@ -3,8 +3,8 @@ package io.github.kanabig.curtaincall.round.service;
 import io.github.kanabig.curtaincall.round.client.ApiResponse;
 import io.github.kanabig.curtaincall.round.client.GatewayClient;
 import io.github.kanabig.curtaincall.round.config.RoundProperties;
+import io.github.kanabig.curtaincall.round.config.RoundProperties.Phases;
 import java.time.Clock;
-import java.time.Duration;
 import java.time.Instant;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Semaphore;
@@ -44,13 +44,7 @@ public class BotSwarm {
     /** 봇을 띄운다. 봇은 계정을 준비한 뒤 오픈 시각까지 기다린다. */
     public void start(RoundRun run) {
         run.task = executor.submit(() -> execute(run));
-        log.info(
-                "봇 시작 round={} session={} bots={} seats={} reaction={}",
-                run.roundId,
-                run.sessionId,
-                run.bots,
-                run.seats.size(),
-                run.reaction);
+        log.info("봇 시작 round={} session={} bots={} seats={}", run.roundId, run.sessionId, run.bots, run.seats.size());
     }
 
     public void stop(RoundRun run) {
@@ -68,8 +62,10 @@ public class BotSwarm {
                 bots.submit(new BotRunner(n, run, gateway, accounts, properties, clock, prepareSlots));
             }
             Thread monitor = Thread.ofVirtual().start(() -> monitor(run));
+            // 라운드가 오픈·매진·취소표 단계를 지나 끝날 때까지만 뛴다
+            Phases phases = properties.phases();
             Instant giveUp =
-                    run.saleOpenAt.plus(Duration.ofMinutes(properties.bot().maxRunMinutes()));
+                    run.saleOpenAt.plus(phases.open()).plus(phases.soldOut()).plus(phases.release());
             while (run.finished.get() < run.bots && !run.stopped) {
                 long soldOutAt = run.soldOutAtMillis.get();
                 // 매진 뒤에는 남은 봇이 할 일이 없다. 잠깐 두었다가 닫는다

@@ -21,13 +21,23 @@ class GatewayClientTests {
                 5,
                 new RoundProperties.Phases(null, null, null, null, null),
                 50,
-                null,
                 30,
                 200,
                 null,
                 null,
                 null,
-                new RoundProperties.Bot(0.2, 10, 8, 3, "tok_approve"),
+                new RoundProperties.Bot(
+                        0.2,
+                        30,
+                        10,
+                        8,
+                        java.time.Duration.ofMillis(600),
+                        0.7,
+                        java.time.Duration.ofMillis(100),
+                        java.time.Duration.ofSeconds(4),
+                        0.15,
+                        java.time.Duration.ofSeconds(6),
+                        "tok_approve"),
                 null);
         return new GatewayClient(HttpClient.newHttpClient(), new ObjectMapper(), properties);
     }
