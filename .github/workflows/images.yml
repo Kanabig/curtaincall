@@ -42,6 +42,7 @@ jobs:
           - { name: mock-pg, context: ., file: docker/service.Dockerfile, service: mock-pg }
           - { name: notification, context: ., file: docker/service.Dockerfile, service: notification }
           - { name: search-assist, context: ., file: docker/service.Dockerfile, service: search-assist }
+          - { name: demo-bot, context: ., file: docker/service.Dockerfile, service: demo-bot }
           - { name: frontend, context: ./frontend, file: frontend/Dockerfile, service: '' }
     steps:
       - uses: actions/checkout@v7
@@ -108,6 +109,7 @@ jobs:
           - { name: mock-pg, context: ., file: docker/service.Dockerfile, service: mock-pg }
           - { name: notification, context: ., file: docker/service.Dockerfile, service: notification }
           - { name: search-assist, context: ., file: docker/service.Dockerfile, service: search-assist }
+          - { name: demo-bot, context: ., file: docker/service.Dockerfile, service: demo-bot }
           - { name: frontend, context: ./frontend, file: frontend/Dockerfile, service: '' }
     steps:
       - uses: actions/checkout@v7
