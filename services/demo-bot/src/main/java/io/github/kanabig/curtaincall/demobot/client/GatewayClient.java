@@ -71,6 +71,10 @@ public class GatewayClient {
         return send("GET", "/api/v1/queue/sessions/" + sessionId + "/entries/me", token, null, null);
     }
 
+    public ApiResponse leaveQueue(String token, long sessionId) {
+        return send("DELETE", "/api/v1/queue/sessions/" + sessionId + "/entries/me", token, null, null);
+    }
+
     // ---- reservation
     public ApiResponse seatStatus(String token, long sessionId) {
         return send("GET", "/api/v1/sessions/" + sessionId + "/seat-status", token, null, null);

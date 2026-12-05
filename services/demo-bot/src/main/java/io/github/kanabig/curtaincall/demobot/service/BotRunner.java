@@ -68,7 +68,14 @@ class BotRunner implements Runnable {
                 return;
             }
             waitUntilOpen();
-            play(token);
+            try {
+                play(token);
+            } finally {
+                // 입장 슬롯을 바로 돌려준다. 안 하면 queue가 활동 없는 입장자를 회수할 때까지(6분) 뒤 봇이 못 들어온다
+                if (!run.stopped) {
+                    gateway.leaveQueue(token, run.sessionId);
+                }
+            }
         } catch (Stopped e) {
             // 연습이 중지됐다
         } catch (RuntimeException e) {
@@ -155,6 +162,7 @@ class BotRunner implements Runnable {
         ApiResponse order = gateway.createOrder(token, entryToken, holdId);
         run.throttled.addAndGet(order.throttled());
         if (!order.ok()) {
+            log.info("봇 {} 주문 생성 실패 {} {}", index, order.status(), order.code());
             run.failed.incrementAndGet();
             return;
         }
@@ -163,6 +171,7 @@ class BotRunner implements Runnable {
                 token, entryToken, orderId, properties.bot().cardToken());
         run.throttled.addAndGet(payment.throttled());
         if (!payment.ok()) {
+            log.info("봇 {} 결제 시작 실패 {} {}", index, payment.status(), payment.code());
             run.failed.incrementAndGet();
             return;
         }
@@ -181,6 +190,7 @@ class BotRunner implements Runnable {
                 return;
             }
             if ("FAILED".equals(status) || "EXPIRED".equals(status) || "REFUNDED".equals(status)) {
+                log.info("봇 {} 주문 실패 status={} failureCode={}", index, status, state.text("failureCode"));
                 run.failed.incrementAndGet();
                 return;
             }
