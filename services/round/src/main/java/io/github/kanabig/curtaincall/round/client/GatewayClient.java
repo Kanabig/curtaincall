@@ -62,6 +62,10 @@ public class GatewayClient {
         return send("POST", "/api/v1/admin/sessions/" + sessionId + "/suspend", adminToken, null, null);
     }
 
+    public ApiResponse deleteSession(String adminToken, long sessionId) {
+        return send("DELETE", "/api/v1/admin/sessions/" + sessionId, adminToken, null, null);
+    }
+
     public ApiResponse seatMap(long sessionId) {
         return send("GET", "/api/v1/sessions/" + sessionId + "/seat-map", null, null, null);
     }

@@ -11,6 +11,7 @@ public record PaymentProperties(
         @DefaultValue Pg pg,
         @DefaultValue Inquiry inquiry,
         @DefaultValue Cancel cancel,
+        @DefaultValue Retention retention,
         @DefaultValue CommandListener commandListener) {
 
     /** 명령 리스너 자동 시작 여부. 값은 {@code @KafkaListener}의 autoStartup 플레이스홀더가 읽고, 여기서는 키를 선언해 오타 검사에 걸리지 않게 한다. */
@@ -91,4 +92,14 @@ public record PaymentProperties(
             return delay.compareTo(maxInterval) > 0 ? maxInterval : delay;
         }
     }
+
+    /**
+     * 결제 기록 보존. 종결 상태(APPROVED, FAILED, CANCELLED)이고 마지막 변경이 {@code after} 전인 행만 지운다. 거래 조회·환불 대상(REQUESTED, UNKNOWN, CANCELLING,
+     * CANCEL_FAILED)은 나이와 상관없이 남긴다. outbox와 processed_event는 outbox 모듈이 따로 정리한다.
+     */
+    public record Retention(
+            @DefaultValue("true") boolean enabled,
+            @DefaultValue("7d") Duration after,
+            @DefaultValue("1000") int chunkSize,
+            @DefaultValue("10m") Duration interval) {}
 }

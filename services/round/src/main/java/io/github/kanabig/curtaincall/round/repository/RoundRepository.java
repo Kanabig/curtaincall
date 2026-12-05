@@ -166,6 +166,33 @@ public class RoundRepository {
                 limit);
     }
 
+    /**
+     * 회차를 지울 끝난 라운드. 최근 {@code keep}개 라운드는 제외하고, 결과를 모았거나 더 모을 수 없는 것(실패, 시도 소진, 끝난 지 {@code graceMillis} 경과)만 오래된 순으로 고른다.
+     */
+    public List<Round> findCleanable(int keep, int maxAttempts, long graceMillis, int limit) {
+        return jdbc.query(
+                "SELECT " + COLUMNS + " FROM round r WHERE phase = 'ENDED' AND session_id IS NOT NULL"
+                        + " AND session_cleaned_at IS NULL"
+                        + " AND id NOT IN (SELECT id FROM (SELECT id FROM round WHERE session_id IS NOT NULL"
+                        + "   ORDER BY id DESC LIMIT ?) latest)"
+                        + " AND (EXISTS (SELECT 1 FROM round_summary s WHERE s.round_id = r.id)"
+                        + "   OR outcome = 'FAILED' OR collect_attempts >= ?"
+                        + "   OR ended_at < TIMESTAMPADD(MICROSECOND, ?, CURRENT_TIMESTAMP(6)))"
+                        + " ORDER BY id LIMIT ?",
+                MAPPER,
+                keep,
+                maxAttempts,
+                -graceMillis * 1000,
+                limit);
+    }
+
+    public boolean markSessionCleaned(long id) {
+        return jdbc.update(
+                        "UPDATE round SET session_cleaned_at = CURRENT_TIMESTAMP(6) WHERE id = ? AND session_cleaned_at IS NULL",
+                        id)
+                == 1;
+    }
+
     /** 봇 반응 분포는 메모리의 라운드 집계에만 있으므로 결과 단계로 넘어갈 때 행에 남긴다. */
     public void saveReaction(long id, ReactionProfile profile) {
         jdbc.update("UPDATE round SET reaction_profile = ? WHERE id = ?", profile.encode(), id);

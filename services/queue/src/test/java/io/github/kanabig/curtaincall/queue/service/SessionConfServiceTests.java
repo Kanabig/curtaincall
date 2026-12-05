@@ -124,6 +124,9 @@ class SessionConfServiceTests extends QueueIntegrationTest {
         assertThat(redis.hasKey("q:" + sessionId + ":waiting")).isFalse();
         assertThat(redis.hasKey("q:" + sessionId + ":seq")).isFalse();
         assertThat(open()).isFalse();
+        // 표식은 남기되 만료 시각을 둬서 끝난 라운드의 키가 쌓이지 않는다
+        assertThat(redis.getExpire("q:" + sessionId + ":conf", java.util.concurrent.TimeUnit.DAYS))
+                .isBetween(5L, 7L);
     }
 
     @Test

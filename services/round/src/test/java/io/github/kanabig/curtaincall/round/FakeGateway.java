@@ -42,6 +42,8 @@ class FakeGateway implements AutoCloseable {
     final List<JsonNode> createRequests = new CopyOnWriteArrayList<>();
     final AtomicInteger signUps = new AtomicInteger();
     final AtomicInteger suspends = new AtomicInteger();
+    final java.util.List<Long> deletedSessions = new java.util.concurrent.CopyOnWriteArrayList<>();
+    volatile int deleteStatus = 204;
     /** 처음 N번의 로그인을 429로 거절한다. */
     final AtomicInteger throttleLogins = new AtomicInteger();
 
@@ -97,6 +99,11 @@ class FakeGateway implements AutoCloseable {
             } else if (method.equals("POST") && path.matches("/api/v1/admin/sessions/\\d+/suspend")) {
                 suspends.incrementAndGet();
                 send(ex, 204, null);
+            } else if (method.equals("DELETE") && path.matches("/api/v1/admin/sessions/\\d+")) {
+                if (deleteStatus < 300 || deleteStatus == 404) {
+                    deletedSessions.add(Long.parseLong(path.substring(path.lastIndexOf('/') + 1)));
+                }
+                send(ex, deleteStatus, deleteStatus < 300 ? null : problem("SESSION_NOT_FOUND"));
             } else if (path.endsWith("/seat-map")) {
                 seatMap(ex);
             } else if (method.equals("POST") && path.endsWith("/entries")) {

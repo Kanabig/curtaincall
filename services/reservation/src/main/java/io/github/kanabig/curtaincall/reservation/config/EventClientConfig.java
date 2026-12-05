@@ -11,6 +11,7 @@ import org.springframework.web.client.RestClient;
 @EnableConfigurationProperties({
     EventClientProperties.class,
     SeatInventoryProperties.class,
+    CleanupProperties.class,
     HoldProperties.class,
     SeatStatusProperties.class
 })

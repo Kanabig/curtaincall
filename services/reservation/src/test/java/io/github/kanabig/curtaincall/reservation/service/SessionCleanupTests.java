@@ -1,0 +1,183 @@
+package io.github.kanabig.curtaincall.reservation.service;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.mockito.Mockito.doReturn;
+
+import io.github.kanabig.curtaincall.outbox.message.EventEnvelope;
+import io.github.kanabig.curtaincall.reservation.InventoryIntegrationTest;
+import io.github.kanabig.curtaincall.reservation.entity.OrderStatus;
+import java.sql.Timestamp;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.UUID;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.transaction.support.TransactionTemplate;
+
+/** [RND-8] 삭제된 회차의 정리. 스케줄러는 끄고 직접 호출한다. settle은 0이라 삭제 이벤트 직후 정리 대상이 된다. */
+@SpringBootTest(
+        properties = {
+            "spring.kafka.listener.auto-startup=false",
+            "curtaincall.inventory.scheduler.enabled=false",
+            "curtaincall.order.scheduler.enabled=false",
+            "curtaincall.cleanup.scheduler.enabled=false",
+            "curtaincall.outbox.relay.auto-start=false",
+            "curtaincall.cleanup.settle=0s",
+            "curtaincall.cleanup.chunk-size=7",
+            "curtaincall.cleanup.chunk-pause=1ms"
+        })
+class SessionCleanupTests extends InventoryIntegrationTest {
+
+    @Autowired
+    SeatInventoryService inventory;
+
+    @Autowired
+    SessionCleanupService cleanup;
+
+    @Autowired
+    TransactionTemplate tx;
+
+    private void readySession(long sessionId, int seats) {
+        doReturn(seatMap(seats)).when(eventClient).fetchSeatMap(sessionId);
+        tx.executeWithoutResult(status -> inventory.requestInventory(sessionId));
+        inventory.processPending();
+    }
+
+    private void insertOrder(String orderId, long sessionId, long userId, OrderStatus status) {
+        jdbc.update(
+                "INSERT INTO orders (order_id, hold_id, user_id, session_id, seat_ids, amount, status, hold_expires_at)"
+                        + " VALUES (?, ?, ?, ?, '[1]', 10000, ?, ?)",
+                orderId,
+                UUID.randomUUID().toString(),
+                userId,
+                sessionId,
+                status.name(),
+                Timestamp.from(Instant.now().plus(1, ChronoUnit.HOURS)));
+        jdbc.update(
+                "INSERT INTO order_status_history (order_id, user_id, session_id, status, occurred_at)"
+                        + " VALUES (?, ?, ?, ?, NOW(6))",
+                orderId,
+                userId,
+                sessionId,
+                status.name());
+        jdbc.update("INSERT INTO user_session_quota (user_id, session_id) VALUES (?, ?)", userId, sessionId);
+        jdbc.update(
+                "INSERT INTO user_hold_stats (session_id, user_id, first_attempt_at) VALUES (?, ?, NOW(6))",
+                sessionId,
+                userId);
+    }
+
+    private int count(String table, long sessionId) {
+        return jdbc.queryForObject("SELECT COUNT(*) FROM " + table + " WHERE session_id = ?", Integer.class, sessionId);
+    }
+
+    @Test
+    @DisplayName("모든 주문이 최종 상태면 재고·주문·이력·통계를 지우고 DELETED 마커만 남긴다. 다른 회차는 그대로다")
+    void cleansTerminalSession() {
+        readySession(1L, 50);
+        readySession(2L, 20);
+        insertOrder("o-1", 1L, 11L, OrderStatus.CONFIRMED);
+        insertOrder("o-2", 1L, 12L, OrderStatus.EXPIRED);
+        insertOrder("o-3", 2L, 13L, OrderStatus.CONFIRMED);
+
+        inventory.markDeleted(1L);
+
+        assertThat(cleanup.cleanDue()).isEqualTo(1);
+        for (String table : new String[] {
+            "seat_inventory", "orders", "order_status_history", "user_hold_stats", "user_session_quota"
+        }) {
+            assertThat(count(table, 1L)).as(table).isZero();
+            assertThat(count(table, 2L)).as(table + " (다른 회차)").isPositive();
+        }
+        assertThat(jdbc.queryForObject("SELECT status FROM session_stock WHERE session_id = 1", String.class))
+                .isEqualTo("DELETED");
+        assertThat(cleanup.cleanDue()).isZero();
+    }
+
+    @Test
+    @DisplayName("진행 중인 주문이 있으면 지우지 않고 미룬다. 주문이 끝나면 다음 주기에 지운다")
+    void postponesWhileOrderInFlight() {
+        readySession(3L, 20);
+        insertOrder("o-4", 3L, 21L, OrderStatus.PAYMENT_REQUESTED);
+        inventory.markDeleted(3L);
+
+        assertThat(cleanup.cleanDue()).isZero();
+        assertThat(inventoryCount(3L)).isEqualTo(20);
+        assertThat(count("orders", 3L)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT status FROM session_stock WHERE session_id = 3", String.class))
+                .isEqualTo("DELETING");
+
+        jdbc.update("UPDATE orders SET status = 'CONFIRMED' WHERE order_id = 'o-4'");
+        jdbc.update("UPDATE session_stock SET next_attempt_at = NOW(6) WHERE session_id = 3");
+
+        assertThat(cleanup.cleanDue()).isEqualTo(1);
+        assertThat(count("orders", 3L)).isZero();
+        assertThat(inventoryCount(3L)).isZero();
+    }
+
+    @Test
+    @DisplayName("만료 전 점유가 남아 있으면 정리를 미룬다")
+    void postponesWhileHoldAlive() {
+        readySession(4L, 10);
+        jdbc.update(
+                "UPDATE seat_inventory SET status = 'HELD', hold_id = ?, holder_id = 1, expires_at = ?"
+                        + " WHERE session_id = 4 AND seat_id = 1",
+                UUID.randomUUID().toString(),
+                Timestamp.from(Instant.now().plus(5, ChronoUnit.MINUTES)));
+        inventory.markDeleted(4L);
+
+        assertThat(cleanup.cleanDue()).isZero();
+        assertThat(inventoryCount(4L)).isEqualTo(10);
+    }
+
+    @Test
+    @DisplayName("정리가 끝난 회차에 늦게 온 Created·Updated는 재고를 되살리지 못한다")
+    void lateCreatedEventDoesNotRecreateInventory() {
+        readySession(5L, 10);
+        inventory.markDeleted(5L);
+        cleanup.cleanDue();
+
+        tx.executeWithoutResult(status -> inventory.requestInventory(5L));
+
+        assertThat(inventory.processPending()).isZero();
+        assertThat(inventoryCount(5L)).isZero();
+        assertThat(jdbc.queryForObject("SELECT status FROM session_stock WHERE session_id = 5", String.class))
+                .isEqualTo("DELETED");
+    }
+
+    @Test
+    @DisplayName("정리된 회차의 주문에 늦게 온 결제 응답은 오류 없이 무시한다")
+    void latePaymentEventAfterCleanupIsIgnored(
+            @Autowired OrderSagaService saga, @Autowired tools.jackson.databind.ObjectMapper mapper) {
+        EventEnvelope envelope = new EventEnvelope(
+                UUID.randomUUID().toString(),
+                "PaymentApproved",
+                "2026-12-06T12:00:00.000+09:00",
+                "o-gone",
+                mapper.readTree("{\"orderId\":\"o-gone\",\"paymentId\":\"p-1\"}"));
+
+        assertThatCode(() -> saga.handlePaymentEvent(envelope)).doesNotThrowAnyException();
+        assertThat(count("orders", 1L)).isZero();
+    }
+
+    @Test
+    @DisplayName("보존 기간이 지난 멱등 키만 지운다")
+    void purgesOldIdempotencyKeys() {
+        jdbc.update(
+                "INSERT INTO idempotency_key (user_id, scope, idem_key, created_at) VALUES (1, 's', ?, ?)",
+                UUID.randomUUID().toString(),
+                Timestamp.from(Instant.now().minus(3, ChronoUnit.DAYS)));
+        jdbc.update(
+                "INSERT INTO idempotency_key (user_id, scope, idem_key, created_at) VALUES (2, 's', ?, ?)",
+                UUID.randomUUID().toString(),
+                Timestamp.from(Instant.now()));
+
+        cleanup.cleanDue();
+
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM idempotency_key", Integer.class))
+                .isEqualTo(1);
+    }
+}

@@ -35,7 +35,6 @@ const MESSAGES: Record<string, string> = {
   HALL_NO_SEAT_SCALE: '공연장 객석 수가 없어 판매할 수 없는 공연입니다.',
   HALL_SEAT_SCALE_TOO_LARGE: '공연장 객석 수가 상한을 넘어 판매할 수 없는 공연입니다.',
   SESSION_NOT_FOUND: '회차를 찾을 수 없습니다.',
-  SESSION_ALREADY_OPENED: '판매가 이미 열린 회차입니다.',
   SESSION_EDIT_LOCKED: '판매 오픈 10분 전부터는 입장 속도와 활성 상한만 수정할 수 있습니다.',
   PRICE_GRADE_MISMATCH: '가격 등급이 공연 등급표와 맞지 않습니다.',
   KOPIS_QUOTA_LOW: 'KOPIS 남은 호출 수가 부족합니다.',
