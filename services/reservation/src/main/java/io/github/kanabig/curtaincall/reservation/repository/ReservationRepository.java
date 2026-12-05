@@ -6,6 +6,7 @@ import io.github.kanabig.curtaincall.reservation.entity.ReservationView;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -23,6 +24,7 @@ public class ReservationRepository {
     private static final String COLUMNS = "reservation_id, order_id, user_id, session_id, seat_ids, amount, status";
 
     private final JdbcTemplate jdbc;
+    private final ResultRecordRepository history;
     private final ObjectMapper objectMapper;
     private static final String VIEW_SELECT = "SELECT r.reservation_id, r.order_id, r.session_id, r.seat_ids, r.amount,"
             + " r.status, r.created_at, s.start_at FROM reservation r"
@@ -31,8 +33,9 @@ public class ReservationRepository {
     private final RowMapper<Reservation> mapper = this::map;
     private final RowMapper<ReservationView> viewMapper = this::mapView;
 
-    public ReservationRepository(JdbcTemplate jdbc, ObjectMapper objectMapper) {
+    public ReservationRepository(JdbcTemplate jdbc, ResultRecordRepository history, ObjectMapper objectMapper) {
         this.jdbc = jdbc;
+        this.history = history;
         this.objectMapper = objectMapper;
     }
 
@@ -91,12 +94,16 @@ public class ReservationRepository {
     /** 현재 상태가 {@code from}일 때만 바꾼다. 바뀌지 않았으면 false. */
     public boolean transition(String reservationId, ReservationStatus from, ReservationStatus to) {
         from.requireTransitionTo(to);
-        return jdbc.update(
+        boolean changed = jdbc.update(
                         "UPDATE reservation SET status = ? WHERE reservation_id = ? AND status = ?",
                         to.name(),
                         reservationId,
                         from.name())
                 == 1;
+        if (changed) {
+            history.recordReservationStatus(reservationId, to.name(), Instant.now());
+        }
+        return changed;
     }
 
     private Reservation map(ResultSet rs, int row) throws SQLException {

@@ -33,6 +33,11 @@ final class QueueKeys {
         return "q:" + sid + ":tick:";
     }
 
+    /** 사용자별 진입 시각·첫 순번·입장 시각 기록. 필드는 {@code <userId>:in|rank|adm}. 결과 조회용이라 하루 뒤 만료된다. */
+    static String log(long sid) {
+        return "q:" + sid + ":log";
+    }
+
     static String conf(long sid) {
         return "q:" + sid + ":conf";
     }

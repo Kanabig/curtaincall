@@ -22,18 +22,21 @@ public class SeatHoldService {
     private final SeatHoldRepository repository;
     private final HoldProperties properties;
     private final MeterRegistry meterRegistry;
+    private final HoldStatsRecorder statsRecorder;
 
     public SeatHoldService(
             SeatInventoryService inventoryService,
             SeatHoldStrategy strategy,
             SeatHoldRepository repository,
             HoldProperties properties,
-            MeterRegistry meterRegistry) {
+            MeterRegistry meterRegistry,
+            HoldStatsRecorder statsRecorder) {
         this.inventoryService = inventoryService;
         this.strategy = strategy;
         this.repository = repository;
         this.properties = properties;
         this.meterRegistry = meterRegistry;
+        this.statsRecorder = statsRecorder;
     }
 
     public SeatHold hold(long sessionId, long userId, List<Long> requestedSeatIds) {
@@ -51,6 +54,8 @@ public class SeatHoldService {
             result = resultOf(e);
             throw e;
         } finally {
+            // 메모리 카운터만 올린다. DB 쓰기는 HoldStatsRecorder가 주기적으로 모아서 한다
+            statsRecorder.record(sessionId, userId, result);
             Timer.builder(MetricNames.SEAT_HOLD)
                     .tag(MetricNames.TAG_RESULT, result)
                     .publishPercentileHistogram()

@@ -85,6 +85,27 @@ class AdmissionTests extends QueueIntegrationTest {
     }
 
     @Test
+    @DisplayName("[RSV-12] 진입 시각과 첫 순번, 입장 시각이 사용자별로 남고 다시 들어와도 처음 값을 유지한다")
+    void recordsEntryAndAdmissionTimes() {
+        putConf(-1000, 2);
+        enterUsers(1, 4);
+        long afterEnter = System.currentTimeMillis();
+        queue.enter(sessionId, 2);
+        Instant t0 = startOfSecond();
+        pollUntil(1, 4, t0);
+        admission.admitAll(t0);
+
+        var records = repository.entryRecords(sessionId);
+        assertThat(records).containsOnlyKeys(1L, 2L, 3L, 4L);
+        assertThat(records.get(1L).initialPosition()).isEqualTo(1);
+        assertThat(records.get(4L).initialPosition()).isEqualTo(4);
+        assertThat(records.get(2L).enteredAtMs()).isLessThanOrEqualTo(afterEnter);
+        assertThat(records.get(1L).admittedAtMs()).isEqualTo(t0.toEpochMilli());
+        assertThat(records.get(2L).admittedAtMs()).isEqualTo(t0.toEpochMilli());
+        assertThat(records.get(3L).admittedAtMs()).isNull();
+    }
+
+    @Test
     @DisplayName("[QUE-4] 활성 수가 상한에 닿으면 더 들이지 않는다")
     void neverExceedsMaxActive() {
         putConf(-1000, 50, 120);

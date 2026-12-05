@@ -1,5 +1,6 @@
 package io.github.kanabig.curtaincall.queue.repository;
 
+import io.github.kanabig.curtaincall.queue.dto.EntryRecord;
 import io.github.kanabig.curtaincall.queue.repository.EntryResult.Kind;
 import java.util.List;
 import java.util.Set;
@@ -64,7 +65,8 @@ public class QueueRepository {
                         QueueKeys.waiting(sessionId),
                         QueueKeys.seen(sessionId),
                         QueueKeys.active(sessionId),
-                        QueueKeys.activity(sessionId)),
+                        QueueKeys.activity(sessionId),
+                        QueueKeys.log(sessionId)),
                 nowMs == null ? "" : String.valueOf(nowMs),
                 String.valueOf(entryTtlMs),
                 QueueKeys.tickPrefix(sessionId),
@@ -114,7 +116,8 @@ public class QueueRepository {
                         QueueKeys.waiting(sessionId),
                         QueueKeys.seen(sessionId),
                         QueueKeys.seq(sessionId),
-                        QueueKeys.active(sessionId)),
+                        QueueKeys.active(sessionId),
+                        QueueKeys.log(sessionId)),
                 String.valueOf(userId));
         return parse(r);
     }
@@ -131,6 +134,26 @@ public class QueueRepository {
         return parse(r);
     }
 
+    /** 회차의 사용자별 진입·입장 기록. 진입 순서 없이 사용자 ID별로 모아 준다. */
+    public java.util.Map<Long, EntryRecord> entryRecords(long sessionId) {
+        java.util.Map<Object, Object> raw = redis.opsForHash().entries(QueueKeys.log(sessionId));
+        java.util.Map<Long, EntryRecord> records = new java.util.TreeMap<>();
+        raw.forEach((field, value) -> {
+            String[] parts = ((String) field).split(":");
+            long userId = Long.parseLong(parts[0]);
+            long v = Long.parseLong((String) value);
+            EntryRecord cur = records.getOrDefault(userId, new EntryRecord(userId, null, null, null));
+            records.put(
+                    userId,
+                    switch (parts[1]) {
+                        case "in" -> new EntryRecord(userId, v, cur.initialPosition(), cur.admittedAtMs());
+                        case "rank" -> new EntryRecord(userId, cur.enteredAtMs(), v + 1, cur.admittedAtMs());
+                        default -> new EntryRecord(userId, cur.enteredAtMs(), cur.initialPosition(), v);
+                    });
+        });
+        return records;
+    }
+
     /** @return 반영했으면 true, 이미 반영한 것보다 오래된 이벤트라 버렸으면 false */
     public boolean applyConf(SessionConf conf) {
         long sid = conf.sessionId();
@@ -143,7 +166,8 @@ public class QueueRepository {
                         QueueKeys.seen(sid),
                         QueueKeys.seq(sid),
                         QueueKeys.active(sid),
-                        QueueKeys.activity(sid)),
+                        QueueKeys.activity(sid),
+                        QueueKeys.log(sid)),
                 String.valueOf(sid),
                 conf.type().name(),
                 String.valueOf(conf.version()),
