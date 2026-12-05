@@ -1,7 +1,7 @@
 package io.github.kanabig.curtaincall.round.service;
 
-import io.github.kanabig.curtaincall.round.dto.Reaction;
 import java.time.Instant;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -17,7 +17,8 @@ public class RoundRun {
     final long sessionId;
     final Instant saleOpenAt;
     final int bots;
-    final Reaction reaction;
+    /** 봇별 반응 간격(ms). 봇 번호 n의 값은 n-1번 칸. 0이면 아직 정해지지 않았다. */
+    final long[] reactionMillis;
 
     final AtomicInteger entered = new AtomicInteger();
     final AtomicInteger admitted = new AtomicInteger();
@@ -29,6 +30,10 @@ public class RoundRun {
     final AtomicInteger failed = new AtomicInteger();
     final AtomicInteger throttled = new AtomicInteger();
     final AtomicInteger unprepared = new AtomicInteger();
+    /** 점유가 끝날 즈음에 결제를 시작한 봇 수. */
+    final AtomicInteger latePayments = new AtomicInteger();
+    /** 결제 중 좌석을 잃어 환불로 끝난 주문 수. */
+    final AtomicInteger refunded = new AtomicInteger();
     /** 봇이 확정한 좌석이 나온 횟수. 2 이상이면 초과 판매다. */
     final Map<Long, Integer> confirmedSeats = new ConcurrentHashMap<>();
 
@@ -44,13 +49,13 @@ public class RoundRun {
     volatile Future<?> task;
     final AtomicBoolean suspended = new AtomicBoolean();
 
-    RoundRun(long roundId, long sessionId, Instant saleOpenAt, int bots, Reaction reaction) {
+    RoundRun(long roundId, long sessionId, Instant saleOpenAt, int bots) {
         this.roundId = roundId;
         this.sessionId = sessionId;
         this.saleOpenAt = saleOpenAt;
         this.bots = bots;
         this.botLimit = bots;
-        this.reaction = reaction;
+        this.reactionMillis = new long[bots];
     }
 
     public long roundId() {
@@ -72,6 +77,26 @@ public class RoundRun {
         }
     }
 
+    /** 뛰는 봇들의 반응 간격 분포. 봇이 없으면 null. */
+    public ReactionProfile reactionProfile() {
+        long[] sampled = Arrays.stream(reactionMillis, 0, Math.min(botLimit, reactionMillis.length))
+                .filter(v -> v > 0)
+                .sorted()
+                .toArray();
+        if (sampled.length == 0) {
+            return null;
+        }
+        return new ReactionProfile(
+                sampled.length,
+                sampled[0],
+                sampled[sampled.length / 2],
+                sampled[Math.min(sampled.length - 1, (int) (sampled.length * 0.9))],
+                sampled[sampled.length - 1]);
+    }
+
+    /** 반응 간격 분포 요약(ms). */
+    public record ReactionProfile(int bots, long min, long median, long p90, long max) {}
+
     void recordConfirmed(List<Long> seatIds) {
         seatIds.forEach(id -> confirmedSeats.merge(id, 1, Integer::sum));
     }
@@ -85,7 +110,7 @@ public class RoundRun {
     }
 
     String summary() {
-        return "round=%d session=%d bots=%d limit=%d entered=%d admitted=%d finished=%d attempts=%d succeeded=%d conflicts=%d confirmed=%d failed=%d soldOut=%s duplicates=%d"
+        return "round=%d session=%d bots=%d limit=%d entered=%d admitted=%d finished=%d attempts=%d succeeded=%d conflicts=%d confirmed=%d failed=%d latePay=%d refunded=%d soldOut=%s duplicates=%d reaction=%s"
                 .formatted(
                         roundId,
                         sessionId,
@@ -99,7 +124,10 @@ public class RoundRun {
                         conflicts.get(),
                         confirmed.get(),
                         failed.get(),
+                        latePayments.get(),
+                        refunded.get(),
                         soldOut(),
-                        duplicateSeats());
+                        duplicateSeats(),
+                        reactionProfile());
     }
 }

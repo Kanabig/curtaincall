@@ -16,7 +16,7 @@ import org.slf4j.LoggerFactory;
 import tools.jackson.databind.JsonNode;
 
 /**
- * 봇 한 명. 오픈 시각에 대기열에 들어가 입장하면 무작위로 1~4석을 점유하고 결제한다. 일부는 결제하지 않고 점유를 놓는다. 충돌하면 다른 좌석으로 다시 시도한다. 일반 사용자와 같은
+ * 봇 한 명. 오픈 시각에 대기열에 들어가 입장하면 무작위로 1~4석을 점유하고 결제한다. 일부는 결제하지 않고 점유를 놓고, 일부는 점유가 끝날 즈음에 결제를 시작한다. 반응 속도는 봇마다 생성될 때 정해진다. 충돌하면 다른 좌석으로 다시 시도한다. 일반 사용자와 같은
  * gateway API만 쓴다.
  */
 class BotRunner implements Runnable {
@@ -24,7 +24,6 @@ class BotRunner implements Runnable {
     private static final Logger log = LoggerFactory.getLogger(BotRunner.class);
     private static final int MAX_SEATS_PER_HOLD = 4;
     private static final int SOLD_OUT_LEAVE_AFTER = 3;
-    private static final int NO_SEAT_LEAVE_AFTER = 3;
     private static final Duration PAYMENT_WAIT = Duration.ofSeconds(60);
 
     private final int index;
@@ -34,6 +33,10 @@ class BotRunner implements Runnable {
     private final RoundProperties properties;
     private final Clock clock;
     private final java.util.concurrent.Semaphore prepareSlots;
+    /** 이 봇의 반응 간격. 생성될 때 한 번 뽑는다. */
+    private final long reactionMillis;
+    /** 점유 만료 즈음에 결제를 시작하는 봇인지. */
+    private final boolean latePayer;
 
     BotRunner(
             int index,
@@ -50,6 +53,10 @@ class BotRunner implements Runnable {
         this.properties = properties;
         this.clock = clock;
         this.prepareSlots = prepareSlots;
+        ThreadLocalRandom random = ThreadLocalRandom.current();
+        this.reactionMillis = ReactionSampler.sample(properties.bot(), random);
+        this.latePayer = random.nextDouble() < properties.bot().latePayRate();
+        run.reactionMillis[index - 1] = reactionMillis;
     }
 
     /** 봇을 멈춰야 할 때 던진다. */
@@ -105,7 +112,7 @@ class BotRunner implements Runnable {
 
     private void waitUntilOpen() {
         long wait = Duration.between(clock.instant(), run.saleOpenAt).toMillis();
-        long jitter = ThreadLocalRandom.current().nextLong(0, run.reaction.intervalMillis() + 1);
+        long jitter = ThreadLocalRandom.current().nextLong(0, reactionMillis + 1);
         sleep(Math.max(0, wait) + jitter);
     }
 
@@ -127,6 +134,7 @@ class BotRunner implements Runnable {
         }
         List<Long> seatIds = null;
         String holdId = null;
+        Instant holdExpiresAt = null;
         int noSeat = 0;
         for (int attempt = 0; attempt < properties.bot().maxHoldAttempts(); attempt++) {
             Set<Long> unavailable = unavailableSeats(token);
@@ -136,7 +144,7 @@ class BotRunner implements Runnable {
             }
             List<Long> pick = pickSeats(unavailable);
             if (pick.isEmpty()) {
-                if (++noSeat >= NO_SEAT_LEAVE_AFTER) {
+                if (++noSeat >= properties.bot().noSeatLeaveAfter()) {
                     return;
                 }
                 sleep(interval());
@@ -149,6 +157,7 @@ class BotRunner implements Runnable {
             if (hold.status() == 201) {
                 run.succeeded.incrementAndGet();
                 holdId = hold.text("holdId");
+                holdExpiresAt = parseInstant(hold.text("expiresAt"));
                 seatIds = pick;
                 break;
             }
@@ -169,7 +178,24 @@ class BotRunner implements Runnable {
             gateway.releaseHold(token, holdId);
             return;
         }
+        if (latePayer && holdExpiresAt != null) {
+            // 점유가 끝날 즈음에 결제를 시작한다. 승인 중에 점유가 만료되면 다른 봇이 좌석을 가져갈 수 있다
+            Instant startAt = holdExpiresAt.minus(properties.bot().latePayRemaining());
+            long wait = Duration.between(clock.instant(), startAt).toMillis();
+            if (wait > 0) {
+                sleep(wait);
+            }
+            run.latePayments.incrementAndGet();
+        }
         pay(token, entryToken, holdId);
+    }
+
+    private static Instant parseInstant(String text) {
+        try {
+            return text == null ? null : Instant.parse(text);
+        } catch (java.time.format.DateTimeParseException e) {
+            return null;
+        }
     }
 
     private void pay(String token, String entryToken, String holdId) {
@@ -206,6 +232,9 @@ class BotRunner implements Runnable {
                 return;
             }
             if ("FAILED".equals(status) || "EXPIRED".equals(status) || "REFUNDED".equals(status)) {
+                if ("REFUNDED".equals(status)) {
+                    run.refunded.incrementAndGet();
+                }
                 log.info("봇 {} 주문 실패 status={} failureCode={}", index, status, state.text("failureCode"));
                 run.failed.incrementAndGet();
                 return;
@@ -327,8 +356,7 @@ class BotRunner implements Runnable {
     }
 
     private long interval() {
-        long base = run.reaction.intervalMillis();
-        return (long) (base * ThreadLocalRandom.current().nextDouble(0.7, 1.3));
+        return (long) (reactionMillis * ThreadLocalRandom.current().nextDouble(0.7, 1.3));
     }
 
     private void sleep(long millis) {

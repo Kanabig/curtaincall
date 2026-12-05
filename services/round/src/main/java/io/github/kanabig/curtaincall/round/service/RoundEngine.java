@@ -237,8 +237,7 @@ public class RoundEngine {
             failRound(round, sessionId, "좌석 배치 조회 실패 " + e.getMessage());
             return;
         }
-        RoundRun run =
-                new RoundRun(round.id(), sessionId, round.saleOpenAt(), properties.bots(), properties.reaction());
+        RoundRun run = new RoundRun(round.id(), sessionId, round.saleOpenAt(), properties.bots());
         run.seats = seats;
         runs.put(round.id(), run);
         swarm.start(run);

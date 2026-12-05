@@ -155,7 +155,6 @@ class RoundRepositoryTests {
                 5,
                 p.phases(),
                 p.bots(),
-                p.reaction(),
                 p.admissionPerSecond(),
                 p.maxActiveUsers(),
                 p.showOffset(),

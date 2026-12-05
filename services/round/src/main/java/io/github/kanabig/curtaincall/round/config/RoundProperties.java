@@ -1,6 +1,5 @@
 package io.github.kanabig.curtaincall.round.config;
 
-import io.github.kanabig.curtaincall.round.dto.Reaction;
 import java.time.Duration;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.bind.DefaultValue;
@@ -18,7 +17,6 @@ public record RoundProperties(
         @DefaultValue Phases phases,
         // 목표 경쟁자 수. 대기실이 끝날 때 봇 수 = max(0, bots - 참가 사용자 수)
         @DefaultValue("50") int bots,
-        @DefaultValue("NORMAL") Reaction reaction,
         @DefaultValue("30") int admissionPerSecond,
         @DefaultValue("200") int maxActiveUsers,
         @DefaultValue("48h") Duration showOffset,
@@ -45,11 +43,28 @@ public record RoundProperties(
             @DefaultValue("30s") Duration participantTtl,
             @DefaultValue("1h") Duration retention) {}
 
-    /** 봇 한 명의 행동 규칙. */
+    /**
+     * 봇 한 명의 행동 규칙.
+     *
+     * @param reactionMedian 봇 반응 간격 분포의 중앙값. 봇마다 생성될 때 로그정규 분포에서 한 번 뽑는다
+     * @param reactionSigma 로그 척도의 표준편차. 클수록 느린 봇과 빠른 봇의 차이가 벌어진다
+     * @param reactionMin 뽑은 값의 하한
+     * @param reactionMax 뽑은 값의 상한
+     * @param maxHoldAttempts 점유 시도 상한. 풀린 좌석을 다시 노릴 여유
+     * @param noSeatLeaveAfter 후보 좌석이 연속으로 이만큼 없으면 그만둔다
+     * @param latePayRate 점유 뒤 점유가 끝날 즈음에 결제를 시작하는 봇의 비율
+     * @param latePayRemaining 늦게 결제하는 봇이 점유 만료 몇 초 전에 결제를 시작할지. 결제 시작 최소 잔여 시간보다 크고 승인 지연보다 작아야 승인 중에 점유가 만료된다
+     */
     public record Bot(
             @DefaultValue("0.2") double abandonRate,
-            @DefaultValue("10") int maxHoldAttempts,
+            @DefaultValue("30") int maxHoldAttempts,
+            @DefaultValue("10") int noSeatLeaveAfter,
             @DefaultValue("8") int prepareConcurrency,
-            @DefaultValue("3") int maxRunMinutes,
+            @DefaultValue("600ms") Duration reactionMedian,
+            @DefaultValue("0.7") double reactionSigma,
+            @DefaultValue("100ms") Duration reactionMin,
+            @DefaultValue("4s") Duration reactionMax,
+            @DefaultValue("0.15") double latePayRate,
+            @DefaultValue("2500ms") Duration latePayRemaining,
             @DefaultValue("tok_approve") String cardToken) {}
 }

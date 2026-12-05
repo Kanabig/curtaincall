@@ -45,7 +45,7 @@ class RoundEngineTests {
         registry.add("round.admin-password", () -> FakeGateway.ADMIN_PASSWORD);
         registry.add("round.performance-id", () -> "5");
         registry.add("round.bots", () -> "20");
-        registry.add("round.reaction", () -> "FAST");
+        registry.add("round.bot.reaction-median", () -> "150ms");
         registry.add("round.min-lead", () -> "1s");
         registry.add("round.phases.waiting", () -> "3s");
         registry.add("round.phases.open", () -> "20s");
