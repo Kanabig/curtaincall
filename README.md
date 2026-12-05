@@ -48,16 +48,23 @@ docker compose up -d --build --wait
 
 ## 시연 스택
 
-티켓팅 연습 봇은 운영 스택과 따로 띄운다. 프로젝트 이름을 `demo`로 두어 DB·Kafka·Redis가 운영 스택과 분리되고, 호스트 포트가 같아 동시에 띄우지 않는다.
+티켓팅 연습 봇은 운영 스택과 따로 띄운다. 프로젝트 이름을 `demo`로 두어 DB·Kafka·Redis가 운영 스택과 분리되고, 호스트 포트가 같아 동시에 띄우지 않는다. 처음이라면 위 "실행"의 `cp .env.example .env`를 먼저 한다.
+
+1. 공연 응답을 `./demo/kopis`에 준비한다. KOPIS 키가 있으면 `KOPIS_API_KEY=... scripts/kopis-save.sh ./demo/kopis`로 저장하고, 키가 없으면 저장소 샘플을 복사한다: `mkdir -p demo && cp -r services/event/src/main/resources/kopis/fixture demo/kopis`. 샘플 3건 중 등록할 수 있는 공연은 PF305720(70석) 하나다.
+2. 기동한다.
 
 ```bash
 docker compose -p demo -f compose.yml -f compose.demo.yml up -d --build --wait
 docker compose -p demo -f compose.yml -f compose.demo.yml down -v   # 되돌리기
 ```
 
-- `compose.demo.yml`이 demo-bot과 봇 상한(`DEMO_BOT_*`), event의 공연 적재 설정을 더한다. 연습 API는 관리자 계정만 쓰고, 봇은 일반 회차를 만들어 겨루다가 끝나면 판매를 중지한다.
+3. http://localhost:5173 에서 `.env`의 `ADMIN_EMAIL`, `ADMIN_PASSWORD`로 로그인한다. 관리 > 공연 등록에서 공연을 등록하고, 관리 > 시연에서 공연과 봇 수·카운트다운·반응 속도를 골라 시작한다. 봇은 오픈 시각에 일반 예매와 같은 경로(대기열, 점유, 주문, 결제)로 겨루고, 끝나면 회차 판매를 중지한다. 중지된 회차는 공연 상세에 남는다. 운영 스택에는 demo-bot이 없어 시연 탭이 연결 오류를 낸다.
+
+<!-- 시연 GIF 위치 -->
+
+- `compose.demo.yml`이 demo-bot과 봇 상한, event의 공연 적재 설정을 더한다. 연습 API는 관리자 계정만 쓴다. 봇 수와 카운트다운은 상한(기본 300명, 120초)을 넘으면 상한으로 줄고, 동시에 진행하는 연습은 하나다. 값은 `DEMO_BOT_MAX_BOTS`, `DEMO_BOT_MAX_COUNTDOWN_SECONDS`, `DEMO_BOT_MAX_CONCURRENT_PRACTICES`로 바꾼다.
 - 봇은 한 컨테이너 IP로 gateway에 들어온다. 그래서 시연 스택은 gateway IP 한도를 초당 1000/버스트 2000(폴링 경로도 같은 값)으로 올린다. 운영 스택은 `application.yml`의 기본값(50/100, 폴링 100/200) 그대로라 두 스택의 한도가 다르다.
-- 공연은 `scripts/kopis-save.sh`로 저장한 KOPIS 응답 디렉터리(기본 `./demo/kopis`, `DEMO_KOPIS_DIR`로 변경)를 기동 시 읽어 채운다. 디렉터리를 먼저 만들어 응답을 저장해 둔다. 없는 경로면 docker가 빈 디렉터리를 만들고 event는 오류 없이 공연 0건으로 뜬다. 공연 상태(예정·공연중·완료)는 저장한 값 그대로라서 저장한 직후에 쓰는 편이 좋다.
+- 응답 디렉터리를 먼저 만들어 둔다. 없는 경로면 docker가 빈 디렉터리를 만들고 event는 오류 없이 공연 0건으로 뜬다. 공연 상태(예정·공연중·완료)는 저장한 값 그대로라서 저장한 직후에 쓰는 편이 좋다.
 - 봇 300명이 한 번에 최대 4석을 잡는다고 보면 이론상 상한은 1,200석이지만, 실제로는 점유 포기(20%)와 충돌로 이보다 적게 잡는다. 그래서 객석이 수백 석을 넘는 공연장은 매진되지 않을 수 있고, 그때 연습은 오픈 3분 뒤(`maxRunMinutes`) 닫히며 매진까지 걸린 시간은 비어 있다. 측정은 70석 공연장에서만 했고 더 큰 공연장은 확인하지 못했다. 봇이 모두 끝난 뒤에도 좌석이 일부 남을 수 있다. 시연 공연은 객석 수를 보고 고른다.
 
 ## 데이터 출처

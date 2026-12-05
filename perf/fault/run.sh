@@ -14,6 +14,8 @@ set -uo pipefail
 ARG="${1:?dlt | aux | redis | pg | kopis | all}"
 PROJECT="${2:-fault}"
 cd "$(dirname "$0")/../.."
+# 시나리오가 샘플 공연(PF305720)을 등록하므로 기동 때 적재를 켠다(기본값은 꺼짐). 꺼 두면 동기화를 돌려도 상세 동기화가 끝나지 않은 공연으로 보여 등록이 거절된다
+export KOPIS_BOOTSTRAP=true
 # SKIP_LOCK=1은 brain이 병행을 허가한 실행에서만 쓴다. 결과 env.txt에 병행 사실을 남긴다(PARALLEL_NOTE로 내용을 적는다)
 if [ "${SKIP_LOCK:-0}" != 1 ]; then
 exec 9>/tmp/curtaincall-bench.lock
