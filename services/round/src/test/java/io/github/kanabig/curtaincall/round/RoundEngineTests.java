@@ -9,6 +9,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -52,6 +53,7 @@ class RoundEngineTests {
         registry.add("round.phases.release", () -> "1s");
         registry.add("round.phases.result", () -> "1s");
         registry.add("round.tick-millis", () -> "100");
+        registry.add("round.lobby.participant-ttl", () -> "10m");
     }
 
     @AfterAll
@@ -61,6 +63,13 @@ class RoundEngineTests {
 
     @Autowired
     JdbcTemplate jdbc;
+
+    @BeforeEach
+    void participantPresent() {
+        // 참가자가 있어야 순환한다
+        jdbc.update("INSERT INTO lobby_participant (user_id) VALUES (1)"
+                + " ON DUPLICATE KEY UPDATE last_seen_at = CURRENT_TIMESTAMP(6)");
+    }
 
     @Test
     @DisplayName("사용자 개입 없이 라운드가 연속 3회 순환하고, 동시에 두 라운드가 열리지 않으며 초과 판매가 없다")

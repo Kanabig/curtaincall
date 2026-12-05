@@ -51,6 +51,8 @@ class FakeGateway implements AutoCloseable {
     private final Map<String, String> orders = new HashMap<>();
     /** 같은 좌석이 두 번 팔리면 올린다. 가짜 서버가 틀리지 않았음을 확인하는 용도다. */
     final AtomicInteger doubleSold = new AtomicInteger();
+    /** 대기열에 들어온 계정. 뛴 봇 수를 센다. */
+    final Set<String> enteredUsers = ConcurrentHashMap.newKeySet();
 
     FakeGateway(int seatCount) throws IOException {
         this.seatCount = seatCount;
@@ -96,6 +98,7 @@ class FakeGateway implements AutoCloseable {
             } else if (path.endsWith("/seat-map")) {
                 seatMap(ex);
             } else if (method.equals("POST") && path.endsWith("/entries")) {
+                enteredUsers.add(String.valueOf(user));
                 enter(ex);
             } else if (path.endsWith("/entries/me")) {
                 send(ex, 200, Map.of("status", "ADMITTED", "entryToken", "entry-" + user, "expiresAt", "x"));

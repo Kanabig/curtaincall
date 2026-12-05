@@ -34,6 +34,11 @@ public class RoundRun {
 
     final AtomicLong soldOutAtMillis = new AtomicLong(-1);
     volatile List<SeatInfo> seats = List.of();
+    /** 이번 라운드에서 뛸 봇 수. 대기실이 끝날 때 정해지며 봇은 1번부터 이 수까지만 뛴다. */
+    volatile int botLimit;
+    /** botLimit이 정해졌다. 봇은 오픈 뒤 이 값을 보고 뛸지 정한다. */
+    volatile boolean botLimitFixed;
+
     volatile boolean stopped;
     volatile boolean done;
     volatile Future<?> task;
@@ -44,6 +49,7 @@ public class RoundRun {
         this.sessionId = sessionId;
         this.saleOpenAt = saleOpenAt;
         this.bots = bots;
+        this.botLimit = bots;
         this.reaction = reaction;
     }
 
@@ -79,11 +85,12 @@ public class RoundRun {
     }
 
     String summary() {
-        return "round=%d session=%d bots=%d entered=%d admitted=%d finished=%d attempts=%d succeeded=%d conflicts=%d confirmed=%d failed=%d soldOut=%s duplicates=%d"
+        return "round=%d session=%d bots=%d limit=%d entered=%d admitted=%d finished=%d attempts=%d succeeded=%d conflicts=%d confirmed=%d failed=%d soldOut=%s duplicates=%d"
                 .formatted(
                         roundId,
                         sessionId,
                         bots,
+                        botLimit,
                         entered.get(),
                         admitted.get(),
                         finished.get(),

@@ -42,6 +42,8 @@ import org.springframework.test.web.reactive.server.WebTestClient;
             "curtaincall.rate-limit.ip-poll.burst=4",
             "curtaincall.rate-limit.ip-guest.rate-per-second=0.1",
             "curtaincall.rate-limit.ip-guest.burst=3",
+            "curtaincall.rate-limit.ip-lobby.rate-per-second=0.1",
+            "curtaincall.rate-limit.ip-lobby.burst=3",
             "curtaincall.rate-limit.user.rate-per-second=0.1",
             "curtaincall.rate-limit.user.burst=3"
         })
@@ -243,6 +245,33 @@ class RateLimitTests {
             client.get().uri("/api/v1/performances").exchange().expectStatus().isOk();
         }
         assertThat(redis.keys("gateway:rl:ip:guest:*").count().block()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("[RND-4] 대기실 참가 확인은 자기 IP 버킷에서 429가 나고, 일반 IP 한도와 서로 영향이 없다")
+    void lobbyHeartbeatHasItsOwnIpBucket() {
+        for (int i = 0; i < 3; i++) {
+            client.post()
+                    .uri("/api/v1/rounds/lobby/heartbeat")
+                    .headers(h -> h.setBearerAuth(token("lobby-" + System.nanoTime())))
+                    .exchange()
+                    .expectStatus()
+                    .isOk();
+        }
+        double before = counter("gateway.ratelimit.rejected", "ip:lobby");
+        client.post()
+                .uri("/api/v1/rounds/lobby/heartbeat")
+                .headers(h -> h.setBearerAuth(token("lobby-other")))
+                .exchange()
+                .expectStatus()
+                .isEqualTo(429)
+                .expectHeader()
+                .exists(HttpHeaders.RETRY_AFTER);
+        assertThat(counter("gateway.ratelimit.rejected", "ip:lobby")).isEqualTo(before + 1);
+        for (int i = 0; i < 6; i++) {
+            client.get().uri("/api/v1/performances").exchange().expectStatus().isOk();
+        }
+        assertThat(redis.keys("gateway:rl:ip:lobby:*").count().block()).isEqualTo(1);
     }
 
     private double counter(String name, String scope) {

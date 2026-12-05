@@ -1,0 +1,261 @@
+package io.github.kanabig.curtaincall.round;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import io.github.kanabig.curtaincall.round.config.RoundProperties;
+import io.github.kanabig.curtaincall.round.domain.Phase;
+import io.github.kanabig.curtaincall.round.repository.LobbyRepository;
+import io.github.kanabig.curtaincall.round.repository.RoundRepository;
+import io.github.kanabig.curtaincall.round.service.BotSwarm;
+import io.github.kanabig.curtaincall.round.service.LobbyService;
+import io.github.kanabig.curtaincall.round.service.RoundEngine;
+import io.github.kanabig.curtaincall.round.service.RoundSessions;
+import io.github.kanabig.curtaincall.testsupport.TestContainersConfig;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import java.io.IOException;
+import java.time.Clock;
+import java.time.Duration;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.context.annotation.Import;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.annotation.DirtiesContext;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.web.servlet.MockMvc;
+
+/** [RND-4] 대기실 참가·참가 확인, 유휴 정지·재개, 참가자 수에 맞춘 봇 수. 엔진 스케줄러는 끄고 tick을 직접 부른다. */
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.MOCK)
+@AutoConfigureMockMvc
+@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
+@Import(TestContainersConfig.class)
+class LobbyTests {
+
+    static final FakeGateway GATEWAY = newGateway();
+
+    private static FakeGateway newGateway() {
+        try {
+            return new FakeGateway(30);
+        } catch (IOException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    @DynamicPropertySource
+    static void properties(DynamicPropertyRegistry registry) {
+        registry.add("round.enabled", () -> "false");
+        registry.add("round.gateway-url", GATEWAY::url);
+        registry.add("round.admin-email", () -> FakeGateway.ADMIN_EMAIL);
+        registry.add("round.admin-password", () -> FakeGateway.ADMIN_PASSWORD);
+        registry.add("round.performance-id", () -> "5");
+        registry.add("round.bots", () -> "20");
+        registry.add("round.reaction", () -> "FAST");
+        registry.add("round.min-lead", () -> "1s");
+        registry.add("round.phases.waiting", () -> "3s");
+        registry.add("round.phases.open", () -> "20s");
+        registry.add("round.phases.sold-out", () -> "1s");
+        registry.add("round.phases.release", () -> "1s");
+        registry.add("round.phases.result", () -> "1s");
+        registry.add("round.lobby.participant-ttl", () -> "30s");
+    }
+
+    @AfterAll
+    static void stop() {
+        GATEWAY.close();
+    }
+
+    @Autowired
+    MockMvc mvc;
+
+    @Autowired
+    JdbcTemplate jdbc;
+
+    @Autowired
+    RoundRepository rounds;
+
+    @Autowired
+    LobbyRepository lobbyRepository;
+
+    @Autowired
+    LobbyService lobbyService;
+
+    @Autowired
+    RoundSessions sessions;
+
+    @Autowired
+    BotSwarm swarm;
+
+    @Autowired
+    RoundProperties properties;
+
+    @BeforeEach
+    void clean() {
+        jdbc.update("DELETE FROM round");
+        jdbc.update("DELETE FROM lobby_participant");
+        GATEWAY.enteredUsers.clear();
+        GATEWAY.createRequests.clear();
+    }
+
+    private RoundEngine engine() {
+        RoundProperties p = properties;
+        RoundProperties live = new RoundProperties(
+                p.gatewayUrl(),
+                p.adminEmail(),
+                p.adminPassword(),
+                true,
+                p.performanceId(),
+                p.phases(),
+                p.bots(),
+                p.reaction(),
+                p.admissionPerSecond(),
+                p.maxActiveUsers(),
+                p.showOffset(),
+                p.createRetryDelay(),
+                p.minLead(),
+                p.bot(),
+                p.lobby());
+        return new RoundEngine(
+                live,
+                rounds,
+                sessions,
+                lobbyService,
+                lobbyRepository,
+                swarm,
+                Clock.systemUTC(),
+                new SimpleMeterRegistry());
+    }
+
+    private void join(long userId) throws Exception {
+        mvc.perform(post("/api/v1/rounds/lobby/join").header("X-User-Id", userId))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    @DisplayName("한 사람이 여러 번 참가 요청해도 한 번만 센다")
+    void joinCountsOnce() throws Exception {
+        join(7);
+        join(7);
+        mvc.perform(post("/api/v1/rounds/lobby/join").header("X-User-Id", 7))
+                .andExpect(jsonPath("$.participants").value(1));
+        mvc.perform(post("/api/v1/rounds/lobby/join").header("X-User-Id", 8))
+                .andExpect(jsonPath("$.participants").value(2));
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM lobby_participant", Integer.class))
+                .isEqualTo(2);
+    }
+
+    @Test
+    @DisplayName("참가하지 않은 사용자의 참가 확인은 409, 참가한 사용자는 확인 시각이 갱신된다")
+    void heartbeat() throws Exception {
+        mvc.perform(post("/api/v1/rounds/lobby/heartbeat").header("X-User-Id", 9))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("NOT_JOINED"));
+
+        join(9);
+        jdbc.update("UPDATE lobby_participant SET last_seen_at = TIMESTAMPADD(SECOND, -20, CURRENT_TIMESTAMP(6))");
+        Object before = jdbc.queryForObject("SELECT last_seen_at FROM lobby_participant", Object.class);
+        mvc.perform(post("/api/v1/rounds/lobby/heartbeat").header("X-User-Id", 9))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.participants").value(1));
+        Object after = jdbc.queryForObject("SELECT last_seen_at FROM lobby_participant", Object.class);
+        assertThat(after).isNotEqualTo(before);
+    }
+
+    @Test
+    @DisplayName("참가 확인이 만료되면 참가자로 세지 않는다")
+    void expiredParticipantIsNotCounted() throws Exception {
+        join(1);
+        join(2);
+        jdbc.update("UPDATE lobby_participant SET last_seen_at = TIMESTAMPADD(SECOND, -31, CURRENT_TIMESTAMP(6))"
+                + " WHERE user_id = 1");
+        assertThat(lobbyService.participants()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("참가자가 0명이면 대기실을 열지 않고 유휴로 멈춘다")
+    void idleWithoutParticipants() throws Exception {
+        RoundEngine engine = engine();
+        engine.tick();
+        engine.tick();
+
+        assertThat(rounds.findActive()).isEmpty();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM round", Integer.class))
+                .isZero();
+        assertThat(GATEWAY.createRequests).isEmpty();
+        mvc.perform(post("/api/v1/rounds/lobby/join").header("X-User-Id", 3))
+                .andExpect(jsonPath("$.idle").value(true));
+    }
+
+    @Test
+    @DisplayName("결과가 끝날 때 참가자가 없으면 멈추고, 첫 참가 요청이 오면 대기실이 다시 열린다")
+    void stopsAfterResultAndResumesOnJoin() throws Exception {
+        join(1);
+        RoundEngine engine = engine();
+        engine.tick();
+        long first = rounds.findActive().orElseThrow().id();
+
+        // 참가자가 떠났고 라운드가 결과 단계를 마친다
+        jdbc.update("DELETE FROM lobby_participant");
+        jdbc.update(
+                "UPDATE round SET phase = 'RESULT', outcome = 'COMPLETED',"
+                        + " phase_ends_at = TIMESTAMPADD(SECOND, -1, CURRENT_TIMESTAMP(6)) WHERE id = ?",
+                first);
+        engine.tick();
+        assertThat(rounds.find(first).orElseThrow().phase()).isEqualTo(Phase.ENDED);
+        engine.tick();
+        assertThat(rounds.findActive()).isEmpty();
+
+        join(2);
+        engine.tick();
+        assertThat(rounds.findActive()).hasValueSatisfying(next -> {
+            assertThat(next.id()).isNotEqualTo(first);
+            assertThat(next.phase()).isEqualTo(Phase.WAITING);
+        });
+        mvc.perform(post("/api/v1/rounds/lobby/heartbeat").header("X-User-Id", 2))
+                .andExpect(jsonPath("$.idle").value(false))
+                .andExpect(jsonPath("$.phase").value("WAITING"));
+    }
+
+    @ParameterizedTest(name = "참가자 {0}명이면 봇 {1}명이 뛴다 (목표 경쟁자 20명)")
+    @CsvSource({"0,20", "5,15", "19,1", "25,0"})
+    @DisplayName("봇 수는 목표 경쟁자 수에서 대기실이 끝날 때의 참가자 수를 뺀 값이다")
+    void botsShrinkWithParticipants(int participants, int expectedBots) throws Exception {
+        // 라운드는 참가자 1명으로 연다. 대기실이 끝나기 전에 참가자 수를 맞춘다
+        join(1000);
+        RoundEngine engine = engine();
+        engine.tick();
+        jdbc.update("DELETE FROM lobby_participant");
+        for (int i = 0; i < participants; i++) {
+            lobbyRepository.join(i + 1);
+        }
+
+        await().atMost(Duration.ofSeconds(20))
+                .pollInterval(Duration.ofMillis(100))
+                .until(() -> {
+                    engine.tick();
+                    return rounds.findActive()
+                            .map(r -> r.phase() != Phase.WAITING)
+                            .orElse(false);
+                });
+        if (expectedBots > 0) {
+            await().atMost(Duration.ofSeconds(15)).until(() -> GATEWAY.enteredUsers.size() >= expectedBots);
+        }
+        Thread.sleep(1500);
+        assertThat(GATEWAY.enteredUsers).hasSize(expectedBots);
+        // 정리: 라운드를 마무리해 다음 케이스에 봇이 남지 않게 한다
+        jdbc.update("UPDATE round SET phase_ends_at = TIMESTAMPADD(SECOND, -1, CURRENT_TIMESTAMP(6))");
+        for (int i = 0; i < 4; i++) {
+            engine.tick();
+        }
+    }
+}
