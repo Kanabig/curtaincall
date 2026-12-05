@@ -8,13 +8,29 @@ import { Badge } from '../components/ui'
 import { STATE_LABEL, won } from '../format'
 import { cardOf, formatOpenCountdown, groupByDay, minPrice, slotLabel } from '../sessionCards'
 
-type Tab = 'info' | 'venue'
+type Tab = 'book' | 'info' | 'venue'
+
+/** 이 폭부터 예매 패널이 오른쪽에 고정된다(booking.css와 같은 값) */
+const WIDE = '(min-width: 1280px)'
+
+function useWide() {
+  const [wide, setWide] = useState(() => window.matchMedia?.(WIDE).matches ?? false)
+  useEffect(() => {
+    const mq = window.matchMedia?.(WIDE)
+    if (!mq) return
+    const on = () => setWide(mq.matches)
+    mq.addEventListener('change', on)
+    return () => mq.removeEventListener('change', on)
+  }, [])
+  return wide
+}
 
 export default function PerformanceDetailPage() {
   const { id = '' } = useParams()
   const [data, setData] = useState<PerformanceDetail | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [tab, setTab] = useState<Tab>('info')
+  const [tab, setTab] = useState<Tab>('book')
+  const wide = useWide()
 
   useEffect(() => {
     let stale = false
@@ -35,12 +51,14 @@ export default function PerformanceDetailPage() {
   if (!data) return <p>불러오는 중</p>
 
   const price = minPrice(data.sessions)
+  // 넓은 화면은 예매 패널이 따로 있어 예매 탭이 없다
+  const current: Tab = wide && tab === 'book' ? 'info' : tab
   return (
     <div className="detail-layout">
       <article className="detail-main">
         <p><Link to="/performances">← 목록</Link></p>
         <div className="detail-head">
-          {data.poster ? <img src={data.poster} alt="" /> : <div className="poster-empty" aria-hidden="true" />}
+          {wide && (data.poster ? <img src={data.poster} alt="" /> : <div className="poster-empty" aria-hidden="true" />)}
           <div className="detail-summary">
             <span className="detail-genre">{data.genre ?? '공연'}</span>
             {data.categories.length > 0 && (
@@ -49,28 +67,27 @@ export default function PerformanceDetailPage() {
               </span>
             )}
             <h1>{data.name}</h1>
-            <dl>
-              <dt>장소</dt><dd>{[data.facilityName, data.area && `(${data.area})`].filter(Boolean).join(' ') || '-'}</dd>
-              <dt>기간</dt>
-              <dd>
-                {data.startDate} ~ {data.openRun ? '오픈런' : data.endDate} ({STATE_LABEL[data.state]})
-                {data.dateGuidance && <> · {data.dateGuidance}</>}
-              </dd>
-              <dt>관람시간</dt><dd>{data.runtime || '-'}</dd>
-              <dt>관람연령</dt><dd>{data.age || '-'}</dd>
-              {data.cast && <><dt>출연</dt><dd>{data.cast}</dd></>}
-              {data.producer && <><dt>제작사</dt><dd>{data.producer}</dd></>}
-              <dt>가격</dt><dd><strong>{price !== null ? `${won(price)}부터` : (data.priceGuidance ?? '-')}</strong></dd>
-            </dl>
+            {wide ? (
+              <Facts data={data} price={price} />
+            ) : (
+              <p className="detail-meta">{[data.runtime, data.age, data.facilityName].filter(Boolean).join(' · ')}</p>
+            )}
           </div>
         </div>
 
         <div role="tablist" aria-label="상세 정보" className="tabs">
-          <TabButton current={tab} name="info" onPick={setTab}>공연정보</TabButton>
-          <TabButton current={tab} name="venue" onPick={setTab}>공연장</TabButton>
+          {!wide && <TabButton current={current} name="book" onPick={setTab}>예매</TabButton>}
+          <TabButton current={current} name="info" onPick={setTab}>공연정보</TabButton>
+          <TabButton current={current} name="venue" onPick={setTab}>공연장</TabButton>
         </div>
-        {tab === 'info' && (
+        {current === 'book' && (
+          <div role="tabpanel" id="panel-book" aria-labelledby="tab-book" className="booking-panel">
+            <Sessions sessions={data.sessions} />
+          </div>
+        )}
+        {current === 'info' && (
           <div role="tabpanel" id="panel-info" aria-labelledby="tab-info" className="intro">
+            {!wide && <Facts data={data} price={price} />}
             {data.introImages.length === 0 ? (
               <p className="empty-box">등록된 소개 이미지가 없어요.</p>
             ) : (
@@ -78,18 +95,37 @@ export default function PerformanceDetailPage() {
             )}
           </div>
         )}
-        {tab === 'venue' && (
+        {current === 'venue' && (
           <div role="tabpanel" id="panel-venue" aria-labelledby="tab-venue">
             <VenuePanel name={data.facilityName} venue={data.venue} />
           </div>
         )}
-        <p className="source">공연 정보 출처: 공연예정·상세 정보는 공연예술통합전산망(KOPIS). 회차·좌석·가격은 curtaincall 판매 정보입니다.</p>
       </article>
 
-      <aside aria-label="예매" className="booking-panel">
-        <Sessions sessions={data.sessions} />
-      </aside>
+      {wide && (
+        <aside aria-label="예매" className="booking-panel">
+          <Sessions sessions={data.sessions} />
+        </aside>
+      )}
     </div>
+  )
+}
+
+function Facts({ data, price }: { data: PerformanceDetail; price: number | null }) {
+  return (
+    <dl>
+      <dt>장소</dt><dd>{[data.facilityName, data.area && `(${data.area})`].filter(Boolean).join(' ') || '-'}</dd>
+      <dt>기간</dt>
+      <dd>
+        {data.startDate} ~ {data.openRun ? '오픈런' : data.endDate} ({STATE_LABEL[data.state]})
+        {data.dateGuidance && <> · {data.dateGuidance}</>}
+      </dd>
+      <dt>관람시간</dt><dd>{data.runtime || '-'}</dd>
+      <dt>관람연령</dt><dd>{data.age || '-'}</dd>
+      {data.cast && <><dt>출연</dt><dd>{data.cast}</dd></>}
+      {data.producer && <><dt>제작사</dt><dd>{data.producer}</dd></>}
+      <dt>가격</dt><dd><strong>{price !== null ? `${won(price)}부터` : (data.priceGuidance ?? '-')}</strong></dd>
+    </dl>
   )
 }
 

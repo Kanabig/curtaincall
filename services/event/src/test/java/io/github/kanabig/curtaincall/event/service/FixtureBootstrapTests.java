@@ -11,7 +11,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 
 /** EVT-2: KOPIS 키 없이(mode 기본값 auto) 기동한 상태. 외부 호출 없이 fixture로 적재한다. */
-@SpringBootTest(properties = "curtaincall.kopis.scheduler.enabled=false")
+@SpringBootTest(properties = {"curtaincall.kopis.scheduler.enabled=false", "curtaincall.kopis.bootstrap=true"})
 class FixtureBootstrapTests extends EventIntegrationTest {
 
     @Autowired

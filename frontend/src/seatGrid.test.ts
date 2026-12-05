@@ -5,6 +5,7 @@ import {
   CELL,
   acceptStatus,
   buildLayout,
+  exhaustion,
   formatCountdown,
   remainingSeconds,
   seatAt,
@@ -98,5 +99,27 @@ describe('entryTokens', () => {
   it('회차별로 분리된다', () => {
     entryTokens.set('1', 'a', '2999-01-01T00:00:00Z')
     expect(entryTokens.get('2')).toBeNull()
+  })
+})
+
+describe('exhaustion', () => {
+  const mk = (id: number): SeatInfo => ({ seatId: id, floor: 1, section: 'A', row: '1', number: id, x: id, y: 0, grade: 'R', price: 1000, wheelchair: false })
+  const seats = [mk(1), mk(2), mk(3)]
+  const sets = (held: number[], sold: number[]) => ({ held: new Set(held), sold: new Set(sold) })
+
+  it('판매만으로 전체가 차면 매진', () => {
+    expect(exhaustion(seats, sets([], [1, 2, 3]), false)).toBe('SOLD_OUT')
+  })
+  it('점유가 섞이면 남은 좌석 없음', () => {
+    expect(exhaustion(seats, sets([2], [1, 3]), false)).toBe('NONE_LEFT')
+  })
+  it('빈 좌석이 하나라도 있으면 없음', () => {
+    expect(exhaustion(seats, sets([1], [2]), false)).toBeNull()
+  })
+  it('내가 잡은 좌석이 있으면 없음', () => {
+    expect(exhaustion(seats, sets([1, 2, 3], []), true)).toBeNull()
+  })
+  it('좌석이 없으면 없음', () => {
+    expect(exhaustion([], sets([], []), false)).toBeNull()
   })
 })

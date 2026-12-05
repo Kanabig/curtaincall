@@ -8,6 +8,10 @@ import type {
   Order,
   OrderDetail,
   Page,
+  PracticeConfig,
+  PracticeResult,
+  PracticeSettings,
+  PracticeStarted,
   PerformanceDetail,
   PerformanceFilter,
   PerformanceItem,
@@ -134,6 +138,13 @@ export const api = {
     deleteSession: (id: number) => request<void>(`/admin/sessions/${id}`, { method: 'DELETE', auth: true }),
     suspendSession: (id: number) => request<void>(`/admin/sessions/${id}/suspend`, { method: 'POST', auth: true }),
     syncKopis: () => request<{ runId: number }>('/admin/kopis/sync', { method: 'POST', auth: true }),
+  },
+  practice: {
+    config: () => request<PracticeConfig>('/practice/config', { auth: true }),
+    start: (performanceId: number, settings: PracticeSettings) =>
+      request<PracticeStarted>('/practice', { method: 'POST', body: { performanceId, ...settings }, auth: true }),
+    result: (practiceId: string) => request<PracticeResult>(`/practice/${encodeURIComponent(practiceId)}`, { auth: true }),
+    stop: (practiceId: string) => request<void>(`/practice/${encodeURIComponent(practiceId)}`, { method: 'DELETE', auth: true }),
   },
   me: () => request<UserInfo>('/users/me', { auth: true }),
 }

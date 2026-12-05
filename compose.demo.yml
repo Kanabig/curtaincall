@@ -1,0 +1,43 @@
+# 시연 스택. 운영 스택과 따로 띄운다(동시에 띄우지 않는다: 호스트 포트가 같다).
+#   docker compose -p demo -f compose.yml -f compose.demo.yml up -d --build --wait
+# 되돌리려면 `docker compose -p demo -f compose.yml -f compose.demo.yml down -v`.
+services:
+  gateway:
+    environment:
+      # 봇이 한 컨테이너 IP로 들어오므로 IP 한도를 올린다. 운영 스택의 기본값은 50, 100, 100, 200이다
+      RATE_LIMIT_IP_PER_SECOND: ${DEMO_RATE_LIMIT_IP_PER_SECOND:-1000}
+      RATE_LIMIT_IP_BURST: ${DEMO_RATE_LIMIT_IP_BURST:-2000}
+      RATE_LIMIT_IP_POLL_PER_SECOND: ${DEMO_RATE_LIMIT_IP_POLL_PER_SECOND:-1000}
+      RATE_LIMIT_IP_POLL_BURST: ${DEMO_RATE_LIMIT_IP_POLL_BURST:-2000}
+
+  event:
+    environment:
+      # 기동 시 KOPIS 응답 파일로 공연 DB를 채운다. 파일은 호스트 디렉터리를 연결해 읽는다
+      KOPIS_BOOTSTRAP: "true"
+      KOPIS_FIXTURE_DIR: /kopis-fixture
+    volumes:
+      - ${DEMO_KOPIS_DIR:-./demo/kopis}:/kopis-fixture:ro
+
+  # 티켓팅 연습 봇. gateway 공개 API만 쓰므로 DB·Kafka 설정이 없다
+  demo-bot:
+    restart: unless-stopped
+    build: { context: ., dockerfile: docker/service.Dockerfile, args: { SERVICE: demo-bot } }
+    image: ${IMAGE_REGISTRY:-curtaincall}/demo-bot:${IMAGE_TAG:-local}
+    environment:
+      DEMO_BOT_GATEWAY_URL: http://gateway:8080
+      # 연습 회차를 만들 때만 쓰는 관리자 계정. 봇 계정 비밀번호도 이 값으로 계산한다
+      DEMO_BOT_ADMIN_EMAIL: ${ADMIN_EMAIL}
+      DEMO_BOT_ADMIN_PASSWORD: ${ADMIN_PASSWORD}
+      # 사용자가 정한 값이 이 상한을 넘으면 상한으로 줄인다
+      DEMO_BOT_MAX_BOTS: ${DEMO_BOT_MAX_BOTS:-300}
+      DEMO_BOT_MAX_COUNTDOWN_SECONDS: ${DEMO_BOT_MAX_COUNTDOWN_SECONDS:-120}
+      # 동시에 진행할 수 있는 연습 수(봇 총량 제한)
+      DEMO_BOT_MAX_CONCURRENT_PRACTICES: ${DEMO_BOT_MAX_CONCURRENT_PRACTICES:-1}
+    depends_on:
+      gateway: { condition: service_healthy }
+    healthcheck:
+      interval: 10s
+      timeout: 3s
+      retries: 12
+      start_period: 30s
+      test: ["CMD", "curl", "-fs", "http://localhost:8088/actuator/health"]

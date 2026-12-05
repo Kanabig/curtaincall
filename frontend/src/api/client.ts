@@ -53,6 +53,8 @@ const MESSAGES: Record<string, string> = {
   CANCEL_DEADLINE_PASSED: '취소 기한(공연 전날 23:59)이 지났습니다.',
   RESERVATION_NOT_FOUND: '예매를 찾을 수 없습니다.',
   SESSION_SCHEDULE_UNKNOWN: '회차 일정을 확인할 수 없어 지금은 취소할 수 없습니다. 잠시 후 다시 시도해 주세요.',
+  PERFORMANCE_NOT_REGISTERED: '판매 등록되지 않은 공연이라 시연할 수 없습니다.',
+  UPSTREAM_UNAVAILABLE: '시연 봇에 연결할 수 없습니다. 시연 스택에서만 동작합니다.',
   INTERNAL_ERROR: '서버 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.',
 }
 

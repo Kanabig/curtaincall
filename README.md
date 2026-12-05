@@ -8,6 +8,12 @@
 
 서비스는 gateway, user, event, queue, reservation, payment, notification, search-assist로 나뉘고 서비스마다 DB 스키마를 따로 쓴다. 결제는 가짜 PG(mock-pg)와 연동한다.
 
+## 구조 선택
+
+서비스 8개를 모노레포의 Gradle 멀티모듈로 나누고 서비스마다 DB 스키마와 계정을 따로 쓴다. 이 규모만 보면 모듈러 모놀리스가 더 현실적이다. 모듈 경계는 강제하면서 배포와 트랜잭션이 하나라 운영이 단순하고, 점유·주문·결제 일관성도 로컬 트랜잭션으로 끝난다. 그래도 MSA를 택한 이유는 Outbox, Saga, 멱등 소비, 장애 격리처럼 서비스 사이에서만 생기는 문제를 직접 다루기 위해서다. 같은 이유로 서비스를 3~4개로 줄이는 안도 버렸다. 데이터 소유와 이벤트 계약을 다룰 기회가 줄기 때문이다.
+
+대가도 있다. 서비스마다 이미지, 설정, DB 계정이 늘고 네트워크 홉과 장애 지점이 늘며, 트랜잭션 하나면 될 일을 Outbox·Saga·보상으로 처리해 코드와 테스트가 커진다. 개발 PC 한 대에서 돌리므로 독립 배포와 독립 확장의 이점은 측정하지 못했다. 대신 분리의 효과는 대기열 부하가 예매 API에 주는 영향, PG 지연이 결제 밖 API에 주는 영향, 부가 서비스 장애가 예매 경로에 주는 영향을 측정해 확인했다.
+
 ## 기술 스택
 
 | 구분 | 사용 |
@@ -35,9 +41,31 @@ docker compose up -d --build --wait
 - 브라우저에서 http://localhost:5173 을 연다.
 - 메일은 외부로 나가지 않고 Mailpit(http://localhost:8025)에 쌓인다.
 - 서비스 지표는 Grafana(http://localhost:3000, admin / `.env`의 `GRAFANA_ADMIN_PASSWORD`)의 "서비스 공통 지표" 대시보드에서 본다.
-- KOPIS·LLM API 키 없이 뜬다. 키가 없으면 공연 정보는 fixture, 검색 보조는 Mock으로 동작한다.
+- KOPIS·LLM API 키 없이 뜬다. 키가 없으면 KOPIS 호출 대신 저장한 응답 파일(fixture)을 읽고, 검색 보조는 Mock으로 동작한다. 단 키가 없으면 공연이 DB에 들어가지 않는다. 저장소의 샘플 공연 3건을 넣으려면 `.env`에 `KOPIS_BOOTSTRAP=true`를 두고 띄운다.
+- 다른 공연으로 시험하려면 응답 파일을 저장하고 `KOPIS_FIXTURE_DIR`로 지정한다. 저장은 `KOPIS_API_KEY=... scripts/kopis-save.sh <디렉터리>`(호출 수 상한 `MAX_CALLS` 기본 50, 이미 받은 파일은 건너뜀. KOPIS 하루 100회 한도에서 event의 호출 장부와 별개로 센다. GNU date 필요). 디렉터리를 컨테이너에 마운트하고 그 컨테이너 안 경로를 `KOPIS_FIXTURE_DIR`에 쓴다. 저장한 응답에는 KOPIS 출처 표기 의무가 따른다.
 - 화면 E2E는 `E2E` 워크플로가 키 없는 기본값으로 돌린다. 로컬 실행은 `frontend/README.md`를 본다.
 - 빌드 없이 띄우려면 `.env`에 `IMAGE_REGISTRY=ghcr.io/kanabig/curtaincall`, `IMAGE_TAG=latest`를 넣고 `docker compose up -d --no-build --wait`.
+
+## 시연 스택
+
+티켓팅 연습 봇은 운영 스택과 따로 띄운다. 프로젝트 이름을 `demo`로 두어 DB·Kafka·Redis가 운영 스택과 분리되고, 호스트 포트가 같아 동시에 띄우지 않는다. 처음이라면 위 "실행"의 `cp .env.example .env`를 먼저 한다.
+
+1. 공연 응답을 `./demo/kopis`에 준비한다. KOPIS 키가 있으면 `KOPIS_API_KEY=... scripts/kopis-save.sh ./demo/kopis`로 저장하고, 키가 없으면 저장소 샘플을 복사한다: `mkdir -p demo && cp -r services/event/src/main/resources/kopis/fixture demo/kopis`. 샘플 3건 중 등록할 수 있는 공연은 PF305720(70석) 하나다.
+2. 기동한다.
+
+```bash
+docker compose -p demo -f compose.yml -f compose.demo.yml up -d --build --wait
+docker compose -p demo -f compose.yml -f compose.demo.yml down -v   # 되돌리기
+```
+
+3. http://localhost:5173 에서 `.env`의 `ADMIN_EMAIL`, `ADMIN_PASSWORD`로 로그인한다. 관리 > 공연 등록에서 공연을 등록하고, 관리 > 시연에서 공연과 봇 수·카운트다운·반응 속도를 골라 시작한다. 봇은 오픈 시각에 일반 예매와 같은 경로(대기열, 점유, 주문, 결제)로 겨루고, 끝나면 회차 판매를 중지한다. 중지된 회차는 공연 상세에 남는다. 운영 스택에는 demo-bot이 없어 시연 탭이 연결 오류를 낸다.
+
+<!-- 시연 GIF 위치 -->
+
+- `compose.demo.yml`이 demo-bot과 봇 상한, event의 공연 적재 설정을 더한다. 연습 API는 관리자 계정만 쓴다. 봇 수와 카운트다운은 상한(기본 300명, 120초)을 넘으면 상한으로 줄고, 동시에 진행하는 연습은 하나다. 값은 `DEMO_BOT_MAX_BOTS`, `DEMO_BOT_MAX_COUNTDOWN_SECONDS`, `DEMO_BOT_MAX_CONCURRENT_PRACTICES`로 바꾼다.
+- 봇은 한 컨테이너 IP로 gateway에 들어온다. 그래서 시연 스택은 gateway IP 한도를 초당 1000/버스트 2000(폴링 경로도 같은 값)으로 올린다. 운영 스택은 `application.yml`의 기본값(50/100, 폴링 100/200) 그대로라 두 스택의 한도가 다르다.
+- 응답 디렉터리를 먼저 만들어 둔다. 없는 경로면 docker가 빈 디렉터리를 만들고 event는 오류 없이 공연 0건으로 뜬다. 공연 상태(예정·공연중·완료)는 저장한 값 그대로라서 저장한 직후에 쓰는 편이 좋다.
+- 봇 300명이 한 번에 최대 4석을 잡는다고 보면 이론상 상한은 1,200석이지만, 실제로는 점유 포기(20%)와 충돌로 이보다 적게 잡는다. 그래서 객석이 수백 석을 넘는 공연장은 매진되지 않을 수 있고, 그때 연습은 오픈 3분 뒤(`maxRunMinutes`) 닫히며 매진까지 걸린 시간은 비어 있다. 측정은 70석 공연장에서만 했고 더 큰 공연장은 확인하지 못했다. 봇이 모두 끝난 뒤에도 좌석이 일부 남을 수 있다. 시연 공연은 객석 수를 보고 고른다.
 
 ## 데이터 출처
 

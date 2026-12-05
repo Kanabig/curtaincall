@@ -9,7 +9,7 @@ import { Button } from '../components/ui'
 import { entryTokens } from '../entryToken'
 import { won } from '../format'
 import { holdStore } from '../holdStore'
-import { MAX_SEATS, acceptStatus, buildLayout, formatCountdown, remainingSeconds, stateOf, toSets, toggleSeat } from '../seatGrid'
+import { MAX_SEATS, acceptStatus, buildLayout, exhaustion, formatCountdown, remainingSeconds, stateOf, toSets, toggleSeat } from '../seatGrid'
 import { floorsOf, needsSectionPicker, quotaLeft, rebase, sectionsOf, seatLabel, summarize } from '../seatSections'
 import { useSessionTitle } from '../sessionInfo'
 
@@ -147,6 +147,7 @@ export default function SeatPage() {
   const mine = useMemo(() => new Set(hold?.seatIds ?? []), [hold])
   const grades = useMemo(() => [...new Set((seats ?? []).map((s) => s.grade))], [seats])
   const bySeat = useMemo(() => new Map((seats ?? []).map((s) => [s.seatId, s])), [seats])
+  const soldOut = useMemo(() => exhaustion(seats ?? [], sets, hold !== null), [seats, sets, hold])
   const left = quotaLeft(booked, selected.length)
 
   const onPick = (seatId: number) => {
@@ -250,6 +251,21 @@ export default function SeatPage() {
         <section className="seat-main" aria-label={active ? `${active.floor}층 ${active.section}구역 좌석` : '좌석'}>
           {active && layout ? (
             <>
+              {soldOut && (
+                <div role="status" className="banner banner-warn seat-exhausted">
+                  {soldOut === 'SOLD_OUT' ? (
+                    <>
+                      <strong>매진됐어요</strong>
+                      <Link className="btn" to={back}>다른 회차 보기</Link>
+                    </>
+                  ) : (
+                    <>
+                      <strong>남은 좌석이 없어요</strong>
+                      <span>점유된 좌석은 결제되지 않으면 5분 안에 풀려요. 이 화면에서 기다리면 좌석이 풀릴 때 바로 고를 수 있어요.</span>
+                    </>
+                  )}
+                </div>
+              )}
               <div className="stage">무대</div>
               <SeatCanvas
                 key={active.key}

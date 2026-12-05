@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest'
-import { buildListQuery } from './index'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { api, buildListQuery } from './index'
 
 describe('buildListQuery', () => {
   it('빈 값은 빼고 page·size를 붙인다', () => {
@@ -15,5 +15,36 @@ describe('buildListQuery', () => {
     const q = new URLSearchParams(buildListQuery({ genre: ['연극', '뮤지컬'], saleState: ['ON_SALE'] }))
     expect(q.getAll('genre')).toEqual(['연극', '뮤지컬'])
     expect(q.getAll('saleState')).toEqual(['ON_SALE'])
+  })
+})
+
+describe('api.practice', () => {
+  const calls: { url: string; method?: string; body?: string }[] = []
+  beforeEach(() => {
+    calls.length = 0
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init?: RequestInit) => {
+        calls.push({ url, method: init?.method, body: init?.body as string | undefined })
+        return new Response(init?.method === 'DELETE' ? null : '{"ok":true}', { status: init?.method === 'DELETE' ? 204 : 200 })
+      }),
+    )
+  })
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('시작은 공연 ID와 설정을 한 본문으로 보낸다', async () => {
+    await api.practice.start(3, { bots: 100, countdownSeconds: 30, reaction: 'FAST' })
+    expect(calls[0]).toMatchObject({ url: '/api/v1/practice', method: 'POST' })
+    expect(JSON.parse(calls[0].body!)).toEqual({ performanceId: 3, bots: 100, countdownSeconds: 30, reaction: 'FAST' })
+  })
+  it('설정·결과 조회와 종료 경로', async () => {
+    await api.practice.config()
+    await api.practice.result('p-1')
+    await api.practice.stop('p-1')
+    expect(calls.map((c) => `${c.method ?? 'GET'} ${c.url}`)).toEqual([
+      'GET /api/v1/practice/config',
+      'GET /api/v1/practice/p-1',
+      'DELETE /api/v1/practice/p-1',
+    ])
   })
 })
