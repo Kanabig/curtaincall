@@ -1,5 +1,6 @@
 package io.github.kanabig.curtaincall.round.service;
 
+import io.github.kanabig.curtaincall.round.domain.ReactionProfile;
 import java.time.Instant;
 import java.util.Arrays;
 import java.util.List;
@@ -93,9 +94,6 @@ public class RoundRun {
                 sampled[Math.min(sampled.length - 1, (int) (sampled.length * 0.9))],
                 sampled[sampled.length - 1]);
     }
-
-    /** 반응 간격 분포 요약(ms). */
-    public record ReactionProfile(int bots, long min, long median, long p90, long max) {}
 
     void recordConfirmed(List<Long> seatIds) {
         seatIds.forEach(id -> confirmedSeats.merge(id, 1, Integer::sum));

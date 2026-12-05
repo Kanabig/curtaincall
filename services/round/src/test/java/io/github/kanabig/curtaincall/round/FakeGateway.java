@@ -36,6 +36,8 @@ class FakeGateway implements AutoCloseable {
     private final HttpServer server;
     private final int seatCount;
     private final Map<String, String> users = new ConcurrentHashMap<>();
+    private final Map<String, Long> userIds = new ConcurrentHashMap<>();
+    private final java.util.concurrent.atomic.AtomicLong nextUserId = new java.util.concurrent.atomic.AtomicLong(1000);
     final List<String> paths = new CopyOnWriteArrayList<>();
     final List<JsonNode> createRequests = new CopyOnWriteArrayList<>();
     final AtomicInteger signUps = new AtomicInteger();
@@ -145,7 +147,7 @@ class FakeGateway implements AutoCloseable {
             send(ex, 401, problem("INVALID_CREDENTIALS"));
             return;
         }
-        send(ex, 200, Map.of("accessToken", "t:" + (admin ? "admin" : email), "refreshToken", "r", "expiresIn", 1800));
+        send(ex, 200, Map.of("accessToken", tokenFor(admin ? "admin" : email), "refreshToken", "r", "expiresIn", 1800));
     }
 
     private void performance(HttpExchange ex, String path) throws IOException {
@@ -271,9 +273,25 @@ class FakeGateway implements AutoCloseable {
         return m.find() ? m.group(1) : "";
     }
 
-    private static String user(HttpExchange ex) {
+    /** 실제 토큰처럼 본문의 sub에 사용자 ID가 들어 있는 JWT 모양. 서명은 검증하지 않는다. */
+    private String tokenFor(String user) {
+        long id = userIds.computeIfAbsent(user, k -> nextUserId.getAndIncrement());
+        String payload = "{\"sub\":\"" + id + "\",\"u\":\"" + user + "\"}";
+        return "h." + java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(payload.getBytes()) + ".s";
+    }
+
+    /** 가짜 gateway가 이메일마다 정해 준 사용자 ID. */
+    long userIdOf(String email) {
+        return userIds.getOrDefault(email, -1L);
+    }
+
+    private String user(HttpExchange ex) {
         String auth = ex.getRequestHeaders().getFirst("Authorization");
-        return auth != null && auth.startsWith("Bearer t:") ? auth.substring("Bearer t:".length()) : null;
+        if (auth == null || !auth.startsWith("Bearer h.")) {
+            return null;
+        }
+        String payload = new String(java.util.Base64.getUrlDecoder().decode(auth.split("\\.")[1]));
+        return mapper.readTree(payload).path("u").asString();
     }
 
     private JsonNode readBody(HttpExchange ex) throws IOException {

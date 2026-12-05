@@ -41,13 +41,35 @@ class ArchitectureBoundaryTests {
         }
     }
 
+    /** 결과 집계용 읽기 조회만 /internal을 쓴다. gateway는 이 경로를 열지 않는다(404). */
+    private static final String RESULT_CLIENT = "ResultRecordsClient.java";
+
+    @ArchTest
+    static final ArchRule ONLY_COLLECTOR_USES_INTERNAL_CLIENT = noClasses()
+            .that()
+            .doNotHaveSimpleName("ResultCollector")
+            .and()
+            .doNotHaveSimpleName("ResultRecordsClient")
+            .should()
+            .dependOnClassesThat()
+            .haveSimpleName("ResultRecordsClient");
+
     @Test
-    @DisplayName("소스에 /internal 경로가 없다")
-    void noInternalPaths() throws IOException {
+    @DisplayName("/internal 경로는 결과 조회 클라이언트의 읽기 경로 두 개뿐이다")
+    void internalPathsOnlyInResultClient() throws IOException {
         try (Stream<Path> files = Files.walk(Path.of("src/main"))) {
             assertThat(files.filter(Files::isRegularFile)
-                            .filter(f -> !f.toString().endsWith(".yml")))
+                            .filter(f -> !f.toString().endsWith(".yml"))
+                            .filter(f -> !f.getFileName().toString().equals(RESULT_CLIENT)))
                     .allSatisfy(file -> assertThat(Files.readString(file)).doesNotContain("/internal"));
         }
+        String client =
+                Files.readString(Path.of("src/main/java/io/github/kanabig/curtaincall/round/client/" + RESULT_CLIENT));
+        assertThat(client.split("/internal", -1).length - 1).isGreaterThanOrEqualTo(2);
+        assertThat(client)
+                .contains("/internal/sessions/\" + sessionId + \"/result-records")
+                .contains("/internal/sessions/\" + sessionId + \"/queue-entries")
+                .doesNotContain("POST")
+                .doesNotContain("DELETE");
     }
 }

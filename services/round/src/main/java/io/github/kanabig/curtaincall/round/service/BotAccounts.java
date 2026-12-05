@@ -3,11 +3,13 @@ package io.github.kanabig.curtaincall.round.service;
 import io.github.kanabig.curtaincall.round.client.ApiResponse;
 import io.github.kanabig.curtaincall.round.client.GatewayClient;
 import io.github.kanabig.curtaincall.round.config.RoundProperties;
+import io.github.kanabig.curtaincall.round.repository.ResultRepository;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.HexFormat;
 import java.util.Map;
+import java.util.OptionalLong;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.locks.ReentrantLock;
 import javax.crypto.Mac;
@@ -30,6 +32,7 @@ public class BotAccounts {
 
     private final GatewayClient gateway;
     private final Clock clock;
+    private final ResultRepository results;
     private final byte[] key;
     private final Map<Integer, Account> accounts = new ConcurrentHashMap<>();
     /**
@@ -37,9 +40,10 @@ public class BotAccounts {
      */
     private final Map<Integer, ReentrantLock> locks = new ConcurrentHashMap<>();
 
-    public BotAccounts(GatewayClient gateway, RoundProperties properties, Clock clock) {
+    public BotAccounts(GatewayClient gateway, RoundProperties properties, Clock clock, ResultRepository results) {
         this.gateway = gateway;
         this.clock = clock;
+        this.results = results;
         this.key = (properties.adminPassword().isBlank() ? "round" : properties.adminPassword())
                 .getBytes(StandardCharsets.UTF_8);
     }
@@ -69,9 +73,24 @@ public class BotAccounts {
                 return null;
             }
             accounts.put(n, fresh);
+            rememberBot(n, fresh.token());
             return fresh.token();
         } finally {
             lock.unlock();
+        }
+    }
+
+    /** 결과 집계가 사용자와 봇을 가르도록 봇의 user_id를 남긴다. 기록하지 못해도 봇은 계속 쓴다. */
+    private void rememberBot(int n, String token) {
+        OptionalLong userId = TokenSubject.of(token);
+        if (userId.isEmpty()) {
+            log.warn("봇 {} 토큰에서 사용자 ID를 읽지 못했다", n);
+            return;
+        }
+        try {
+            results.recordBot(userId.getAsLong(), n);
+        } catch (RuntimeException e) {
+            log.warn("봇 {} 기록 실패 {}", n, e.toString());
         }
     }
 

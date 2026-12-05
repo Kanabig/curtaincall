@@ -12,6 +12,7 @@ import io.github.kanabig.curtaincall.round.repository.LobbyRepository;
 import io.github.kanabig.curtaincall.round.repository.RoundRepository;
 import io.github.kanabig.curtaincall.round.service.BotSwarm;
 import io.github.kanabig.curtaincall.round.service.LobbyService;
+import io.github.kanabig.curtaincall.round.service.ResultCollector;
 import io.github.kanabig.curtaincall.round.service.RoundEngine;
 import io.github.kanabig.curtaincall.round.service.RoundSessions;
 import io.github.kanabig.curtaincall.testsupport.TestContainersConfig;
@@ -88,6 +89,9 @@ class LobbyTests {
     LobbyRepository lobbyRepository;
 
     @Autowired
+    ResultCollector collector;
+
+    @Autowired
     LobbyService lobbyService;
 
     @Autowired
@@ -123,7 +127,8 @@ class LobbyTests {
                 p.createRetryDelay(),
                 p.minLead(),
                 p.bot(),
-                p.lobby());
+                p.lobby(),
+                p.result());
         return new RoundEngine(
                 live,
                 rounds,
@@ -131,6 +136,7 @@ class LobbyTests {
                 lobbyService,
                 lobbyRepository,
                 swarm,
+                collector,
                 Clock.systemUTC(),
                 new SimpleMeterRegistry());
     }

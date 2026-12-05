@@ -38,6 +38,11 @@ round:
     reaction-sigma: ${ROUND_BOT_REACTION_SIGMA:0.7}
     late-pay-rate: ${ROUND_BOT_LATE_PAY_RATE:0.15}
     late-pay-remaining: ${ROUND_BOT_LATE_PAY_REMAINING:2500ms}
+  result:
+    # 결과 집계용 내부 조회. 일반 사용자 경로가 아니라 서비스 주소로 직접 부른다
+    reservation-url: ${ROUND_RESERVATION_URL:http://reservation:8084}
+    queue-url: ${ROUND_QUEUE_URL:http://queue:8083}
+    retain: ${ROUND_RESULT_RETAIN:100}
 logging:
   pattern:
     level: "%5p [${spring.application.name},%X{requestId:-}]"

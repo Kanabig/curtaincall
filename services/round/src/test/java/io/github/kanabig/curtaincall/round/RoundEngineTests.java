@@ -38,11 +38,24 @@ class RoundEngineTests {
         }
     }
 
+    static final FakeInternals INTERNALS = newInternals();
+
+    private static FakeInternals newInternals() {
+        try {
+            return new FakeInternals();
+        } catch (IOException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
     @DynamicPropertySource
     static void properties(DynamicPropertyRegistry registry) {
         registry.add("round.gateway-url", GATEWAY::url);
         registry.add("round.admin-email", () -> FakeGateway.ADMIN_EMAIL);
         registry.add("round.admin-password", () -> FakeGateway.ADMIN_PASSWORD);
+        registry.add("round.result.reservation-url", INTERNALS::url);
+        registry.add("round.result.queue-url", INTERNALS::url);
+        registry.add("round.result.collect-delay", () -> "0s");
         registry.add("round.performance-id", () -> "5");
         registry.add("round.bots", () -> "20");
         registry.add("round.bot.reaction-median", () -> "150ms");
@@ -59,6 +72,7 @@ class RoundEngineTests {
     @AfterAll
     static void stop() {
         GATEWAY.close();
+        INTERNALS.close();
     }
 
     @Autowired
@@ -94,6 +108,14 @@ class RoundEngineTests {
         assertThat(GATEWAY.createRequests.size()).isGreaterThanOrEqualTo(3);
         assertThat(GATEWAY.suspends.get()).isGreaterThanOrEqualTo(3);
         assertThat(GATEWAY.doubleSold.get()).isZero();
+        // 봇 계정은 사용자 ID와 함께 남고(봇 20명과 매진 감시용 계정 0번), 끝난 라운드마다 결과 요약이 하나씩 저장된다
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM bot_account", Integer.class))
+                .isEqualTo(21);
+        await().atMost(Duration.ofSeconds(10))
+                .untilAsserted(() -> assertThat(jdbc.queryForObject(
+                                "SELECT COUNT(*) FROM round_summary s JOIN round r ON r.id = s.round_id WHERE r.phase = 'ENDED'",
+                                Integer.class))
+                        .isGreaterThanOrEqualTo(3));
         // gateway 공개 경로만 썼다
         assertThat(GATEWAY.paths).allMatch(path -> path.contains(" /api/v1/"));
     }

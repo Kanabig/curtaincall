@@ -1,6 +1,7 @@
 package io.github.kanabig.curtaincall.round.repository;
 
 import io.github.kanabig.curtaincall.round.domain.Phase;
+import io.github.kanabig.curtaincall.round.domain.ReactionProfile;
 import io.github.kanabig.curtaincall.round.domain.Round;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -8,6 +9,7 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
+import java.util.List;
 import java.util.Optional;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -22,7 +24,8 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class RoundRepository {
 
-    private static final String COLUMNS = "id, phase, phase_ends_at, sale_open_at, session_id, outcome";
+    private static final String COLUMNS =
+            "id, phase, phase_ends_at, sale_open_at, session_id, outcome, sold_out_at, reaction_profile";
     private static final RowMapper<Round> MAPPER = RoundRepository::map;
 
     private final JdbcTemplate jdbc;
@@ -95,10 +98,12 @@ public class RoundRepository {
     /** {@code from}에 있을 때만 {@code to}로 옮기고 현재 시각 + durationMillis를 단계 종료 시각으로 둔다. */
     public boolean transition(long id, Phase from, Phase to, long durationMillis) {
         return jdbc.update(
-                        "UPDATE round SET phase = ?, phase_ends_at = TIMESTAMPADD(MICROSECOND, ?, CURRENT_TIMESTAMP(6))"
+                        "UPDATE round SET phase = ?, phase_ends_at = TIMESTAMPADD(MICROSECOND, ?, CURRENT_TIMESTAMP(6)),"
+                                + " sold_out_at = IF(? = 'SOLD_OUT', CURRENT_TIMESTAMP(6), sold_out_at)"
                                 + " WHERE id = ? AND phase = ?",
                         to.name(),
                         durationMillis * 1000,
+                        to.name(),
                         id,
                         from.name())
                 == 1;
@@ -138,6 +143,38 @@ public class RoundRepository {
                 == 1;
     }
 
+    /** 결과 단계에 들어가 {@code delayMillis}가 지났는가. 결과 단계가 {@code resultMillis}로 시작했다고 보고 DB 시각으로 계산한다. */
+    public boolean resultSettled(long id, long resultMillis, long delayMillis) {
+        Integer settled = jdbc.queryForObject(
+                "SELECT phase_ends_at <= TIMESTAMPADD(MICROSECOND, ?, CURRENT_TIMESTAMP(6)) FROM round WHERE id = ?",
+                Integer.class,
+                (resultMillis - delayMillis) * 1000,
+                id);
+        return settled != null && settled == 1;
+    }
+
+    /** 결과를 아직 모으지 못한 라운드(결과 단계이거나 방금 끝났고 회차가 있는 것, 실패한 라운드 제외) 중 시도 횟수가 남은 것. 오래된 것부터. */
+    public List<Round> findUncollected(int maxAttempts, int limit) {
+        return jdbc.query(
+                "SELECT " + COLUMNS + " FROM round r WHERE phase IN ('RESULT', 'ENDED') AND session_id IS NOT NULL"
+                        + " AND collect_attempts < ? AND outcome IS NOT NULL AND outcome <> 'FAILED'"
+                        + " AND (phase = 'RESULT' OR ended_at > TIMESTAMPADD(HOUR, -1, CURRENT_TIMESTAMP(6)))"
+                        + " AND NOT EXISTS (SELECT 1 FROM round_summary s WHERE s.round_id = r.id)"
+                        + " ORDER BY id LIMIT ?",
+                MAPPER,
+                maxAttempts,
+                limit);
+    }
+
+    /** 봇 반응 분포는 메모리의 라운드 집계에만 있으므로 결과 단계로 넘어갈 때 행에 남긴다. */
+    public void saveReaction(long id, ReactionProfile profile) {
+        jdbc.update("UPDATE round SET reaction_profile = ? WHERE id = ?", profile.encode(), id);
+    }
+
+    public void countCollectAttempt(long id) {
+        jdbc.update("UPDATE round SET collect_attempts = collect_attempts + 1 WHERE id = ?", id);
+    }
+
     private static Round map(ResultSet rs, int row) throws SQLException {
         long session = rs.getLong("session_id");
         boolean noSession = rs.wasNull();
@@ -147,6 +184,10 @@ public class RoundRepository {
                 rs.getObject("phase_ends_at", LocalDateTime.class).toInstant(ZoneOffset.UTC),
                 rs.getObject("sale_open_at", LocalDateTime.class).toInstant(ZoneOffset.UTC),
                 noSession ? null : session,
-                rs.getString("outcome"));
+                rs.getString("outcome"),
+                rs.getObject("sold_out_at", LocalDateTime.class) == null
+                        ? null
+                        : rs.getObject("sold_out_at", LocalDateTime.class).toInstant(ZoneOffset.UTC),
+                ReactionProfile.decode(rs.getString("reaction_profile")));
     }
 }
