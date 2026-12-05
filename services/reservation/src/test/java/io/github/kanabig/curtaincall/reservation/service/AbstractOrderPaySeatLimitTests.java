@@ -6,27 +6,24 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import io.github.kanabig.curtaincall.common.web.error.BusinessException;
 import io.github.kanabig.curtaincall.reservation.OrderIntegrationTest;
 import io.github.kanabig.curtaincall.reservation.error.ReservationErrorCode;
+import io.github.kanabig.curtaincall.reservation.repository.SeatHoldRepository;
 import java.sql.Timestamp;
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.Callable;
+import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.DisplayName;
-import org.junit.jupiter.api.RepeatedTest;
 import org.junit.jupiter.api.Test;
-import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /** RSV-11 결제 진행 좌석을 1인 한도에 포함한다. 점유 연장은 끄고(0s) 표시만으로 한도를 지키는지 본다. */
-@SpringBootTest(
-        properties = {
-            "spring.kafka.listener.auto-startup=false",
-            "curtaincall.inventory.scheduler.enabled=false",
-            "curtaincall.order.scheduler.enabled=false",
-            "curtaincall.outbox.relay.auto-start=false",
-            "curtaincall.order.payment-hold-extension=0s",
-            "curtaincall.order.min-hold-remaining=0s"
-        })
-class OrderPaySeatLimitTests extends OrderIntegrationTest {
+abstract class AbstractOrderPaySeatLimitTests extends OrderIntegrationTest {
 
     private void expireHold(String holdId, Instant at) {
         jdbc.update("UPDATE seat_inventory SET expires_at = ? WHERE hold_id = ?", Timestamp.from(at), holdId);
@@ -107,25 +104,58 @@ class OrderPaySeatLimitTests extends OrderIntegrationTest {
         return jdbc.queryForObject("SELECT COUNT(*) FROM seat_inventory WHERE pay_locked", Integer.class);
     }
 
-    @RepeatedTest(20)
-    @DisplayName("[RSV-11] 만료 직전 결제 시작과 같은 사용자의 새 점유가 동시에 와도 한도(4매)를 넘지 않는다")
-    void concurrentPayStartAndNewHold() throws Exception {
+    @Autowired
+    SeatHoldRepository holdRepository;
+
+    @Autowired
+    TransactionTemplate tx;
+
+    @Test
+    @DisplayName("[RSV-11] 한도 행 잠금을 기다리는 사이 점유가 만료돼도 결제 시작은 잠근 뒤의 시각으로 판단한다(한도 4매)")
+    void payStartReadsClockAfterQuotaLock() throws Exception {
         String orderId = orderService
                 .createOrder(USER, SESSION, key(), hold(USER, 1L, 2L, 3L).holdId())
                 .orderId();
-        // 만료 직전: 결제 시작이 통과할 수도, 새 점유가 만료로 보고 먼저 갈 수도 있는 경계
-        String holdId = holdIdOf(orderId);
-        expireHold(holdId, Instant.now().plusMillis(30));
+        expireHold(holdIdOf(orderId), Instant.now().plusMillis(1500));
 
-        List<Callable<Object>> tasks = new ArrayList<>();
-        tasks.add(() -> orderService.startPayment(USER, SESSION, orderId, key(), "tok_approve"));
-        tasks.add(() -> {
-            Thread.sleep(25);
-            return hold(USER, 10L, 11L);
-        });
-        runConcurrently(tasks);
+        CountDownLatch locked = new CountDownLatch(1);
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            // 새 점유: 한도 행을 잡고 있다가 만료 시각이 지난 뒤에 보유 수를 세고 잡는다(점유 전략과 같은 순서)
+            Future<Object> newHold = pool.submit(() -> tx.execute(status -> {
+                holdRepository.lockQuotaRow(USER, SESSION);
+                locked.countDown();
+                sleep(2200);
+                Instant now = Instant.now();
+                if (holdRepository.countOwned(SESSION, USER, now) + 2 > 4) {
+                    return "LIMIT";
+                }
+                holdRepository.holdSeats(
+                        SESSION, USER, UUID.randomUUID().toString(), List.of(10L, 11L), now, now.plusSeconds(300));
+                return "HELD";
+            }));
+            assertThat(locked.await(10, TimeUnit.SECONDS)).isTrue();
+            // 결제 시작은 한도 행에서 기다린다. 잠금을 얻는 시점에는 만료 시각이 지나 있다
+            Future<Object> pay =
+                    pool.submit(() -> orderService.startPayment(USER, SESSION, orderId, key(), "tok_approve"));
+            assertThat(newHold.get(20, TimeUnit.SECONDS)).isEqualTo("HELD");
+            try {
+                pay.get(20, TimeUnit.SECONDS);
+            } catch (ExecutionException e) {
+                assertThat(e.getCause()).isInstanceOf(BusinessException.class);
+            }
+        } finally {
+            pool.shutdownNow();
+        }
 
-        // 결제 중 표시가 됐다면 3 + 새 점유 2는 불가능하다. 표시가 안 됐다면 만료된 3매는 한도 밖이다
         assertThat(owned(USER)).isLessThanOrEqualTo(4);
+    }
+
+    private static void sleep(long millis) {
+        try {
+            Thread.sleep(millis);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
     }
 }

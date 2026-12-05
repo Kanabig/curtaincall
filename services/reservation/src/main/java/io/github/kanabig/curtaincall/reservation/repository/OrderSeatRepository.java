@@ -68,13 +68,13 @@ public class OrderSeatRepository {
 
     /**
      * 결제를 시작하며 좌석에 결제 진행 표시를 한다. 표시된 좌석은 점유가 만료돼도 1인 한도에 계속 포함된다. 아직 만료되지 않은 내 점유만 표시하므로, 바뀐 행 수가 주문 좌석 수보다
-     * 적으면 호출하는 쪽이 거절한다. 만료 시각은 {@code minExpiresAt}보다 이르면 그 값으로 늘린다(0이면 그대로).
+     * 적으면 호출하는 쪽이 거절한다. 만료 시각은 {@code minExpiresAt}보다 이르면 그 값으로 늘린다(null이면 그대로).
      */
     public int markPaying(String holdId, long userId, Instant now, Instant minExpiresAt) {
         return jdbc.update(
-                "UPDATE seat_inventory SET pay_locked = TRUE, expires_at = GREATEST(expires_at, ?), version = version + 1"
+                "UPDATE seat_inventory SET pay_locked = TRUE, expires_at = GREATEST(expires_at, COALESCE(?, expires_at)), version = version + 1"
                         + " WHERE hold_id = ? AND holder_id = ? AND status = 'HELD' AND expires_at > ?",
-                Timestamp.from(minExpiresAt),
+                minExpiresAt == null ? null : Timestamp.from(minExpiresAt),
                 holdId,
                 userId,
                 Timestamp.from(now));
@@ -83,9 +83,9 @@ public class OrderSeatRepository {
     /** 명령을 다시 보낼 때 표시를 맞춘다. 이미 결제 중인 주문이라 만료 조건은 두지 않는다(다른 사람이 가져갔다면 hold_id가 바뀌어 대상이 아니다). */
     public int renewPaying(String holdId, Instant minExpiresAt) {
         return jdbc.update(
-                "UPDATE seat_inventory SET pay_locked = TRUE, expires_at = GREATEST(expires_at, ?), version = version + 1"
+                "UPDATE seat_inventory SET pay_locked = TRUE, expires_at = GREATEST(expires_at, COALESCE(?, expires_at)), version = version + 1"
                         + " WHERE hold_id = ? AND status = 'HELD'",
-                Timestamp.from(minExpiresAt),
+                minExpiresAt == null ? null : Timestamp.from(minExpiresAt),
                 holdId);
     }
 }

@@ -96,7 +96,9 @@ public class OrderSagaService {
                 stalled.increment();
                 log.warn("결제 응답이 없어 재전송 한도를 넘었다: orderId={}, sent={}", order.orderId(), order.commandSentCount());
             }
-            seats.renewPaying(order.holdId(), now.plus(properties.paymentHoldExtension()));
+            seats.renewPaying(
+                    order.holdId(),
+                    properties.paymentHoldExtension().isZero() ? null : now.plus(properties.paymentHoldExtension()));
             events.approvePayment(order);
             orders.recordResend(order.orderId(), now.plus(properties.responseTimeout()), now);
             log.info("결제 응답이 없어 ApprovePayment를 다시 보낸다: orderId={}", order.orderId());
