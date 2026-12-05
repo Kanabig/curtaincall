@@ -14,11 +14,12 @@ public class UserClient {
         this.restClient = restClient;
     }
 
+    /** 게스트는 이메일이 없어 email이 null일 수 있다. 호출하는 쪽이 판단한다. */
     public UserContact fetch(long userId) {
         UserContact contact =
                 restClient.get().uri("/internal/users/{id}", userId).retrieve().body(UserContact.class);
-        if (contact == null || contact.email() == null || contact.email().isBlank()) {
-            throw new IllegalStateException("user 응답에 이메일이 없다: userId=" + userId);
+        if (contact == null) {
+            throw new IllegalStateException("user 응답이 비어 있다: userId=" + userId);
         }
         return contact;
     }

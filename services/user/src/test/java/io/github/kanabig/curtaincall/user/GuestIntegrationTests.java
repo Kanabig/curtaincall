@@ -67,7 +67,8 @@ class GuestIntegrationTests {
     @Test
     @DisplayName("[USR-5] 닉네임이 짧거나 길거나 제어문자·특수문자를 담으면 400")
     void invalidNickname() {
-        for (String nickname : new String[] {"", "a", "x".repeat(21), "탭\t문자", "줄\n바꿈", "<b>태그</b>", "   "}) {
+        for (String nickname :
+                new String[] {"", "a", "x".repeat(21), "탭\t문자", "줄\n바꿈", "<b>태그</b>", "   ", " ab", "ab ", " a"}) {
             assertThat(guest(nickname).getStatusCode()).as(nickname).isEqualTo(HttpStatus.BAD_REQUEST);
         }
         assertThat(guest("Guest_01-a.b").getStatusCode()).isEqualTo(HttpStatus.OK);
@@ -124,7 +125,7 @@ class GuestIntegrationTests {
                 "UPDATE users SET last_active_at = DATE_SUB(UTC_TIMESTAMP(6), INTERVAL 15 DAY) WHERE user_id = ?",
                 stale);
         jdbc.update(
-                "UPDATE users SET last_active_at = NULL, created_at = DATE_SUB(UTC_TIMESTAMP(6), INTERVAL 15 DAY) WHERE user_id = ?",
+                "UPDATE users SET last_active_at = DATE_SUB(UTC_TIMESTAMP(6), INTERVAL 15 DAY) WHERE user_id = ?",
                 staleNoActivity);
         jdbc.update(
                 "UPDATE users SET last_active_at = DATE_SUB(UTC_TIMESTAMP(6), INTERVAL 13 DAY) WHERE user_id = ?",
