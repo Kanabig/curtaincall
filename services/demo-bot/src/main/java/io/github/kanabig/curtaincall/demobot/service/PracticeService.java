@@ -32,6 +32,8 @@ public class PracticeService {
     private static final int MIN_COUNTDOWN_SECONDS = 5;
     private static final long MONITOR_INTERVAL_MILLIS = 1000;
     private static final long SOLD_OUT_GRACE_MILLIS = 10_000;
+    private static final int FINAL_CHECKS = 3;
+    private static final long FINAL_CHECK_INTERVAL_MILLIS = 600;
 
     private final DemoBotProperties properties;
     private final GatewayClient gateway;
@@ -182,20 +184,34 @@ public class PracticeService {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         } finally {
-            // 마지막 구매가 감시 주기 사이에 끝나도 매진을 놓치지 않게 한 번 더 본다.
-            // 여기서 잡은 매진 시각은 종료 시점이라 실제보다 늦을 수 있다
-            try {
-                ApiResponse last = gateway.seatStatus(accounts.tokenFor(0), run.sessionId);
-                if (last.ok()) {
-                    run.markSoldOutIfFull(last.body().path("sold").size(), clock.millis());
-                }
-            } catch (RuntimeException e) {
-                log.warn("종료 전 좌석 현황 조회 실패 {}", e.toString());
-            }
+            checkSoldOutAtEnd(run);
             run.done = true;
             suspend(run);
             log.info("연습 종료 {}", run.snapshot(clock.instant()));
             log.info("연습 429 대기 횟수 {} (준비 못 한 봇 {})", run.throttled.get(), run.unprepared.get());
+        }
+    }
+
+    /**
+     * 마지막 구매가 감시 주기 사이에 끝나도 매진을 놓치지 않게 종료 직전에 다시 본다. 좌석 현황은 짧게 캐시되므로(reservation 기본 500ms) 한 번 읽은 값이 마지막 확정 전 스냅샷일 수 있어
+     * 캐시 시간보다 길게 띄워 몇 번 더 읽는다. 여기서 잡은 매진 시각은 종료 시점이라 실제보다 늦을 수 있다.
+     */
+    private void checkSoldOutAtEnd(PracticeRun run) {
+        try {
+            String token = accounts.tokenFor(0);
+            for (int i = 0; i < FINAL_CHECKS && token != null && run.soldOutAtMillis.get() < 0; i++) {
+                ApiResponse last = gateway.seatStatus(token, run.sessionId);
+                if (last.ok()) {
+                    run.markSoldOutIfFull(last.body().path("sold").size(), clock.millis());
+                }
+                if (run.soldOutAtMillis.get() < 0 && i < FINAL_CHECKS - 1) {
+                    Thread.sleep(FINAL_CHECK_INTERVAL_MILLIS);
+                }
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } catch (RuntimeException e) {
+            log.warn("종료 전 좌석 현황 조회 실패 {}", e.toString());
         }
     }
 
