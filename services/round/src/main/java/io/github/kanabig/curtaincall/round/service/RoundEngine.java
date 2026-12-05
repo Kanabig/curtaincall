@@ -179,10 +179,12 @@ public class RoundEngine {
             run = runs.get(id);
         }
         if (due) {
+            if (run != null) {
+                fixBotLimit(run);
+            }
             if (run == null) {
                 toResult(current, Phase.WAITING, ABORTED);
-            } else if (fixedBotLimit(run)
-                    && rounds.transitionToOpen(id, millis(properties.phases().open()))) {
+            } else if (rounds.transitionToOpen(id, millis(properties.phases().open()))) {
                 count(Phase.WAITING, Phase.OPEN);
                 log.info("라운드 오픈 round={} session={}", id, current.sessionId());
             }
@@ -192,14 +194,13 @@ public class RoundEngine {
     /**
      * 대기실이 끝날 때의 참가 사용자 수로 봇 수를 정한다. 봇 수 = max(0, 목표 경쟁자 수 - 참가자 수). 한 번 정하면 다시 바꾸지 않는다(tick이 반복돼도 전이 전 값이 그대로다).
      */
-    private boolean fixedBotLimit(RoundRun run) {
+    private void fixBotLimit(RoundRun run) {
         if (!run.botLimitFixed) {
             int people = lobby.participants();
             run.botLimit = Math.max(0, run.bots - people);
             run.botLimitFixed = true;
             log.info("봇 수 결정 round={} participants={} bots={}", run.roundId, people, run.botLimit);
         }
-        return true;
     }
 
     /** 대기실 시간 안에 회차를 만들고 붙인다. 만들지 못하면 라운드를 접고 잠시 뒤 다시 시도한다. */
