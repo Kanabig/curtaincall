@@ -1,0 +1,120 @@
+package io.github.kanabig.curtaincall.demobot.service;
+
+import io.github.kanabig.curtaincall.common.web.error.BusinessException;
+import io.github.kanabig.curtaincall.demobot.client.ApiResponse;
+import io.github.kanabig.curtaincall.demobot.client.GatewayClient;
+import io.github.kanabig.curtaincall.demobot.config.DemoBotProperties;
+import io.github.kanabig.curtaincall.demobot.error.PracticeErrorCode;
+import io.github.kanabig.curtaincall.demobot.error.UpstreamErrorCode;
+import java.time.Clock;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import tools.jackson.databind.JsonNode;
+
+/** 연습 회차 생성·삭제와 좌석 맵 조회. 관리자 계정으로 gateway의 관리 경로를 부른다. */
+@Service
+public class PracticeSessions {
+
+    private static final Logger log = LoggerFactory.getLogger(PracticeSessions.class);
+
+    private final GatewayClient gateway;
+    private final DemoBotProperties properties;
+    private final Clock clock;
+    private volatile String adminToken;
+    private volatile Instant adminTokenExpiresAt = Instant.EPOCH;
+
+    public PracticeSessions(GatewayClient gateway, DemoBotProperties properties, Clock clock) {
+        this.gateway = gateway;
+        this.properties = properties;
+        this.clock = clock;
+    }
+
+    /** 만든 회차. {@code replacedSessionId}는 같은 소유자의 이전 연습 회차다. */
+    public record Created(long sessionId, Instant expiresAt, Long replacedSessionId) {}
+
+    public Created create(long performanceId, long ownerUserId, int seatLimit, Instant saleOpenAt) {
+        Map<String, Object> body = new HashMap<>();
+        body.put("performanceId", performanceId);
+        body.put("ownerUserId", ownerUserId);
+        body.put("seatLimit", seatLimit);
+        body.put("saleOpenAt", saleOpenAt.toString());
+        body.put("admissionPerSecond", properties.admissionPerSecond());
+        body.put("maxActiveUsers", properties.maxActiveUsers());
+
+        ApiResponse response = gateway.createPracticeSession(adminToken(), body);
+        if (response.status() == 401) {
+            adminTokenExpiresAt = Instant.EPOCH;
+            response = gateway.createPracticeSession(adminToken(), body);
+        }
+        if (!response.ok()) {
+            throw upstream(response);
+        }
+        JsonNode json = response.body();
+        JsonNode replaced = json.path("replacedSessionId");
+        return new Created(
+                json.path("sessionId").asLong(),
+                Instant.parse(json.path("practice").path("expiresAt").asString()),
+                replaced.isNull() || replaced.isMissingNode() ? null : replaced.asLong());
+    }
+
+    public void delete(long sessionId) {
+        ApiResponse response = gateway.deletePracticeSession(adminToken(), sessionId);
+        if (!response.ok() && response.status() != 404) {
+            log.warn("연습 회차 {} 삭제 실패: {} {}", sessionId, response.status(), response.code());
+        }
+    }
+
+    /** 회차의 좌석. 구역은 처음 나온 순서가 앞쪽이다. */
+    public List<SeatInfo> seats(long sessionId) {
+        ApiResponse response = gateway.seatMap(sessionId);
+        if (!response.ok() || response.body() == null || !response.body().isArray()) {
+            throw new BusinessException(PracticeErrorCode.PRACTICE_UNAVAILABLE, "좌석 배치를 읽지 못했다");
+        }
+        Map<String, Integer> ranks = new HashMap<>();
+        List<SeatInfo> seats = new ArrayList<>();
+        for (JsonNode seat : response.body()) {
+            int rank = ranks.computeIfAbsent(seat.path("section").asString(""), key -> ranks.size());
+            seats.add(new SeatInfo(seat.path("seatId").asLong(), rank));
+        }
+        return seats;
+    }
+
+    private synchronized String adminToken() {
+        if (adminToken != null && adminTokenExpiresAt.minusSeconds(60).isAfter(clock.instant())) {
+            return adminToken;
+        }
+        if (properties.adminEmail().isBlank() || properties.adminPassword().isBlank()) {
+            throw new BusinessException(PracticeErrorCode.PRACTICE_UNAVAILABLE, "관리자 계정이 설정되지 않았다");
+        }
+        ApiResponse login = gateway.login(properties.adminEmail(), properties.adminPassword());
+        if (!login.ok()) {
+            log.warn("관리자 로그인 실패: {} {}", login.status(), login.code());
+            throw new BusinessException(PracticeErrorCode.PRACTICE_UNAVAILABLE, "관리자 로그인에 실패했다");
+        }
+        adminToken = login.text("accessToken");
+        adminTokenExpiresAt =
+                clock.instant().plusSeconds(login.body().path("expiresIn").asLong(1800));
+        return adminToken;
+    }
+
+    /** event가 거절한 사유를 그대로 전한다(공연 미등록 409 등). 응답을 못 받았으면 503. */
+    private static BusinessException upstream(ApiResponse response) {
+        if (response.ioError() || response.status() >= 500 && response.code() == null) {
+            return new BusinessException(PracticeErrorCode.PRACTICE_UNAVAILABLE, "연습 회차를 만들지 못했다");
+        }
+        HttpStatus status = HttpStatus.resolve(response.status());
+        String code = response.code() == null ? "UPSTREAM_ERROR" : response.code();
+        String detail = response.text("detail");
+        return new BusinessException(
+                new UpstreamErrorCode(
+                        code, status == null ? HttpStatus.BAD_GATEWAY : status, detail == null ? code : detail),
+                detail == null ? code : detail);
+    }
+}

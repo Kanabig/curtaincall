@@ -61,7 +61,7 @@ class GatewayAuthTests {
     @DynamicPropertySource
     static void routes(DynamicPropertyRegistry registry) {
         String url = "http://localhost:" + STUB.getAddress().getPort();
-        for (String name : new String[] {"USER", "EVENT", "QUEUE", "RESERVATION", "SEARCH_ASSIST"}) {
+        for (String name : new String[] {"USER", "EVENT", "QUEUE", "RESERVATION", "SEARCH_ASSIST", "DEMO_BOT"}) {
             registry.add(name + "_SERVICE_URL", () -> url);
         }
     }
@@ -96,6 +96,23 @@ class GatewayAuthTests {
                 .jsonPath("$.code")
                 .isEqualTo("UNAUTHORIZED");
         assertThat(RECEIVED).isEmpty();
+    }
+
+    @Test
+    @DisplayName("연습 경로는 로그인 사용자만 쓰고, 사용자 ID를 demo-bot에 넘긴다")
+    void practiceRequiresLogin() {
+        client.get().uri("/api/v1/practice/config").exchange().expectStatus().isUnauthorized();
+        assertThat(RECEIVED).isEmpty();
+
+        String token = token("7", "USER", Instant.now(), Instant.now().plusSeconds(600), SECRET);
+        client.post()
+                .uri("/api/v1/practice")
+                .headers(h -> h.setBearerAuth(token))
+                .header("X-User-Id", "1")
+                .exchange()
+                .expectStatus()
+                .isOk();
+        assertThat(RECEIVED.get("/api/v1/practice")).containsEntry("x-user-id", "7");
     }
 
     @Test
@@ -469,7 +486,7 @@ class GatewayAuthTests {
         assertThat(output.getOut()).doesNotContain("secret=abc").doesNotContain(token);
     }
 
-    private static String token(String sub, String role, Instant issuedAt, Instant expiresAt, String secret) {
+    static String token(String sub, String role, Instant issuedAt, Instant expiresAt, String secret) {
         NimbusJwtEncoder encoder = new NimbusJwtEncoder(
                 new ImmutableSecret<>(new SecretKeySpec(secret.getBytes(StandardCharsets.UTF_8), "HmacSHA256")));
         JwtClaimsSet.Builder claims = JwtClaimsSet.builder()
