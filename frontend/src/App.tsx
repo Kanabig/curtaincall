@@ -1,6 +1,5 @@
 import { Route, Routes } from 'react-router-dom'
 import { BottomNav, TopNav } from './components/Nav'
-import { PracticeBanner } from './components/PracticeBanner'
 import AdminPage from './pages/AdminPage'
 import CheckoutPage from './pages/CheckoutPage'
 import HomePage from './pages/HomePage'
@@ -9,8 +8,6 @@ import MyPage from './pages/MyPage'
 import { ResultPanel } from './components/ResultPanel'
 import PerformanceDetailPage from './pages/PerformanceDetailPage'
 import OrderPage from './pages/OrderPage'
-import PracticeResultPage from './pages/PracticeResultPage'
-import PracticeStartPage from './pages/PracticeStartPage'
 import PerformanceListPage from './pages/PerformanceListPage'
 import QueuePage from './pages/QueuePage'
 import ReservationListPage from './pages/ReservationListPage'
@@ -21,14 +18,11 @@ export default function App() {
   return (
     <>
       <TopNav />
-      <PracticeBanner />
       <main>
         <Routes>
           <Route path="/" element={<HomePage />} />
           <Route path="/performances" element={<PerformanceListPage />} />
           <Route path="/performances/:id" element={<PerformanceDetailPage />} />
-          <Route path="/performances/:id/practice" element={<PracticeStartPage />} />
-          <Route path="/practice/:practiceId" element={<PracticeResultPage />} />
           <Route path="/admin/*" element={<AdminPage />} />
           <Route path="/sessions/:sessionId/queue" element={<QueuePage />} />
           <Route path="/sessions/:sessionId/seats" element={<SeatPage />} />

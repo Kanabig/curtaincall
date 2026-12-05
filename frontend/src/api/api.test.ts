@@ -33,9 +33,9 @@ describe('api.practice', () => {
   afterEach(() => vi.unstubAllGlobals())
 
   it('시작은 공연 ID와 설정을 한 본문으로 보낸다', async () => {
-    await api.practice.start(3, { bots: 100, seats: 200, countdownSeconds: 30, reaction: 'FAST' })
+    await api.practice.start(3, { bots: 100, countdownSeconds: 30, reaction: 'FAST' })
     expect(calls[0]).toMatchObject({ url: '/api/v1/practice', method: 'POST' })
-    expect(JSON.parse(calls[0].body!)).toEqual({ performanceId: 3, bots: 100, seats: 200, countdownSeconds: 30, reaction: 'FAST' })
+    expect(JSON.parse(calls[0].body!)).toEqual({ performanceId: 3, bots: 100, countdownSeconds: 30, reaction: 'FAST' })
   })
   it('설정·결과 조회와 종료 경로', async () => {
     await api.practice.config()
