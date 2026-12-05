@@ -12,7 +12,7 @@ import java.time.Instant;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
-/** [USR-1, USR-4] 회원. 이메일은 소문자로 정규화한 값이다. */
+/** [USR-1, USR-4, USR-5] 회원. 이메일은 소문자로 정규화한 값이다. 게스트는 이메일·비밀번호 해시가 null이다. */
 @Entity
 @Table(name = "users")
 public class User {
@@ -22,10 +22,10 @@ public class User {
     @Column(name = "user_id")
     private Long id;
 
-    @Column(nullable = false, updatable = false, length = 254)
+    @Column(updatable = false, length = 254)
     private String email;
 
-    @Column(name = "password_hash", nullable = false, length = 60)
+    @Column(name = "password_hash", length = 60)
     private String passwordHash;
 
     @Column(nullable = false, length = 50)
@@ -39,6 +39,10 @@ public class User {
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
+    /** 게스트의 마지막 활동 시각(발급·재발급). 일반 회원은 쓰지 않는다. */
+    @Column(name = "last_active_at")
+    private Instant lastActiveAt;
+
     protected User() {}
 
     public User(String email, String passwordHash, String name, Role role, Instant createdAt) {
@@ -47,6 +51,10 @@ public class User {
         this.name = name;
         this.role = role;
         this.createdAt = createdAt;
+    }
+
+    public void markActive(Instant at) {
+        this.lastActiveAt = at;
     }
 
     public Long getId() {
@@ -67,6 +75,10 @@ public class User {
 
     public Role getRole() {
         return role;
+    }
+
+    public Instant getLastActiveAt() {
+        return lastActiveAt;
     }
 
     public Instant getCreatedAt() {

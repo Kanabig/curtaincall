@@ -46,3 +46,7 @@ curtaincall:
     admin:
       email: ${CURTAINCALL_ADMIN_EMAIL:}
       password: ${CURTAINCALL_ADMIN_PASSWORD:}
+    guest:
+      # 마지막 활동(입장·토큰 재발급) 뒤 이 기간이 지난 게스트를 정리한다(USR-5)
+      inactive-after: ${GUEST_INACTIVE_AFTER:14d}
+      cleanup-cron: "0 30 4 * * *"

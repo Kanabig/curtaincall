@@ -2,6 +2,7 @@ package io.github.kanabig.curtaincall.user.service;
 
 import io.github.kanabig.curtaincall.common.web.error.BusinessException;
 import io.github.kanabig.curtaincall.common.web.metrics.MetricNames;
+import io.github.kanabig.curtaincall.user.dto.GuestRequest;
 import io.github.kanabig.curtaincall.user.dto.LoginRequest;
 import io.github.kanabig.curtaincall.user.dto.TokenResponse;
 import io.github.kanabig.curtaincall.user.entity.User;
@@ -13,7 +14,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 
-/** [USR-2, USR-3] 로그인, refresh token 회전(재사용 감지 포함), 로그아웃. 트랜잭션은 조회뿐이라 Repository 호출 단위로 충분하다. */
+/** [USR-2, USR-3, USR-5] 로그인, 게스트 입장, refresh token 회전(재사용 감지 포함), 로그아웃. 트랜잭션은 조회뿐이라 Repository 호출 단위로 충분하다. */
 @Service
 public class AuthService {
 
@@ -23,6 +24,7 @@ public class AuthService {
     private final String dummyHash;
 
     private final UserRepository repository;
+    private final UserService userService;
     private final PasswordEncoder passwordEncoder;
     private final AccessTokenIssuer accessTokenIssuer;
     private final RefreshTokenStore refreshTokens;
@@ -30,11 +32,13 @@ public class AuthService {
 
     public AuthService(
             UserRepository repository,
+            UserService userService,
             PasswordEncoder passwordEncoder,
             AccessTokenIssuer accessTokenIssuer,
             RefreshTokenStore refreshTokens,
             MeterRegistry meters) {
         this.repository = repository;
+        this.userService = userService;
         this.passwordEncoder = passwordEncoder;
         this.accessTokenIssuer = accessTokenIssuer;
         this.refreshTokens = refreshTokens;
@@ -51,6 +55,11 @@ public class AuthService {
             throw new BusinessException(UserErrorCode.INVALID_CREDENTIALS);
         }
         return issueTokens(user);
+    }
+
+    /** [USR-5] 닉네임만으로 GUEST 계정을 만들고 토큰을 발급한다. BCrypt를 쓰지 않는다. */
+    public TokenResponse guest(GuestRequest request) {
+        return issueTokens(userService.createGuest(request.nickname()));
     }
 
     /**
@@ -80,6 +89,7 @@ public class AuthService {
             refreshTokens.revoke(rotation.newToken());
             throw new BusinessException(UserErrorCode.INVALID_REFRESH_TOKEN);
         }
+        userService.touchGuest(user.getId());
         return new TokenResponse(
                 accessTokenIssuer.issue(user), rotation.newToken(), accessTokenIssuer.expiresInSeconds());
     }

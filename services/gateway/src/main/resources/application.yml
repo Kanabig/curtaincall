@@ -70,6 +70,10 @@ curtaincall:
     ip-poll:
       rate-per-second: ${RATE_LIMIT_IP_POLL_PER_SECOND:100}
       burst: ${RATE_LIMIT_IP_POLL_BURST:200}
+    # 게스트 발급(POST /api/v1/auth/guest)만 따로 센다. 발급마다 사용자 행이 생기므로 일반 요청보다 낮게 두되, 같은 공유기 뒤 여러 명이 연달아 들어올 수 있어 burst는 넉넉히 둔다
+    ip-guest:
+      rate-per-second: ${RATE_LIMIT_IP_GUEST_PER_SECOND:0.5}
+      burst: ${RATE_LIMIT_IP_GUEST_BURST:30}
     user:
       rate-per-second: ${RATE_LIMIT_USER_PER_SECOND:10}
       burst: ${RATE_LIMIT_USER_BURST:20}

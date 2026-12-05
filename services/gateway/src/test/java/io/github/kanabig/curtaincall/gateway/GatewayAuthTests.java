@@ -243,6 +243,7 @@ class GatewayAuthTests {
         client.post().uri("/api/v1/users").exchange().expectStatus().isOk();
         client.post().uri("/api/v1/auth/refresh").exchange().expectStatus().isOk();
         client.post().uri("/api/v1/auth/logout").exchange().expectStatus().isOk();
+        client.post().uri("/api/v1/auth/guest").exchange().expectStatus().isOk();
         client.get()
                 .uri("/api/v1/performances?genre=MUSICAL")
                 .exchange()
@@ -275,6 +276,36 @@ class GatewayAuthTests {
         client.post().uri("/api/v1/performances").exchange().expectStatus().isUnauthorized();
         client.get().uri("/api/v1/reservations").exchange().expectStatus().isUnauthorized();
         assertThat(RECEIVED).isEmpty();
+    }
+
+    @Test
+    @DisplayName("[USR-5] GUEST 토큰은 예매 경로를 통과하고 관리자·연습 경로는 403")
+    void guestRole() {
+        String guest = token("21", "GUEST", Instant.now(), Instant.now().plusSeconds(600), SECRET);
+
+        client.get()
+                .uri("/api/v1/reservations")
+                .headers(h -> h.setBearerAuth(guest))
+                .exchange()
+                .expectStatus()
+                .isOk();
+        assertThat(RECEIVED.get("/api/v1/reservations"))
+                .containsEntry("x-user-id", "21")
+                .containsEntry("x-user-role", "GUEST");
+
+        client.post()
+                .uri("/api/v1/admin/performances")
+                .headers(h -> h.setBearerAuth(guest))
+                .exchange()
+                .expectStatus()
+                .isForbidden();
+        client.post()
+                .uri("/api/v1/practice")
+                .headers(h -> h.setBearerAuth(guest))
+                .exchange()
+                .expectStatus()
+                .isForbidden();
+        assertThat(RECEIVED).doesNotContainKeys("/api/v1/admin/performances", "/api/v1/practice");
     }
 
     @Test

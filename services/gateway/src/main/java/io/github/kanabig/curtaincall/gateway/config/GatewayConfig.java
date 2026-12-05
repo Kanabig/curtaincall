@@ -57,7 +57,9 @@ public class GatewayConfig {
     /** sub와 role이 없는 토큰은 서명이 맞아도 받지 않는다. 서비스는 이 두 헤더를 그대로 믿는다. */
     private OAuth2TokenValidatorResult hasUserIdAndRole(Jwt jwt) {
         String role = jwt.getClaimAsString("role");
-        if (jwt.getSubject() != null && !jwt.getSubject().isBlank() && ("USER".equals(role) || "ADMIN".equals(role))) {
+        if (jwt.getSubject() != null
+                && !jwt.getSubject().isBlank()
+                && ("USER".equals(role) || "ADMIN".equals(role) || "GUEST".equals(role))) {
             return OAuth2TokenValidatorResult.success();
         }
         return OAuth2TokenValidatorResult.failure(new OAuth2Error("invalid_token", "sub 또는 role 클레임이 올바르지 않다", null));

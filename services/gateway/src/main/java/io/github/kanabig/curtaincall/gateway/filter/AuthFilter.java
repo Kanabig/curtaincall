@@ -44,10 +44,11 @@ public class AuthFilter implements GlobalFilter, Ordered {
     /** 시연용 연습 봇은 관리자만 쓴다. */
     private static final PathPattern PRACTICE = pattern("/api/v1/practice/**");
 
-    /** 로그인 없이 부를 수 있는 API. 가입·로그인·재발급, 공연 조회, 검색 보조. */
+    /** 로그인 없이 부를 수 있는 API. 가입·로그인·게스트 입장·재발급, 공연 조회, 검색 보조. */
     private static final List<PublicRoute> PUBLIC_ROUTES = List.of(
             new PublicRoute(HttpMethod.POST, "/api/v1/users"),
             new PublicRoute(HttpMethod.POST, "/api/v1/auth/login"),
+            new PublicRoute(HttpMethod.POST, "/api/v1/auth/guest"),
             new PublicRoute(HttpMethod.POST, "/api/v1/auth/refresh"),
             new PublicRoute(HttpMethod.POST, "/api/v1/auth/logout"),
             new PublicRoute(HttpMethod.GET, "/api/v1/performances"),
