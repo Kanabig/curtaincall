@@ -13,7 +13,7 @@ import org.springframework.context.annotation.Configuration;
 public class MockPgConfig {
 
     @ConfigurationProperties("mock-pg")
-    public record Properties(long timeoutHangMs) {}
+    public record Properties(long timeoutHangMs, long defaultDelayMs) {}
 
     @Bean
     Clock clock() {

@@ -3,7 +3,10 @@ package io.github.kanabig.curtaincall.mockpg;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import io.github.kanabig.curtaincall.mockpg.config.MockPgConfig;
+import io.github.kanabig.curtaincall.mockpg.dto.FaultSettings;
 import io.github.kanabig.curtaincall.mockpg.entity.Transaction;
+import io.github.kanabig.curtaincall.mockpg.service.FaultService;
 import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -288,5 +291,17 @@ class MockPgTests {
                         + "\",\"amount\":10000,\"cardToken\":\"tok_approve\"}"))
                 .build();
         return HttpClient.newHttpClient().send(request, HttpResponse.BodyHandlers.ofString());
+    }
+
+    @Test
+    @DisplayName("default-delay-ms를 주면 장애 주입을 초기화해도 그 지연으로 돌아온다")
+    void resetReturnsToDefaultDelay() {
+        FaultService service = new FaultService(new java.util.Random(), new MockPgConfig.Properties(1500, 3000));
+
+        service.replace(new FaultSettings(10, 0, 0, 0));
+        FaultSettings reset = service.reset();
+
+        assertThat(reset.delayMs()).isEqualTo(3000);
+        assertThat(service.get()).isEqualTo(new FaultSettings(3000, 0, 0, 0));
     }
 }

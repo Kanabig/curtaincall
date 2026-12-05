@@ -16,13 +16,16 @@ public class FaultService {
 
     private static final Logger log = LoggerFactory.getLogger(FaultService.class);
 
-    private final AtomicReference<FaultSettings> settings = new AtomicReference<>(FaultSettings.NONE);
+    private final AtomicReference<FaultSettings> settings;
+    private final FaultSettings defaults;
     private final RandomGenerator random;
     private final long timeoutHangMs;
 
     public FaultService(RandomGenerator random, MockPgConfig.Properties properties) {
         this.random = random;
         this.timeoutHangMs = properties.timeoutHangMs();
+        this.defaults = new FaultSettings(properties.defaultDelayMs(), 0, 0, 0);
+        this.settings = new AtomicReference<>(defaults);
     }
 
     public FaultSettings get() {
@@ -36,7 +39,7 @@ public class FaultService {
     }
 
     public FaultSettings reset() {
-        return replace(FaultSettings.NONE);
+        return replace(defaults);
     }
 
     /** 승인 처리 전에 적용하는 장애: 지연 → 타임아웃(응답 없이 대기) → 실패. 이 단계에서 걸리면 거래는 기록되지 않는다. */
