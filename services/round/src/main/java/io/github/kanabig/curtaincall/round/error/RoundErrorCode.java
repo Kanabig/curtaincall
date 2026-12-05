@@ -4,7 +4,8 @@ import io.github.kanabig.curtaincall.common.web.error.ErrorCode;
 import org.springframework.http.HttpStatus;
 
 public enum RoundErrorCode implements ErrorCode {
-    ROUND_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "라운드를 준비하지 못했다");
+    ROUND_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "라운드를 준비하지 못했다"),
+    NOT_JOINED(HttpStatus.CONFLICT, "대기실에 참가하지 않았다. 먼저 참가한다");
 
     private final HttpStatus status;
     private final String message;

@@ -68,6 +68,10 @@ class BotRunner implements Runnable {
                 return;
             }
             waitUntilOpen();
+            if (!awaitBotLimit() || index > run.botLimit) {
+                // 참가한 사용자 수만큼 봇을 덜어 냈다
+                return;
+            }
             try {
                 play(token);
             } finally {
@@ -103,6 +107,17 @@ class BotRunner implements Runnable {
         long wait = Duration.between(clock.instant(), run.saleOpenAt).toMillis();
         long jitter = ThreadLocalRandom.current().nextLong(0, run.reaction.intervalMillis() + 1);
         sleep(Math.max(0, wait) + jitter);
+    }
+
+    /** 엔진이 봇 수를 정할 때까지 잠깐 기다린다. 멈췄으면 false. */
+    private boolean awaitBotLimit() {
+        while (!run.botLimitFixed) {
+            if (run.stopped) {
+                return false;
+            }
+            sleep(20);
+        }
+        return true;
     }
 
     private void play(String token) {

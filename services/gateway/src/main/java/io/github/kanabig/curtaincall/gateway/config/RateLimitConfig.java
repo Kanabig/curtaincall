@@ -23,6 +23,9 @@ public class RateLimitConfig {
     private static final PathPattern QUEUE_POLL =
             PathPatternParser.defaultInstance.parse("/api/v1/queue/sessions/{sessionId}/entries/me");
 
+    private static final PathPattern LOBBY_HEARTBEAT =
+            PathPatternParser.defaultInstance.parse("/api/v1/rounds/lobby/heartbeat");
+
     private static final PathPattern GUEST_ISSUE = PathPatternParser.defaultInstance.parse("/api/v1/auth/guest");
 
     @Bean
@@ -32,7 +35,7 @@ public class RateLimitConfig {
                 "ip",
                 Ordered.HIGHEST_PRECEDENCE + 5,
                 properties.ip(),
-                exchange -> isQueuePoll(exchange) || isGuestIssue(exchange)
+                exchange -> isQueuePoll(exchange) || isGuestIssue(exchange) || isLobbyHeartbeat(exchange)
                         ? null
                         : ClientIp.resolve(exchange.getRequest(), properties.trustForwardedFor()),
                 limiter,
@@ -70,6 +73,28 @@ public class RateLimitConfig {
                 limiter,
                 problems,
                 meters);
+    }
+
+    /** 대기실 참가 확인 전용 IP 한도. 키가 "ip:lobby:<IP>"라 일반 IP 버킷과 섞이지 않는다. */
+    @Bean
+    RateLimitFilter ipLobbyRateLimitFilter(
+            RateLimitProperties properties, TokenBucketLimiter limiter, ProblemWriter problems, MeterRegistry meters) {
+        return new RateLimitFilter(
+                "ip:lobby",
+                Ordered.HIGHEST_PRECEDENCE + 8,
+                properties.ipLobby(),
+                exchange -> isLobbyHeartbeat(exchange)
+                        ? ClientIp.resolve(exchange.getRequest(), properties.trustForwardedFor())
+                        : null,
+                limiter,
+                problems,
+                meters);
+    }
+
+    /** POST /api/v1/rounds/lobby/heartbeat. */
+    private static boolean isLobbyHeartbeat(ServerWebExchange exchange) {
+        return HttpMethod.POST.equals(exchange.getRequest().getMethod())
+                && LOBBY_HEARTBEAT.matches(exchange.getRequest().getPath().pathWithinApplication());
     }
 
     /** POST /api/v1/auth/guest. */

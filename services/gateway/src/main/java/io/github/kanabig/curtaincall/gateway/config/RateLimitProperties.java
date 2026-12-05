@@ -10,6 +10,7 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  * @param ip IP별 토큰 버킷. 대기열 순번 조회(폴링)는 제외한다
  * @param ipPoll 대기열 순번 조회(폴링)만 따로 세는 IP별 토큰 버킷. 같은 공유기 뒤 사용자들의 폴링이 예매 요청의 IP 한도를 쓰지 않게 나눈다
  * @param ipGuest 게스트 발급(POST /api/v1/auth/guest)만 따로 세는 IP별 토큰 버킷. 발급마다 사용자 행이 생기므로 일반 요청보다 훨씬 낮게 둔다
+ * @param ipLobby 대기실 참가 확인(POST /api/v1/rounds/lobby/heartbeat)만 따로 세는 IP별 토큰 버킷. 화면이 주기적으로 부르므로 같은 공유기 뒤 사용자가 일반 IP 한도를 쓰지 않게 나눈다
  * @param user 계정별 토큰 버킷
  * @param timeout Redis 호출 제한 시간. 넘으면 통과시킨다
  * @param circuitOpen Redis 호출이 실패한 뒤 이 시간 동안은 호출하지 않고 통과시킨다. 장애 중 요청마다 타임아웃을 기다리지 않게 한다
@@ -20,6 +21,7 @@ public record RateLimitProperties(
         @DefaultValue Bucket ip,
         @DefaultValue Bucket ipPoll,
         @DefaultValue Bucket ipGuest,
+        @DefaultValue Bucket ipLobby,
         @DefaultValue Bucket user,
         @DefaultValue("250ms") Duration timeout,
         @DefaultValue("2s") Duration circuitOpen,

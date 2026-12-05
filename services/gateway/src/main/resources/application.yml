@@ -32,6 +32,10 @@ spring:
               uri: ${RESERVATION_SERVICE_URL:http://reservation:8084}
               predicates:
                 - Path=/api/v1/sessions/{id}/seat-status,/api/v1/sessions/{id}/holds,/api/v1/holds/**,/api/v1/orders/**,/api/v1/reservations/**
+            - id: round
+              uri: ${ROUND_SERVICE_URL:http://round:8088}
+              predicates:
+                - Path=/api/v1/rounds/**
             - id: search-assist
               uri: ${SEARCH_ASSIST_SERVICE_URL:http://search-assist:8087}
               predicates:
@@ -69,6 +73,10 @@ curtaincall:
     ip-guest:
       rate-per-second: ${RATE_LIMIT_IP_GUEST_PER_SECOND:0.5}
       burst: ${RATE_LIMIT_IP_GUEST_BURST:30}
+    # 대기실 참가 확인(heartbeat)만 따로 센다. 사용자마다 10초 안팎으로 부르므로 같은 공유기 뒤 수십 명이 쓸 수 있는 값
+    ip-lobby:
+      rate-per-second: ${RATE_LIMIT_IP_LOBBY_PER_SECOND:20}
+      burst: ${RATE_LIMIT_IP_LOBBY_BURST:60}
     user:
       rate-per-second: ${RATE_LIMIT_USER_PER_SECOND:10}
       burst: ${RATE_LIMIT_USER_BURST:20}

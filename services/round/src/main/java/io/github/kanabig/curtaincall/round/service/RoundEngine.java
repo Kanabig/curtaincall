@@ -3,6 +3,7 @@ package io.github.kanabig.curtaincall.round.service;
 import io.github.kanabig.curtaincall.round.config.RoundProperties;
 import io.github.kanabig.curtaincall.round.domain.Phase;
 import io.github.kanabig.curtaincall.round.domain.Round;
+import io.github.kanabig.curtaincall.round.repository.LobbyRepository;
 import io.github.kanabig.curtaincall.round.repository.RoundRepository;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Clock;
@@ -34,6 +35,8 @@ public class RoundEngine {
     private final RoundProperties properties;
     private final RoundRepository rounds;
     private final RoundSessions sessions;
+    private final LobbyService lobby;
+    private final LobbyRepository participants;
     private final BotSwarm swarm;
     private final Clock clock;
     private final MeterRegistry meters;
@@ -41,17 +44,22 @@ public class RoundEngine {
     private final Map<Long, RoundRun> runs = new ConcurrentHashMap<>();
     private volatile Instant nextCreateAt = Instant.EPOCH;
     private volatile boolean unconfiguredLogged;
+    private volatile boolean idle;
 
     public RoundEngine(
             RoundProperties properties,
             RoundRepository rounds,
             RoundSessions sessions,
+            LobbyService lobby,
+            LobbyRepository participants,
             BotSwarm swarm,
             Clock clock,
             MeterRegistry meters) {
         this.properties = properties;
         this.rounds = rounds;
         this.sessions = sessions;
+        this.lobby = lobby;
+        this.participants = participants;
         this.swarm = swarm;
         this.clock = clock;
         this.meters = meters;
@@ -113,6 +121,7 @@ public class RoundEngine {
                 if (rounds.isDue(round.id()) && rounds.end(round.id(), Phase.RESULT, COMPLETED)) {
                     count(Phase.RESULT, Phase.ENDED);
                     log.info("라운드 종료 round={}", round.id());
+                    participants.purge(properties.lobby().retention().toMillis());
                 }
             }
             case ENDED -> {}
@@ -122,6 +131,18 @@ public class RoundEngine {
     private void startNext() {
         if (clock.instant().isBefore(nextCreateAt)) {
             return;
+        }
+        if (lobby.participants() == 0) {
+            // 유휴. 참가자가 생기면 다음 tick에 대기실이 열린다
+            if (!idle) {
+                idle = true;
+                log.info("참가자가 없어 순환을 멈춘다");
+            }
+            return;
+        }
+        if (idle) {
+            idle = false;
+            log.info("참가자가 들어와 순환을 다시 시작한다");
         }
         Optional<Round> created =
                 rounds.createWaiting(millis(properties.phases().waiting()));
@@ -158,12 +179,27 @@ public class RoundEngine {
             run = runs.get(id);
         }
         if (due) {
+            if (run != null) {
+                fixBotLimit(run);
+            }
             if (run == null) {
                 toResult(current, Phase.WAITING, ABORTED);
             } else if (rounds.transitionToOpen(id, millis(properties.phases().open()))) {
                 count(Phase.WAITING, Phase.OPEN);
                 log.info("라운드 오픈 round={} session={}", id, current.sessionId());
             }
+        }
+    }
+
+    /**
+     * 대기실이 끝날 때의 참가 사용자 수로 봇 수를 정한다. 봇 수 = max(0, 목표 경쟁자 수 - 참가자 수). 한 번 정하면 다시 바꾸지 않는다(tick이 반복돼도 전이 전 값이 그대로다).
+     */
+    private void fixBotLimit(RoundRun run) {
+        if (!run.botLimitFixed) {
+            int people = lobby.participants();
+            run.botLimit = Math.max(0, run.bots - people);
+            run.botLimitFixed = true;
+            log.info("봇 수 결정 round={} participants={} bots={}", run.roundId, people, run.botLimit);
         }
     }
 

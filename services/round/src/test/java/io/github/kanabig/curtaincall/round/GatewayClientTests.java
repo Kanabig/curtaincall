@@ -27,7 +27,8 @@ class GatewayClientTests {
                 null,
                 null,
                 null,
-                new RoundProperties.Bot(0.2, 10, 8, 3, "tok_approve"));
+                new RoundProperties.Bot(0.2, 10, 8, 3, "tok_approve"),
+                null);
         return new GatewayClient(HttpClient.newHttpClient(), new ObjectMapper(), properties);
     }
 

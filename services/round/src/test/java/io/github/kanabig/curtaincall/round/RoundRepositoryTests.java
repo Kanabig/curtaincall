@@ -5,8 +5,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import io.github.kanabig.curtaincall.round.config.RoundProperties;
 import io.github.kanabig.curtaincall.round.domain.Phase;
 import io.github.kanabig.curtaincall.round.domain.Round;
+import io.github.kanabig.curtaincall.round.repository.LobbyRepository;
 import io.github.kanabig.curtaincall.round.repository.RoundRepository;
 import io.github.kanabig.curtaincall.round.service.BotSwarm;
+import io.github.kanabig.curtaincall.round.service.LobbyService;
 import io.github.kanabig.curtaincall.round.service.RoundEngine;
 import io.github.kanabig.curtaincall.round.service.RoundSessions;
 import io.github.kanabig.curtaincall.testsupport.TestContainersConfig;
@@ -75,11 +77,18 @@ class RoundRepositoryTests {
     BotSwarm swarm;
 
     @Autowired
+    LobbyService lobbyService;
+
+    @Autowired
+    LobbyRepository lobbyRepository;
+
+    @Autowired
     JdbcTemplate jdbc;
 
     @BeforeEach
     void clean() {
         jdbc.update("DELETE FROM round");
+        jdbc.update("DELETE FROM lobby_participant");
     }
 
     private <T> List<T> concurrently(int threads, Callable<T> task) throws Exception {
@@ -152,8 +161,17 @@ class RoundRepositoryTests {
                 p.showOffset(),
                 p.createRetryDelay(),
                 p.minLead(),
-                p.bot());
-        return new RoundEngine(live, rounds, sessions, swarm, Clock.systemUTC(), new SimpleMeterRegistry());
+                p.bot(),
+                p.lobby());
+        return new RoundEngine(
+                live,
+                rounds,
+                sessions,
+                lobbyService,
+                lobbyRepository,
+                swarm,
+                Clock.systemUTC(),
+                new SimpleMeterRegistry());
     }
 
     @Test
@@ -175,6 +193,7 @@ class RoundRepositoryTests {
         jdbc.update(
                 "UPDATE round SET phase_ends_at = TIMESTAMPADD(SECOND, -1, CURRENT_TIMESTAMP(6)) WHERE id = ?",
                 round.id());
+        lobbyRepository.join(1);
         RoundEngine engine = restarted();
         engine.tick();
         assertThat(rounds.find(round.id()).orElseThrow().phase()).isEqualTo(Phase.ENDED);
