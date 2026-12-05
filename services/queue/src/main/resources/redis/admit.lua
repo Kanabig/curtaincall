@@ -80,4 +80,8 @@ while need > 0 and dropped < dropLimit do
     end
   end
 end
+-- 기록 키가 만료된 뒤에 입장 기록이 새로 만든 키가 TTL 없이 남지 않게 한다
+if admitted > 0 and redis.call('TTL', KEYS[6]) == -1 then
+  redis.call('EXPIRE', KEYS[6], 86400)
+end
 return {1, admitted, active + admitted, dropped, reclaimed}
