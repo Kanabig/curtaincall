@@ -25,7 +25,7 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import tools.jackson.databind.JsonNode;
 
-/** 가짜 gateway를 상대로 연습 한 번을 끝까지 돌린다. 봇이 공개 경로만 쓰는지, 충돌과 초과 판매 검사가 맞는지 본다. */
+/** [PRA-2] 가짜 gateway를 상대로 연습 한 번을 끝까지 돌린다. 봇이 공개 경로만 쓰는지, 충돌과 초과 판매 검사가 맞는지 본다. */
 @AutoConfigureTestRestTemplate
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
