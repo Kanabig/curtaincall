@@ -11,10 +11,10 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
-/** 키 없이 기동하면 fixture로 공연과 시설을 한 번 적재한다. 데이터가 이미 있으면 건드리지 않는다. 실패해도 기동은 계속한다. */
+/** 키가 없고 {@code curtaincall.kopis.bootstrap=true}로 켠 경우에만 fixture로 공연과 시설을 기동 때 한 번 적재한다. 기본값은 꺼짐이다. 데이터가 이미 있으면 건드리지 않는다. 실패해도 기동은 계속한다. */
 @Component
 @ConditionalOnExpression(KopisModes.FIXTURE)
-@ConditionalOnProperty(name = "curtaincall.kopis.bootstrap", havingValue = "true", matchIfMissing = true)
+@ConditionalOnProperty(name = "curtaincall.kopis.bootstrap", havingValue = "true")
 public class FixtureBootstrap implements ApplicationRunner {
 
     private static final Logger log = LoggerFactory.getLogger(FixtureBootstrap.class);

@@ -21,6 +21,8 @@ K6_IMAGE="grafana/k6:2.4.0"
 
 cd "$(dirname "$0")/../.."
 set -a; . ./.env; set +a
+# 측정은 샘플 공연(PF305718)을 등록하므로 기동 때 적재를 켠다(기본값은 꺼짐)
+export KOPIS_BOOTSTRAP=true
 # 이미지를 커밋 SHA로 태그해 다른 프로젝트의 빌드에 덮어써지지 않게 한다. 작업 트리가 더럽거나 추적하지 않는 소스가 있으면 SHA와 이미지가 어긋나므로 멈춘다
 if [ -n "$(git status --porcelain --untracked-files=no)" ] && [ "${ALLOW_DIRTY:-0}" != "1" ]; then
     echo "작업 트리에 커밋하지 않은 변경이 있다. 커밋하거나 ALLOW_DIRTY=1로 실행한다" >&2; exit 1

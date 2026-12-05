@@ -41,7 +41,8 @@ docker compose up -d --build --wait
 - 브라우저에서 http://localhost:5173 을 연다.
 - 메일은 외부로 나가지 않고 Mailpit(http://localhost:8025)에 쌓인다.
 - 서비스 지표는 Grafana(http://localhost:3000, admin / `.env`의 `GRAFANA_ADMIN_PASSWORD`)의 "서비스 공통 지표" 대시보드에서 본다.
-- KOPIS·LLM API 키 없이 뜬다. 키가 없으면 공연 정보는 fixture, 검색 보조는 Mock으로 동작한다.
+- KOPIS·LLM API 키 없이 뜬다. 키가 없으면 KOPIS 호출 대신 저장한 응답 파일(fixture)을 읽고, 검색 보조는 Mock으로 동작한다. 단 키가 없으면 공연이 DB에 들어가지 않는다. 저장소의 샘플 공연 3건을 넣으려면 `.env`에 `KOPIS_BOOTSTRAP=true`를 두고 띄운다.
+- 다른 공연으로 시험하려면 응답 파일을 저장하고 `KOPIS_FIXTURE_DIR`로 지정한다. 저장은 `KOPIS_API_KEY=... scripts/kopis-save.sh <디렉터리>`(호출 수 상한 `MAX_CALLS` 기본 50, 이미 받은 파일은 건너뜀. KOPIS 하루 100회 한도에서 event의 호출 장부와 별개로 센다. GNU date 필요). 디렉터리를 컨테이너에 마운트하고 그 컨테이너 안 경로를 `KOPIS_FIXTURE_DIR`에 쓴다. 저장한 응답에는 KOPIS 출처 표기 의무가 따른다.
 - 화면 E2E는 `E2E` 워크플로가 키 없는 기본값으로 돌린다. 로컬 실행은 `frontend/README.md`를 본다.
 - 빌드 없이 띄우려면 `.env`에 `IMAGE_REGISTRY=ghcr.io/kanabig/curtaincall`, `IMAGE_TAG=latest`를 넣고 `docker compose up -d --no-build --wait`.
 
