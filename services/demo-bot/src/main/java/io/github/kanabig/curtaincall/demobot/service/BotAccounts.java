@@ -9,6 +9,7 @@ import java.time.Instant;
 import java.util.HexFormat;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.locks.ReentrantLock;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 import org.slf4j.Logger;
@@ -31,6 +32,10 @@ public class BotAccounts {
     private final Clock clock;
     private final byte[] key;
     private final Map<Integer, Account> accounts = new ConcurrentHashMap<>();
+    /**
+     * 봇마다 따로 잠근다. compute 안에서 로그인하면 JDK 21에서 가상 스레드가 캐리어를 붙들고 기다려, 캐리어 수(CPU 수)만큼의 봇이 동시에 준비되면 응답을 처리할 스레드가 없어 멈춘다.
+     */
+    private final Map<Integer, ReentrantLock> locks = new ConcurrentHashMap<>();
 
     public BotAccounts(GatewayClient gateway, DemoBotProperties properties, Clock clock) {
         this.gateway = gateway;
@@ -51,13 +56,23 @@ public class BotAccounts {
         if (cached != null && cached.usable(clock.instant())) {
             return cached.token();
         }
-        Account fresh = accounts.compute(n, (k, old) -> {
+        ReentrantLock lock = locks.computeIfAbsent(n, k -> new ReentrantLock());
+        lock.lock();
+        try {
+            Account old = accounts.get(n);
             if (old != null && old.usable(clock.instant())) {
-                return old;
+                return old.token();
             }
-            return prepare(n);
-        });
-        return fresh == null ? null : fresh.token();
+            Account fresh = prepare(n);
+            if (fresh == null) {
+                accounts.remove(n);
+                return null;
+            }
+            accounts.put(n, fresh);
+            return fresh.token();
+        } finally {
+            lock.unlock();
+        }
     }
 
     private Account prepare(int n) {

@@ -13,6 +13,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.locks.ReentrantLock;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
@@ -31,6 +32,7 @@ public class PracticeSessions {
     private final GatewayClient gateway;
     private final DemoBotProperties properties;
     private final Clock clock;
+    private final ReentrantLock adminLock = new ReentrantLock();
     private volatile String adminToken;
     private volatile Instant adminTokenExpiresAt = Instant.EPOCH;
 
@@ -90,7 +92,17 @@ public class PracticeSessions {
         return seats;
     }
 
-    private synchronized String adminToken() {
+    /** synchronized가 아니라 ReentrantLock이다. 로그인 응답을 기다리는 동안 가상 스레드가 캐리어를 붙들지 않게 한다. */
+    private String adminToken() {
+        adminLock.lock();
+        try {
+            return loadAdminToken();
+        } finally {
+            adminLock.unlock();
+        }
+    }
+
+    private String loadAdminToken() {
         if (adminToken != null && adminTokenExpiresAt.minusSeconds(60).isAfter(clock.instant())) {
             return adminToken;
         }

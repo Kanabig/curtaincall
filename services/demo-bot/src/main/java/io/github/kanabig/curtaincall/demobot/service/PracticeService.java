@@ -18,6 +18,7 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Semaphore;
+import java.util.concurrent.locks.ReentrantLock;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -41,6 +42,9 @@ public class PracticeService {
     private final PracticeSessions sessions;
     private final ExecutorService executor;
     private final Clock clock;
+    /** 시작은 한 번에 하나씩. synchronized는 안에서 기다리는 동안 가상 스레드를 캐리어에 붙들어 쓰지 않는다. */
+    private final ReentrantLock startLock = new ReentrantLock();
+
     private final Map<String, PracticeRun> runs = new ConcurrentHashMap<>();
 
     public PracticeService(
@@ -83,7 +87,16 @@ public class PracticeService {
                 request.reaction() == null ? d.reaction() : request.reaction());
     }
 
-    public synchronized PracticeStartResponse start(PracticeRequest request) {
+    public PracticeStartResponse start(PracticeRequest request) {
+        startLock.lock();
+        try {
+            return startLocked(request);
+        } finally {
+            startLock.unlock();
+        }
+    }
+
+    private PracticeStartResponse startLocked(PracticeRequest request) {
         Applied applied = apply(request);
         long active = runs.values().stream().filter(PracticeRun::active).count();
         if (active >= properties.maxConcurrentPractices()) {
