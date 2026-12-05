@@ -13,7 +13,6 @@ public record DemoBotProperties(
         @DefaultValue("") String adminEmail,
         @DefaultValue("") String adminPassword,
         @DefaultValue("300") int maxBots,
-        @DefaultValue("500") int maxSeats,
         @DefaultValue("120") int maxCountdownSeconds,
         @DefaultValue("1") int maxConcurrentPractices,
         @DefaultValue("60") int retentionMinutes,
@@ -24,7 +23,6 @@ public record DemoBotProperties(
 
     public record Defaults(
             @DefaultValue("100") int bots,
-            @DefaultValue("200") int seats,
             @DefaultValue("30") int countdownSeconds,
             @DefaultValue("NORMAL") Reaction reaction) {}
 

@@ -1,4 +1,3 @@
 package io.github.kanabig.curtaincall.demobot.dto;
 
-public record ConfigResponse(
-        int maxBots, int maxSeats, int maxCountdownSeconds, int retentionMinutes, Applied defaults) {}
+public record ConfigResponse(int maxBots, int maxCountdownSeconds, int retentionMinutes, Applied defaults) {}

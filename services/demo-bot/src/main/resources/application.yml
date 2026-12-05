@@ -15,13 +15,11 @@ demo-bot:
   admin-email: ${DEMO_BOT_ADMIN_EMAIL:}
   admin-password: ${DEMO_BOT_ADMIN_PASSWORD:}
   max-bots: ${DEMO_BOT_MAX_BOTS:300}
-  max-seats: ${DEMO_BOT_MAX_SEATS:500}
   max-countdown-seconds: ${DEMO_BOT_MAX_COUNTDOWN_SECONDS:120}
   max-concurrent-practices: ${DEMO_BOT_MAX_CONCURRENT_PRACTICES:1}
   retention-minutes: ${DEMO_BOT_RETENTION_MINUTES:60}
   defaults:
     bots: ${DEMO_BOT_DEFAULT_BOTS:100}
-    seats: ${DEMO_BOT_DEFAULT_SEATS:200}
     countdown-seconds: ${DEMO_BOT_DEFAULT_COUNTDOWN_SECONDS:30}
     reaction: NORMAL
   admission-per-second: ${DEMO_BOT_ADMISSION_PER_SECOND:30}

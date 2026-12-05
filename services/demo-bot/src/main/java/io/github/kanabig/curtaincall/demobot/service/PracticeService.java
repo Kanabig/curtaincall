@@ -60,12 +60,10 @@ public class PracticeService {
         DemoBotProperties.Defaults d = properties.defaults();
         return new ConfigResponse(
                 properties.maxBots(),
-                properties.maxSeats(),
                 properties.maxCountdownSeconds(),
                 properties.retentionMinutes(),
                 new Applied(
                         clamp(d.bots(), 1, properties.maxBots()),
-                        clamp(d.seats(), 1, properties.maxSeats()),
                         clamp(d.countdownSeconds(), MIN_COUNTDOWN_SECONDS, properties.maxCountdownSeconds()),
                         d.reaction()));
     }
@@ -76,7 +74,6 @@ public class PracticeService {
         Applied d = config.defaults();
         return new Applied(
                 clamp(request.bots() == null ? d.bots() : request.bots(), 1, properties.maxBots()),
-                clamp(request.seats() == null ? d.seats() : request.seats(), 1, properties.maxSeats()),
                 clamp(
                         request.countdownSeconds() == null ? d.countdownSeconds() : request.countdownSeconds(),
                         MIN_COUNTDOWN_SECONDS,
@@ -99,11 +96,8 @@ public class PracticeService {
             sessions.suspend(sessionId);
             throw e;
         }
-        // 봇은 앞쪽 구역부터 요청한 좌석 수만큼만 노린다
-        seats = seats.subList(0, Math.min(applied.seats(), seats.size()));
         PracticeRun run = new PracticeRun(java.util.UUID.randomUUID().toString(), sessionId, saleOpenAt, applied);
         run.seats = seats;
-        run.seatIds = seats.stream().map(SeatInfo::seatId).collect(java.util.stream.Collectors.toSet());
         runs.put(run.practiceId(), run);
         run.task = executor.submit(() -> execute(run));
         log.info(
@@ -207,12 +201,7 @@ public class PracticeService {
                 }
                 ApiResponse status = gateway.seatStatus(token, run.sessionId);
                 if (status.ok() && run.soldOutAtMillis.get() < 0) {
-                    long sold = 0;
-                    for (var id : status.body().path("sold")) {
-                        if (run.seatIds.contains(id.asLong())) {
-                            sold++;
-                        }
-                    }
+                    int sold = status.body().path("sold").size();
                     if (!run.seats.isEmpty() && sold >= run.seats.size()) {
                         run.soldOutAtMillis.set(clock.millis());
                     }

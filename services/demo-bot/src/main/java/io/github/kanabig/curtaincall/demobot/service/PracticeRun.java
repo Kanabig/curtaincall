@@ -6,7 +6,6 @@ import io.github.kanabig.curtaincall.demobot.dto.PracticeStatusResponse.Status;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -40,7 +39,6 @@ public class PracticeRun {
     volatile boolean done;
     volatile Future<?> task;
     final AtomicBoolean suspended = new AtomicBoolean();
-    volatile Set<Long> seatIds = Set.of();
 
     PracticeRun(String practiceId, long sessionId, Instant saleOpenAt, Applied applied) {
         this.practiceId = practiceId;

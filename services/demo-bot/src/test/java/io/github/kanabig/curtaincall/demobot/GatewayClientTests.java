@@ -18,11 +18,10 @@ class GatewayClientTests {
                 "",
                 "",
                 300,
-                500,
                 120,
                 1,
                 60,
-                new DemoBotProperties.Defaults(100, 200, 30, null),
+                new DemoBotProperties.Defaults(100, 30, null),
                 30,
                 200,
                 new DemoBotProperties.Bot(0.2, 10, 8, 3, "tok_approve"));

@@ -47,7 +47,6 @@ class PracticeFlowTests {
         registry.add("demo-bot.admin-email", () -> FakeGateway.ADMIN_EMAIL);
         registry.add("demo-bot.admin-password", () -> FakeGateway.ADMIN_PASSWORD);
         registry.add("demo-bot.max-bots", () -> "20");
-        registry.add("demo-bot.max-seats", () -> "30");
         registry.add("demo-bot.max-countdown-seconds", () -> "5");
     }
 
@@ -76,11 +75,10 @@ class PracticeFlowTests {
                 HttpMethod.POST,
                 "/api/v1/practice",
                 7,
-                Map.of("performanceId", 5, "bots", 500, "seats", 900, "countdownSeconds", 600, "reaction", "FAST"));
+                Map.of("performanceId", 5, "bots", 500, "countdownSeconds", 600, "reaction", "FAST"));
         assertThat(started.getStatusCode()).isEqualTo(HttpStatus.CREATED);
         JsonNode applied = started.getBody().path("applied");
         assertThat(applied.path("bots").asInt()).isEqualTo(20);
-        assertThat(applied.path("seats").asInt()).isEqualTo(30);
         assertThat(applied.path("countdownSeconds").asInt()).isEqualTo(5);
         JsonNode created = GATEWAY.createRequests.getLast();
         assertThat(created.path("prices").size()).isEqualTo(2);
