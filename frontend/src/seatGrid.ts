@@ -61,6 +61,20 @@ export function stateOf(sets: StatusSets, seatId: number): SeatState {
   return 'FREE'
 }
 
+export type Exhaustion = 'SOLD_OUT' | 'NONE_LEFT' | null
+
+/** 내가 잡은 좌석이 없을 때 점유·판매가 전체 좌석을 채웠는지. 판매만으로 찼으면 매진, 점유가 섞이면 남은 좌석 없음. */
+export function exhaustion(seats: SeatInfo[], sets: StatusSets, holding: boolean): Exhaustion {
+  if (holding || seats.length === 0) return null
+  let sold = 0
+  for (const s of seats) {
+    const st = stateOf(sets, s.seatId)
+    if (st === 'FREE') return null
+    if (st === 'SOLD') sold++
+  }
+  return sold === seats.length ? 'SOLD_OUT' : 'NONE_LEFT'
+}
+
 export type ToggleResult = { selected: number[]; rejected: 'LIMIT' | 'UNAVAILABLE' | null }
 
 /** 선택 토글. 점유·판매 좌석은 고를 수 없고, limit(이미 예매한 좌석을 뺀 남은 매수)를 넘기면 거절한다. */
