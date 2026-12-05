@@ -22,7 +22,7 @@ import org.springframework.stereotype.Service;
  * [RND-1~3] 라운드 순환 엔진. 대기실 → 오픈 → 매진 → 취소표 구간 → 결과를 고정 주기로 돌고 결과가 끝나면 다음 대기실을 연다.
  *
  * <p>상태는 round 행의 phase와 phase_ends_at에 있고 전이는 조건부 UPDATE다. 부수 효과(봇 시작·중지, 회차 중지)는 전이에 성공한 쪽만 한다. 봇 집계는 메모리에만 있어서 재시작 뒤에는 이어 갈 수 없다. 오픈 전이면 봇을
- * 다시 띄워 이어 가고, 이미 열렸으면 결과 단계로 정리한다(outcome ABORTED).
+ * 다시 띄워 이어 가고, 이미 열렸으면 결과 단계로 정리한다(outcome ABORTED). 결과 집계는 서버 기록만 쓰므로 재시작과 무관하게 결과 단계 라운드를 모은다.
  */
 @Service
 public class RoundEngine {
@@ -31,6 +31,7 @@ public class RoundEngine {
     static final String COMPLETED = "COMPLETED";
     static final String ABORTED = "ABORTED";
     static final String FAILED = "FAILED";
+    private static final java.time.Duration COLLECT_INTERVAL = java.time.Duration.ofSeconds(1);
 
     private final RoundProperties properties;
     private final RoundRepository rounds;
@@ -38,11 +39,13 @@ public class RoundEngine {
     private final LobbyService lobby;
     private final LobbyRepository participants;
     private final BotSwarm swarm;
+    private final ResultCollector collector;
     private final Clock clock;
     private final MeterRegistry meters;
     private final ReentrantLock tickLock = new ReentrantLock();
     private final Map<Long, RoundRun> runs = new ConcurrentHashMap<>();
     private volatile Instant nextCreateAt = Instant.EPOCH;
+    private volatile Instant nextCollectAt = Instant.EPOCH;
     private volatile boolean unconfiguredLogged;
     private volatile boolean idle;
 
@@ -53,6 +56,7 @@ public class RoundEngine {
             LobbyService lobby,
             LobbyRepository participants,
             BotSwarm swarm,
+            ResultCollector collector,
             Clock clock,
             MeterRegistry meters) {
         this.properties = properties;
@@ -61,6 +65,7 @@ public class RoundEngine {
         this.lobby = lobby;
         this.participants = participants;
         this.swarm = swarm;
+        this.collector = collector;
         this.clock = clock;
         this.meters = meters;
     }
@@ -79,6 +84,7 @@ public class RoundEngine {
         if (!properties.enabled()) {
             return;
         }
+        collectResults();
         if (properties.performanceId() <= 0) {
             if (!unconfiguredLogged) {
                 unconfiguredLogged = true;
@@ -96,6 +102,19 @@ public class RoundEngine {
             advance(active.get());
         } finally {
             tickLock.unlock();
+        }
+    }
+
+    /** 결과 집계는 라운드 전이와 따로 돈다. 실패해도 순환을 막지 않는다. */
+    private void collectResults() {
+        if (clock.instant().isBefore(nextCollectAt)) {
+            return;
+        }
+        nextCollectAt = clock.instant().plus(COLLECT_INTERVAL);
+        try {
+            collector.collectPending();
+        } catch (RuntimeException e) {
+            log.warn("결과 집계 확인 실패 {}", e.toString());
         }
     }
 
@@ -279,6 +298,10 @@ public class RoundEngine {
 
     /** 결과 단계로 옮기고, 옮긴 쪽이 봇과 판매를 멈춘다. */
     private void toResult(Round round, Phase from, String outcome) {
+        RoundRun running = runs.get(round.id());
+        if (running != null && running.reactionProfile() != null) {
+            rounds.saveReaction(round.id(), running.reactionProfile());
+        }
         if (!rounds.transitionWithOutcome(
                 round.id(), from, Phase.RESULT, millis(properties.phases().result()), outcome)) {
             return;

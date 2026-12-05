@@ -23,7 +23,8 @@ public record RoundProperties(
         @DefaultValue("5s") Duration createRetryDelay,
         @DefaultValue("3s") Duration minLead,
         @DefaultValue Bot bot,
-        @DefaultValue Lobby lobby) {
+        @DefaultValue Lobby lobby,
+        @DefaultValue Result result) {
 
     /** 단계별 길이. 오픈은 매진되지 않아도 이 길이를 넘으면 끝난다. */
     public record Phases(
@@ -42,6 +43,16 @@ public record RoundProperties(
     public record Lobby(
             @DefaultValue("30s") Duration participantTtl,
             @DefaultValue("1h") Duration retention) {}
+
+    /**
+     * 라운드 결과 집계. 기록은 reservation·queue의 내부 조회 API에서 모은다. 결과 단계에 들어가 {@code collectDelay}가 지나면 한 번 모으고, 실패하면 {@code maxAttempts}까지 다시 한다.
+     */
+    public record Result(
+            @DefaultValue("http://reservation:8084") String reservationUrl,
+            @DefaultValue("http://queue:8083") String queueUrl,
+            @DefaultValue("3s") Duration collectDelay,
+            @DefaultValue("100") int retain,
+            @DefaultValue("5") int maxAttempts) {}
 
     /**
      * 봇 한 명의 행동 규칙.

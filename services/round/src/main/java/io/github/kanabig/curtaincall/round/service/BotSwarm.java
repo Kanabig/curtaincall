@@ -27,6 +27,7 @@ public class BotSwarm {
     private final BotAccounts accounts;
     private final ExecutorService executor;
     private final Clock clock;
+    private final java.util.Set<RoundRun> running = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
     public BotSwarm(
             RoundProperties properties,
@@ -43,8 +44,15 @@ public class BotSwarm {
 
     /** 봇을 띄운다. 봇은 계정을 준비한 뒤 오픈 시각까지 기다린다. */
     public void start(RoundRun run) {
+        running.add(run);
         run.task = executor.submit(() -> execute(run));
         log.info("봇 시작 round={} session={} bots={} seats={}", run.roundId, run.sessionId, run.bots, run.seats.size());
+    }
+
+    /** 프로세스를 내릴 때 돌고 있는 봇을 모두 멈춘다. 안 하면 실행기가 닫히면서 봇이 끝나기를 기다린다. */
+    @jakarta.annotation.PreDestroy
+    void stopAll() {
+        running.forEach(this::stop);
     }
 
     public void stop(RoundRun run) {
@@ -84,6 +92,7 @@ public class BotSwarm {
         } finally {
             checkSoldOutAtEnd(run);
             run.done = true;
+            running.remove(run);
             log.info("봇 종료 {}", run.summary());
             log.info("봇 429 대기 횟수 {} (준비 못 한 봇 {})", run.throttled.get(), run.unprepared.get());
         }
