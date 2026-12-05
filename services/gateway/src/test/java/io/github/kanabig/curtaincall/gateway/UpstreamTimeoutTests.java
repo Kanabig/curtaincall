@@ -123,8 +123,8 @@ class UpstreamTimeoutTests {
     @DisplayName("이름을 해석할 수 없는 서비스(연습 봇이 꺼진 상태)도 503 Problem Details")
     void unknownHost() {
         String token = GatewayAuthTests.token(
-                "7",
-                "USER",
+                "1",
+                "ADMIN",
                 java.time.Instant.now(),
                 java.time.Instant.now().plusSeconds(600),
                 "test-access-secret-0123456789abcdef-test");

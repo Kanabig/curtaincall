@@ -7,7 +7,6 @@ public record PracticeStatusResponse(
         long sessionId,
         Status status,
         Instant saleOpenAt,
-        Instant expiresAt,
         Bots bots,
         Holds holds,
         Orders orders,
@@ -20,8 +19,7 @@ public record PracticeStatusResponse(
     public enum Status {
         COUNTDOWN,
         RUNNING,
-        FINISHED,
-        EXPIRED
+        FINISHED
     }
 
     public record Bots(int planned, int entered, int admitted, int finished) {}

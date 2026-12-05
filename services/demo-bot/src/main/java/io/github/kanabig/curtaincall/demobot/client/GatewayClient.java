@@ -50,12 +50,16 @@ public class GatewayClient {
     }
 
     // ---- event (관리자)
-    public ApiResponse createPracticeSession(String adminToken, Map<String, Object> body) {
-        return send("POST", "/api/v1/admin/practice-sessions", adminToken, null, body);
+    public ApiResponse performance(long performanceId) {
+        return send("GET", "/api/v1/performances/" + performanceId, null, null, null);
     }
 
-    public ApiResponse deletePracticeSession(String adminToken, long sessionId) {
-        return send("DELETE", "/api/v1/admin/practice-sessions/" + sessionId, adminToken, null, null);
+    public ApiResponse createSession(String adminToken, long performanceId, Map<String, Object> body) {
+        return send("POST", "/api/v1/admin/performances/" + performanceId + "/sessions", adminToken, null, body);
+    }
+
+    public ApiResponse suspendSession(String adminToken, long sessionId) {
+        return send("POST", "/api/v1/admin/sessions/" + sessionId + "/suspend", adminToken, null, null);
     }
 
     public ApiResponse seatMap(long sessionId) {

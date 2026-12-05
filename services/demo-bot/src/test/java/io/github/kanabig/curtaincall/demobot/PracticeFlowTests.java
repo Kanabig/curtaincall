@@ -61,7 +61,7 @@ class PracticeFlowTests {
 
     private ResponseEntity<JsonNode> call(HttpMethod method, String path, long userId, Object body) {
         HttpHeaders headers = new HttpHeaders();
-        headers.set("X-User-Id", Long.toString(userId));
+        headers.set("X-User-Role", "ADMIN");
         return rest.exchange(path, method, new HttpEntity<>(body, headers), JsonNode.class);
     }
 
@@ -82,17 +82,13 @@ class PracticeFlowTests {
         assertThat(applied.path("bots").asInt()).isEqualTo(20);
         assertThat(applied.path("seats").asInt()).isEqualTo(30);
         assertThat(applied.path("countdownSeconds").asInt()).isEqualTo(5);
-        assertThat(GATEWAY.createRequests.getLast().path("seatLimit").asInt()).isEqualTo(30);
-        assertThat(GATEWAY.createRequests.getLast().path("ownerUserId").asLong())
-                .isEqualTo(7);
+        JsonNode created = GATEWAY.createRequests.getLast();
+        assertThat(created.path("prices").size()).isEqualTo(2);
+        assertThat(created.path("prices").get(0).path("grade").asString()).isEqualTo("VIP");
         String practiceId = started.getBody().path("practiceId").asString();
 
-        // 소유자가 아니면 보이지 않는다
-        assertThat(call(HttpMethod.GET, "/api/v1/practice/" + practiceId, 8, null)
-                        .getStatusCode())
-                .isEqualTo(HttpStatus.NOT_FOUND);
-        // 다른 사용자는 진행 중인 연습이 있으면 시작하지 못한다(봇 총량 제한)
-        assertThat(call(HttpMethod.POST, "/api/v1/practice", 8, Map.of("performanceId", 5))
+        // 진행 중인 연습이 있으면 다른 연습은 시작하지 못한다(봇 총량 제한)
+        assertThat(call(HttpMethod.POST, "/api/v1/practice", 1, Map.of("performanceId", 5))
                         .getStatusCode())
                 .isEqualTo(HttpStatus.CONFLICT);
 
@@ -121,17 +117,20 @@ class PracticeFlowTests {
         assertThat(GATEWAY.paths).allMatch(path -> path.contains(" /api/v1/"));
         assertThat(GATEWAY.paths).noneMatch(path -> path.contains("/internal"));
 
-        // 새로 시작하면 이전 연습은 정리된다(소유자 같음). 공연 미등록은 event의 사유를 그대로 전한다
-        ResponseEntity<JsonNode> rejected = call(HttpMethod.POST, "/api/v1/practice", 7, Map.of("performanceId", 404));
+        // 회차는 연습이 끝날 때 중지한다. 공연 미등록은 event의 사유를 그대로 전한다
+        assertThat(GATEWAY.suspends.get()).isEqualTo(1);
+        ResponseEntity<JsonNode> rejected = call(HttpMethod.POST, "/api/v1/practice", 7, Map.of("performanceId", 409));
         assertThat(rejected.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
         assertThat(rejected.getBody().path("code").asString()).isEqualTo("PERFORMANCE_NOT_REGISTERED");
-        // 실패한 시작은 이전 연습을 건드리지 않는다
-        assertThat(status(7, practiceId).practiceId()).isEqualTo(practiceId);
+        assertThat(call(HttpMethod.POST, "/api/v1/practice", 7, Map.of("performanceId", 404))
+                        .getStatusCode())
+                .isEqualTo(HttpStatus.NOT_FOUND);
 
         assertThat(call(HttpMethod.DELETE, "/api/v1/practice/" + practiceId, 7, null)
                         .getStatusCode())
                 .isEqualTo(HttpStatus.NO_CONTENT);
-        assertThat(GATEWAY.deletes.get()).isEqualTo(1);
+        // 이미 중지한 회차는 다시 중지하지 않는다
+        assertThat(GATEWAY.suspends.get()).isEqualTo(1);
         assertThat(call(HttpMethod.GET, "/api/v1/practice/" + practiceId, 7, null)
                         .getStatusCode())
                 .isEqualTo(HttpStatus.NOT_FOUND);
@@ -148,7 +147,7 @@ class PracticeFlowTests {
 
     private static HttpHeaders headers(long userId) {
         HttpHeaders headers = new HttpHeaders();
-        headers.set("X-User-Id", Long.toString(userId));
+        headers.set("X-User-Role", "ADMIN");
         return headers;
     }
 }

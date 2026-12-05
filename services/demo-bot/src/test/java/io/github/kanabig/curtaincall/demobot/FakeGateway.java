@@ -39,7 +39,7 @@ class FakeGateway implements AutoCloseable {
     final List<String> paths = new CopyOnWriteArrayList<>();
     final List<JsonNode> createRequests = new CopyOnWriteArrayList<>();
     final AtomicInteger signUps = new AtomicInteger();
-    final AtomicInteger deletes = new AtomicInteger();
+    final AtomicInteger suspends = new AtomicInteger();
     /** 처음 N번의 로그인을 429로 거절한다. */
     final AtomicInteger throttleLogins = new AtomicInteger();
 
@@ -86,10 +86,12 @@ class FakeGateway implements AutoCloseable {
                 signUp(ex, body);
             } else if (method.equals("POST") && path.equals("/api/v1/auth/login")) {
                 login(ex, body);
-            } else if (method.equals("POST") && path.equals("/api/v1/admin/practice-sessions")) {
-                createSession(ex, body, user);
-            } else if (method.equals("DELETE") && path.startsWith("/api/v1/admin/practice-sessions/")) {
-                deletes.incrementAndGet();
+            } else if (method.equals("GET") && path.startsWith("/api/v1/performances/")) {
+                performance(ex, path);
+            } else if (method.equals("POST") && path.matches("/api/v1/admin/performances/\\d+/sessions")) {
+                createSession(ex, body, user, path);
+            } else if (method.equals("POST") && path.matches("/api/v1/admin/sessions/\\d+/suspend")) {
+                suspends.incrementAndGet();
                 send(ex, 204, null);
             } else if (path.endsWith("/seat-map")) {
                 seatMap(ex);
@@ -143,12 +145,20 @@ class FakeGateway implements AutoCloseable {
         send(ex, 200, Map.of("accessToken", "t:" + (admin ? "admin" : email), "refreshToken", "r", "expiresIn", 1800));
     }
 
-    private void createSession(HttpExchange ex, JsonNode body, String user) throws IOException {
+    private void performance(HttpExchange ex, String path) throws IOException {
+        if (path.endsWith("/404")) {
+            send(ex, 404, problem("PERFORMANCE_NOT_FOUND"));
+            return;
+        }
+        send(ex, 200, Map.of("id", 5, "grades", List.of("VIP", "R")));
+    }
+
+    private void createSession(HttpExchange ex, JsonNode body, String user, String path) throws IOException {
         if (!"admin".equals(user)) {
             send(ex, 403, problem("FORBIDDEN"));
             return;
         }
-        if (body.path("performanceId").asLong() == 404) {
+        if (path.contains("/performances/409/")) {
             send(ex, 409, problem("PERFORMANCE_NOT_REGISTERED"));
             return;
         }
@@ -162,14 +172,6 @@ class FakeGateway implements AutoCloseable {
         }
         Map<String, Object> response = new HashMap<>();
         response.put("sessionId", SESSION_ID);
-        response.put(
-                "practice",
-                Map.of(
-                        "ownerUserId",
-                        body.path("ownerUserId").asLong(),
-                        "expiresAt",
-                        Instant.now().plusSeconds(3600).toString()));
-        response.put("replacedSessionId", null);
         send(ex, 201, response);
     }
 

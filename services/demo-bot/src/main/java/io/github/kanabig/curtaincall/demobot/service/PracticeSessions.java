@@ -7,6 +7,7 @@ import io.github.kanabig.curtaincall.demobot.config.DemoBotProperties;
 import io.github.kanabig.curtaincall.demobot.error.PracticeErrorCode;
 import io.github.kanabig.curtaincall.demobot.error.UpstreamErrorCode;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -18,11 +19,14 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import tools.jackson.databind.JsonNode;
 
-/** 연습 회차 생성·삭제와 좌석 맵 조회. 관리자 계정으로 gateway의 관리 경로를 부른다. */
+/** 연습 회차 생성·중지와 좌석 맵 조회. 관리자 계정으로 gateway의 관리 경로를 부른다. */
 @Service
 public class PracticeSessions {
 
     private static final Logger log = LoggerFactory.getLogger(PracticeSessions.class);
+
+    private static final int PRICE = 10_000;
+    private static final Duration SHOW_AFTER_OPEN = Duration.ofHours(2);
 
     private final GatewayClient gateway;
     private final DemoBotProperties properties;
@@ -36,38 +40,38 @@ public class PracticeSessions {
         this.clock = clock;
     }
 
-    /** 만든 회차. {@code replacedSessionId}는 같은 소유자의 이전 연습 회차다. */
-    public record Created(long sessionId, Instant expiresAt, Long replacedSessionId) {}
+    /** 공연의 등급마다 가격을 하나씩 붙여 회차를 만든다. 공연은 이미 등록돼 있어야 한다. */
+    public long create(long performanceId, Instant saleOpenAt) {
+        ApiResponse detail = gateway.performance(performanceId);
+        if (!detail.ok()) {
+            throw upstream(detail);
+        }
+        List<Map<String, Object>> prices = new ArrayList<>();
+        detail.body().path("grades").forEach(grade -> prices.add(Map.of("grade", grade.asString(), "price", PRICE)));
 
-    public Created create(long performanceId, long ownerUserId, int seatLimit, Instant saleOpenAt) {
         Map<String, Object> body = new HashMap<>();
-        body.put("performanceId", performanceId);
-        body.put("ownerUserId", ownerUserId);
-        body.put("seatLimit", seatLimit);
+        body.put("startAt", saleOpenAt.plus(SHOW_AFTER_OPEN).toString());
         body.put("saleOpenAt", saleOpenAt.toString());
+        body.put("prices", prices);
         body.put("admissionPerSecond", properties.admissionPerSecond());
         body.put("maxActiveUsers", properties.maxActiveUsers());
 
-        ApiResponse response = gateway.createPracticeSession(adminToken(), body);
+        ApiResponse response = gateway.createSession(adminToken(), performanceId, body);
         if (response.status() == 401) {
             adminTokenExpiresAt = Instant.EPOCH;
-            response = gateway.createPracticeSession(adminToken(), body);
+            response = gateway.createSession(adminToken(), performanceId, body);
         }
         if (!response.ok()) {
             throw upstream(response);
         }
-        JsonNode json = response.body();
-        JsonNode replaced = json.path("replacedSessionId");
-        return new Created(
-                json.path("sessionId").asLong(),
-                Instant.parse(json.path("practice").path("expiresAt").asString()),
-                replaced.isNull() || replaced.isMissingNode() ? null : replaced.asLong());
+        return response.body().path("sessionId").asLong();
     }
 
-    public void delete(long sessionId) {
-        ApiResponse response = gateway.deletePracticeSession(adminToken(), sessionId);
+    /** 연습이 끝난 회차는 지우지 않고 판매를 중지한다. 이미 중지한 회차에 다시 불러도 같다. */
+    public void suspend(long sessionId) {
+        ApiResponse response = gateway.suspendSession(adminToken(), sessionId);
         if (!response.ok() && response.status() != 404) {
-            log.warn("연습 회차 {} 삭제 실패: {} {}", sessionId, response.status(), response.code());
+            log.warn("연습 회차 {} 중지 실패: {} {}", sessionId, response.status(), response.code());
         }
     }
 

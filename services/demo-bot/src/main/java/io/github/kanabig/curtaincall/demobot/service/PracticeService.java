@@ -23,8 +23,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 /**
- * 연습 시작·조회·중지. 사용자당 연습은 하나이고 새로 시작하면 이전 것을 정리한다. 상태는 메모리에만 있어 demo-bot을 다시 띄우면 진행 중이던 연습은 조회되지 않는다(회차는 만료 시각에
- * event가 지운다).
+ * 연습 시작·조회·중지. 상태는 메모리에만 있어 demo-bot을 다시 띄우면 진행 중이던 연습은 조회되지 않는다. 회차는 연습이 끝나면 판매를 중지하고 지우지 않는다.
  */
 @Service
 public class PracticeService {
@@ -40,7 +39,7 @@ public class PracticeService {
     private final PracticeSessions sessions;
     private final ExecutorService executor;
     private final Clock clock;
-    private final Map<Long, PracticeRun> runsByOwner = new ConcurrentHashMap<>();
+    private final Map<String, PracticeRun> runs = new ConcurrentHashMap<>();
 
     public PracticeService(
             DemoBotProperties properties,
@@ -85,38 +84,27 @@ public class PracticeService {
                 request.reaction() == null ? d.reaction() : request.reaction());
     }
 
-    public synchronized PracticeStartResponse start(long userId, PracticeRequest request) {
+    public synchronized PracticeStartResponse start(PracticeRequest request) {
         Applied applied = apply(request);
-        long othersActive = runsByOwner.values().stream()
-                .filter(run -> run.ownerUserId() != userId && run.active())
-                .count();
-        if (othersActive >= properties.maxConcurrentPractices()) {
+        long active = runs.values().stream().filter(PracticeRun::active).count();
+        if (active >= properties.maxConcurrentPractices()) {
             throw new BusinessException(PracticeErrorCode.PRACTICE_BUSY);
         }
         Instant saleOpenAt = clock.instant().plusSeconds(applied.countdownSeconds());
-        // 실패하면(공연 미등록 등) 이전 연습은 그대로 둔다
-        PracticeSessions.Created created =
-                sessions.create(request.performanceId(), userId, applied.seats(), saleOpenAt);
-        PracticeRun previous = runsByOwner.remove(userId);
-        if (previous != null) {
-            stop(previous);
-        }
+        long sessionId = sessions.create(request.performanceId(), saleOpenAt);
         List<SeatInfo> seats;
         try {
-            seats = sessions.seats(created.sessionId());
+            seats = sessions.seats(sessionId);
         } catch (RuntimeException e) {
-            sessions.delete(created.sessionId());
+            sessions.suspend(sessionId);
             throw e;
         }
-        PracticeRun run = new PracticeRun(
-                java.util.UUID.randomUUID().toString(),
-                userId,
-                created.sessionId(),
-                saleOpenAt,
-                created.expiresAt(),
-                applied);
+        // 봇은 앞쪽 구역부터 요청한 좌석 수만큼만 노린다
+        seats = seats.subList(0, Math.min(applied.seats(), seats.size()));
+        PracticeRun run = new PracticeRun(java.util.UUID.randomUUID().toString(), sessionId, saleOpenAt, applied);
         run.seats = seats;
-        runsByOwner.put(userId, run);
+        run.seatIds = seats.stream().map(SeatInfo::seatId).collect(java.util.stream.Collectors.toSet());
+        runs.put(run.practiceId(), run);
         run.task = executor.submit(() -> execute(run));
         log.info(
                 "연습 시작 practice={} session={} bots={} seats={} countdown={}s reaction={}",
@@ -129,33 +117,22 @@ public class PracticeService {
         return new PracticeStartResponse(run.practiceId(), run.sessionId(), saleOpenAt, applied);
     }
 
-    /** 소유자의 연습. 아니면 404. 만료된 것은 한 번 EXPIRED로 보여 주고 그다음부터 404다. */
-    public PracticeStatusResponse get(long userId, String practiceId) {
-        PracticeRun run = owned(userId, practiceId);
-        PracticeStatusResponse snapshot = run.snapshot(clock.instant());
-        if (snapshot.status() == PracticeStatusResponse.Status.EXPIRED) {
-            if (run.expiredServed) {
-                runsByOwner.remove(userId, run);
-                throw new BusinessException(PracticeErrorCode.PRACTICE_NOT_FOUND);
-            }
-            run.expiredServed = true;
-            stop(run);
-        }
-        return snapshot;
+    public PracticeStatusResponse get(String practiceId) {
+        return find(practiceId).snapshot(clock.instant());
     }
 
-    public synchronized void delete(long userId, String practiceId) {
-        PracticeRun run = owned(userId, practiceId);
-        runsByOwner.remove(userId, run);
+    public void delete(String practiceId) {
+        PracticeRun run = find(practiceId);
+        runs.remove(practiceId, run);
         stop(run);
-        sessions.delete(run.sessionId());
+        suspend(run);
     }
 
     /** 보존 시간이 지난 연습을 치운다. 조회가 없어도 메모리가 쌓이지 않게 주기적으로 부른다. */
     public void purgeExpired() {
-        Instant cutoff = clock.instant().minus(Duration.ofMinutes(10));
-        runsByOwner.values().removeIf(run -> {
-            if (run.expiresAt.isBefore(cutoff)) {
+        Instant cutoff = clock.instant().minus(Duration.ofMinutes(properties.retentionMinutes()));
+        runs.values().removeIf(run -> {
+            if (!run.active() && run.saleOpenAt.isBefore(cutoff)) {
                 stop(run);
                 return true;
             }
@@ -163,12 +140,19 @@ public class PracticeService {
         });
     }
 
-    private PracticeRun owned(long userId, String practiceId) {
-        PracticeRun run = runsByOwner.get(userId);
-        if (run == null || !run.practiceId().equals(practiceId)) {
+    private PracticeRun find(String practiceId) {
+        PracticeRun run = runs.get(practiceId);
+        if (run == null) {
             throw new BusinessException(PracticeErrorCode.PRACTICE_NOT_FOUND);
         }
         return run;
+    }
+
+    /** 회차는 한 번만 중지한다. */
+    private void suspend(PracticeRun run) {
+        if (run.suspended.compareAndSet(false, true)) {
+            sessions.suspend(run.sessionId());
+        }
     }
 
     private static void stop(PracticeRun run) {
@@ -205,6 +189,7 @@ public class PracticeService {
             Thread.currentThread().interrupt();
         } finally {
             run.done = true;
+            suspend(run);
             log.info("연습 종료 {}", run.snapshot(clock.instant()));
             log.info("연습 429 대기 횟수 {} (준비 못 한 봇 {})", run.throttled.get(), run.unprepared.get());
         }
@@ -222,7 +207,12 @@ public class PracticeService {
                 }
                 ApiResponse status = gateway.seatStatus(token, run.sessionId);
                 if (status.ok() && run.soldOutAtMillis.get() < 0) {
-                    int sold = status.body().path("sold").size();
+                    long sold = 0;
+                    for (var id : status.body().path("sold")) {
+                        if (run.seatIds.contains(id.asLong())) {
+                            sold++;
+                        }
+                    }
                     if (!run.seats.isEmpty() && sold >= run.seats.size()) {
                         run.soldOutAtMillis.set(clock.millis());
                     }

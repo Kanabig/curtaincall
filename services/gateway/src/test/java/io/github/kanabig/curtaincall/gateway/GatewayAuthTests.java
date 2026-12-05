@@ -99,20 +99,29 @@ class GatewayAuthTests {
     }
 
     @Test
-    @DisplayName("연습 경로는 로그인 사용자만 쓰고, 사용자 ID를 demo-bot에 넘긴다")
-    void practiceRequiresLogin() {
+    @DisplayName("연습 경로는 관리자만 쓰고, 사용자 ID를 demo-bot에 넘긴다")
+    void practiceRequiresAdmin() {
         client.get().uri("/api/v1/practice/config").exchange().expectStatus().isUnauthorized();
         assertThat(RECEIVED).isEmpty();
 
-        String token = token("7", "USER", Instant.now(), Instant.now().plusSeconds(600), SECRET);
+        String user = token("7", "USER", Instant.now(), Instant.now().plusSeconds(600), SECRET);
         client.post()
                 .uri("/api/v1/practice")
-                .headers(h -> h.setBearerAuth(token))
-                .header("X-User-Id", "1")
+                .headers(h -> h.setBearerAuth(user))
+                .exchange()
+                .expectStatus()
+                .isForbidden();
+        assertThat(RECEIVED).isEmpty();
+
+        String admin = token("1", "ADMIN", Instant.now(), Instant.now().plusSeconds(600), SECRET);
+        client.post()
+                .uri("/api/v1/practice")
+                .headers(h -> h.setBearerAuth(admin))
+                .header("X-User-Id", "9")
                 .exchange()
                 .expectStatus()
                 .isOk();
-        assertThat(RECEIVED.get("/api/v1/practice")).containsEntry("x-user-id", "7");
+        assertThat(RECEIVED.get("/api/v1/practice")).containsEntry("x-user-id", "1");
     }
 
     @Test

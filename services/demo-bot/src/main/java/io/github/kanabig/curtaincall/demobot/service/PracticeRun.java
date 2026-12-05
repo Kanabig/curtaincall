@@ -6,8 +6,10 @@ import io.github.kanabig.curtaincall.demobot.dto.PracticeStatusResponse.Status;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Future;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 
@@ -15,10 +17,8 @@ import java.util.concurrent.atomic.AtomicLong;
 public class PracticeRun {
 
     final String practiceId;
-    final long ownerUserId;
     final long sessionId;
     final Instant saleOpenAt;
-    final Instant expiresAt;
     final Applied applied;
 
     final AtomicInteger entered = new AtomicInteger();
@@ -39,29 +39,18 @@ public class PracticeRun {
     volatile boolean stopped;
     volatile boolean done;
     volatile Future<?> task;
-    volatile boolean expiredServed;
+    final AtomicBoolean suspended = new AtomicBoolean();
+    volatile Set<Long> seatIds = Set.of();
 
-    PracticeRun(
-            String practiceId,
-            long ownerUserId,
-            long sessionId,
-            Instant saleOpenAt,
-            Instant expiresAt,
-            Applied applied) {
+    PracticeRun(String practiceId, long sessionId, Instant saleOpenAt, Applied applied) {
         this.practiceId = practiceId;
-        this.ownerUserId = ownerUserId;
         this.sessionId = sessionId;
         this.saleOpenAt = saleOpenAt;
-        this.expiresAt = expiresAt;
         this.applied = applied;
     }
 
     public String practiceId() {
         return practiceId;
-    }
-
-    public long ownerUserId() {
-        return ownerUserId;
     }
 
     public long sessionId() {
@@ -78,9 +67,7 @@ public class PracticeRun {
 
     PracticeStatusResponse snapshot(Instant now) {
         Status status;
-        if (!now.isBefore(expiresAt)) {
-            status = Status.EXPIRED;
-        } else if (done || stopped) {
+        if (done || stopped) {
             status = Status.FINISHED;
         } else if (now.isBefore(saleOpenAt)) {
             status = Status.COUNTDOWN;
@@ -96,7 +83,6 @@ public class PracticeRun {
                 sessionId,
                 status,
                 saleOpenAt,
-                expiresAt,
                 new PracticeStatusResponse.Bots(applied.bots(), entered.get(), admitted.get(), finished.get()),
                 new PracticeStatusResponse.Holds(attempts.get(), succeeded.get(), conflicts.get()),
                 new PracticeStatusResponse.Orders(confirmed.get(), failed.get()),
