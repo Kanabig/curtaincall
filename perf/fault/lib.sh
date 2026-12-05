@@ -160,7 +160,7 @@ metric() { # metric 서비스 포트 정규식 → 일치하는 줄(없으면 �
 
 # 시나리오가 끝나기 전에 죽어도 중단한 서비스와 PG 장애를 되돌린다
 restore_all() {
-    compose start redis notification > /dev/null 2>&1 || true
+    compose start redis > /dev/null 2>&1 || true
     local pg; pg="http://localhost:${MOCK_PG_HOST_PORT:-$(grep -s '^MOCK_PG_HOST_PORT=' .env | cut -d= -f2)}"
     curl -s -X DELETE "$pg/pg/admin/faults" > /dev/null 2>&1 || true
     compose exec -T kopis-stub python -c "import urllib.request;urllib.request.urlopen('http://localhost:9000/__mode/ok')" > /dev/null 2>&1 || true
@@ -171,7 +171,7 @@ exit_status() {
     if [ "${FAILED:-0}" = 0 ]; then echo PASS > "$OUT/verdict"; say "PASS"; else echo FAIL > "$OUT/verdict"; say "FAIL"; return 1; fi
 }
 
-# ---- 시나리오. 순서: dlt → aux → redis → pg → kopis. 기대와 판정 기준은 각 시나리오 머리말에 있다 ----
+# ---- 시나리오. 순서: dlt → redis → pg → kopis. 기대와 판정 기준은 각 시나리오 머리말에 있다 ----
 
 # 기대: event.session 불량 메시지가 소비자별 DLT(.queue.DLT, .reservation.DLT)에 쌓이고 DLT 발행 실패 로그가 없다.
 # 기존 버그(reservation에 event.session DLT 미선언)는 토픽 목록·발행 실패 로그에 남는다. 수정 전 커밋에서 같은 스크립트를 돌리면 FAIL이어야 한다.
@@ -211,39 +211,6 @@ scenario_dlt() {
     say "정리: 같은 키로 tombstone(값이 null이라 두 소비자가 봉투 파싱에 실패해 이 키도 DLT로 간다. 해롭지 않다)"
     echo "$key:NULL" | compose exec -T kafka $kt/kafka-console-producer.sh --bootstrap-server localhost:9092 \
         --topic event.session --property parse.key=true --property key.separator=: --property null.marker=NULL
-    exit_status
-}
-
-# 기대: notification을 멈춰도 예매(점유→주문→결제)가 CONFIRMED로 끝나고, 복구 뒤 쌓인 이벤트로 메일이 나간다.
-# search-assist는 미구현이라 해당 없음(구현 뒤 중단 시나리오 추가).
-scenario_aux() {
-    FAILED=0
-    compose up -d --build --wait
-    local sid a ta order mails
-    sid=$(make_session 15); wait_open 15
-    check_re "회차 ID" '^[0-9]+$' "$sid"
-    a=$(signup_login "fault-aux-$$@example.com"); ta=$(enter_token "$sid" "$a")
-    check_re "준비: 회차·사용자·입장 토큰" '^.+$' "$sid$a$ta"
-    local seats; read -ra seats <<< "$(seat_ids "$sid" 4)"
-    check "준비: 좌석 ID 수" 4 "${#seats[@]}"
-    local mailui="http://localhost:${MAILPIT_UI_HOST_PORT:-$(grep -s '^MAILPIT_UI_HOST_PORT=' .env | cut -d= -f2)}"
-    # 이전 실행의 메일로 통과하지 않도록 시작 전에 비운다
-    curl -s -o /dev/null -X DELETE "$mailui/api/v1/messages"
-    check "메일함 비움" 0 "$(curl -s "$mailui/api/v1/messages" | jq -r '.messages_count // empty')"
-    say "notification 중단"
-    compose stop notification
-    order=$(purchase "$sid" "$a" "$ta" "${seats[0]}") && ok "결제 요청까지 완료: $order" || bad "예매 실패: $order"
-    check "주문 확정" "CONFIRMED/APPROVED" "$(wait_order "$order" "$a" '^CONFIRMED/APPROVED$' 60 || true)"
-    note "search-assist: 해당 없음(미구현)"
-    say "notification 복구: 쌓인 이벤트로 메일이 온다"
-    compose start notification
-    mails=0
-    for _ in $(seq 1 30); do
-        mails=$(curl -s "$mailui/api/v1/messages" | jq -r '.messages_count // 0')
-        [ "${mails:-0}" -ge 1 ] && break; sleep 2
-    done
-    echo "$mails" > "$OUT/mails.txt"
-    [ "${mails:-0}" -ge 1 ] && ok "복구 뒤 메일 ${mails}통" || bad "복구 뒤 메일이 오지 않았다"
     exit_status
 }
 

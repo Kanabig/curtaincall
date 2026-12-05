@@ -28,7 +28,7 @@ final class StubBackend {
 
     void routeAllServicesHere(DynamicPropertyRegistry registry) {
         String url = "http://localhost:" + server.getAddress().getPort();
-        for (String name : new String[] {"USER", "EVENT", "QUEUE", "RESERVATION", "SEARCH_ASSIST", "ROUND"}) {
+        for (String name : new String[] {"USER", "EVENT", "QUEUE", "RESERVATION", "ROUND"}) {
             registry.add(name + "_SERVICE_URL", () -> url);
         }
     }

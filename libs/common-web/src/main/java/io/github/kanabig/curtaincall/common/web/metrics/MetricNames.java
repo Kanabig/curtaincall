@@ -66,18 +66,6 @@ public final class MetricNames {
     /** 승인 Bulkhead 슬롯을 얻기까지 기다린 시간(거절된 호출 포함). Timer, 태그 bulkhead. payment가 등록한다. */
     public static final String PAYMENT_PG_BULKHEAD_WAIT = "payment.pg.bulkhead.wait";
 
-    /**
-     * LLM 호출 수. Counter. 태그 result = success, timeout, error, rejected(CircuitBreaker), quota_exceeded, invalid(검증 실패). search-assist가
-     * 등록한다.
-     */
-    public static final String SEARCH_ASSIST_LLM_CALLS = "search.assist.llm.calls";
-
-    /** LLM 호출 지연. Timer(히스토그램). search-assist가 등록한다. */
-    public static final String SEARCH_ASSIST_LLM_LATENCY = "search.assist.llm.latency";
-
-    /** 검증에 실패한 조건 수. Counter. 태그 field = region, genre, dateFrom, dateTo, maxPrice, keyword. search-assist가 등록한다. */
-    public static final String SEARCH_ASSIST_VALIDATION_FAILURES = "search.assist.validation.failures";
-
     /** 이미 회전된 refresh token이 다시 들어와 토큰 계열을 폐기한 횟수. Counter(태그 없음). user가 등록한다. */
     public static final String USER_REFRESH_REUSE_DETECTED = "user.refresh.reuse.detected";
 

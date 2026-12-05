@@ -375,8 +375,8 @@ class AuthIntegrationTests {
     }
 
     @Test
-    @DisplayName("내 정보와 내부 조회")
-    void meAndInternal() {
+    @DisplayName("내 정보 조회")
+    void me() {
         String email = email();
         signUpRaw(email, PASSWORD, "홍길동");
         long id = idOf(email);
@@ -385,15 +385,8 @@ class AuthIntegrationTests {
         headers.add("X-User-Id", String.valueOf(id));
         ResponseEntity<JsonNode> me = rest.exchange(
                 "/api/v1/users/me", org.springframework.http.HttpMethod.GET, new HttpEntity<>(headers), JsonNode.class);
-        ResponseEntity<JsonNode> internal = rest.getForEntity("/internal/users/" + id, JsonNode.class);
-        ResponseEntity<JsonNode> missing = rest.getForEntity("/internal/users/999999999", JsonNode.class);
 
         assertThat(me.getBody().get("email").asText()).isEqualTo(email);
-        assertThat(internal.getBody().get("name").asText()).isEqualTo("홍길동");
-        assertThat(internal.getBody().has("role")).isFalse();
-        assertThat(internal.getBody().toString()).doesNotContainIgnoringCase("password");
-        assertThat(missing.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
-        assertThat(missing.getBody().get("code").asText()).isEqualTo("USER_NOT_FOUND");
     }
 
     @Autowired

@@ -1,4 +1,4 @@
-import type { AssistResult, Category, ListSaleState, PerformanceFilter, PerformanceItem, PerformanceSort } from './api/types'
+import type { Category, ListSaleState, PerformanceFilter, PerformanceItem, PerformanceSort } from './api/types'
 import { SALE_LABEL, won } from './format'
 
 // 화면의 장르 묶음. genres는 KOPIS 장르명 그대로다. 아동·가족은 장르가 아니라 하위 분류다
@@ -168,21 +168,6 @@ export function appliedConditions(p: URLSearchParams, now = new Date()): Applied
   if (f.from || f.to) add(dateLabel(f.from, f.to, now), { from: null, to: null })
   if (f.maxPrice) add(priceLabel(Number(f.maxPrice)), { maxPrice: null })
   return applied
-}
-
-/** 말로 찾기 결과를 목록 쿼리로 바꾼다. 말한 조건만 남기고 정렬은 유지한다 */
-export function assistParams(result: AssistResult, sort: string | null): URLSearchParams {
-  const c = result.conditions
-  return withParams(new URLSearchParams(), {
-    keyword: c.keyword,
-    region: c.region,
-    genre: c.genre,
-    category: c.categories ?? null,
-    from: c.dateFrom,
-    to: c.dateTo,
-    maxPrice: c.maxPrice == null ? null : String(c.maxPrice),
-    sort,
-  })
 }
 
 const dotted = (iso: string) => iso.replaceAll('-', '.')

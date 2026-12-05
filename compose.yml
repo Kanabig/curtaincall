@@ -25,8 +25,6 @@ services:
       RESERVATION_FLYWAY_PASSWORD: ${RESERVATION_FLYWAY_PASSWORD}
       PAYMENT_APP_PASSWORD: ${PAYMENT_APP_PASSWORD}
       PAYMENT_FLYWAY_PASSWORD: ${PAYMENT_FLYWAY_PASSWORD}
-      NOTIFICATION_APP_PASSWORD: ${NOTIFICATION_APP_PASSWORD}
-      NOTIFICATION_FLYWAY_PASSWORD: ${NOTIFICATION_FLYWAY_PASSWORD}
       ROUND_APP_PASSWORD: ${ROUND_APP_PASSWORD}
       ROUND_FLYWAY_PASSWORD: ${ROUND_FLYWAY_PASSWORD}
     # DEFAULT CURRENT_TIMESTAMP 열과 앱이 쓰는 시각이 같은 기준(UTC)이 되도록 서버 시간대를 UTC로 둔다
@@ -85,17 +83,6 @@ services:
       timeout: 10s
       retries: 12
       start_period: 20s
-
-  mailpit:
-    image: axllent/mailpit:v1.33.1
-    ports:
-      - "${MAILPIT_SMTP_HOST_PORT:-1025}:1025"
-      - "${MAILPIT_UI_HOST_PORT:-8025}:8025"
-    healthcheck:
-      test: ["CMD", "/mailpit", "readyz"]
-      interval: 5s
-      timeout: 3s
-      retries: 10
 
   gateway:
     <<: *service
@@ -245,47 +232,6 @@ services:
     healthcheck:
       <<: *java-health
       test: ["CMD", "curl", "-fs", "http://localhost:8090/actuator/health"]
-
-  notification:
-    <<: *service
-    build: { context: ., dockerfile: docker/service.Dockerfile, args: { SERVICE: notification } }
-    image: ${IMAGE_REGISTRY:-curtaincall}/notification:${IMAGE_TAG:-local}
-    environment:
-      <<: *service-env
-      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/notification_db
-      SPRING_DATASOURCE_USERNAME: notification_app
-      SPRING_DATASOURCE_PASSWORD: ${NOTIFICATION_APP_PASSWORD}
-      SPRING_FLYWAY_USER: notification_flyway
-      SPRING_FLYWAY_PASSWORD: ${NOTIFICATION_FLYWAY_PASSWORD}
-      # 스키마 변경은 Flyway 계정만 한다. 앱은 검증만 한다
-      SPRING_JPA_HIBERNATE_DDL_AUTO: validate
-      SPRING_MAIL_HOST: mailpit
-      SPRING_MAIL_PORT: 1025
-      CURTAINCALL_USER_BASE_URL: http://user:8081
-      CURTAINCALL_EVENT_BASE_URL: http://event:8082
-    depends_on:
-      mysql: { condition: service_healthy }
-      kafka: { condition: service_healthy }
-      mailpit: { condition: service_healthy }
-    healthcheck:
-      <<: *java-health
-      test: ["CMD", "curl", "-fs", "http://localhost:8086/actuator/health"]
-
-  search-assist:
-    <<: *service
-    build: { context: ., dockerfile: docker/service.Dockerfile, args: { SERVICE: search-assist } }
-    image: ${IMAGE_REGISTRY:-curtaincall}/search-assist:${IMAGE_TAG:-local}
-    environment:
-      <<: *service-env
-      # 선택한 제공자(기본 gemini)의 키가 비어 있으면 Mock 모드로 동작한다
-      SEARCH_ASSIST_LLM_PROVIDER: ${SEARCH_ASSIST_LLM_PROVIDER:-gemini}
-      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
-      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
-      GROQ_API_KEY: ${GROQ_API_KEY:-}
-      EXAONE_API_KEY: ${EXAONE_API_KEY:-}
-    healthcheck:
-      <<: *java-health
-      test: ["CMD", "curl", "-fs", "http://localhost:8087/actuator/health"]
 
   prometheus:
     image: prom/prometheus:v3.16.0

@@ -37,8 +37,8 @@ export default function HomePage() {
     <div className="catalog home">
       <h1 className="sr-only">홈</h1>
       <Link to="/performances" state={{ focusSearch: true }} className="search-entry">
-        <span>이번 주말 서울에서 5만 원 이하 뮤지컬</span>
-        <strong>말로 찾기</strong>
+        <span>공연명으로 찾기</span>
+        <strong>검색</strong>
       </Link>
 
       <nav aria-label="장르 바로가기" className="genre-nav">

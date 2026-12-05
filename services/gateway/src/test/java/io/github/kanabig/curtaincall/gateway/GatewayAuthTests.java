@@ -61,7 +61,7 @@ class GatewayAuthTests {
     @DynamicPropertySource
     static void routes(DynamicPropertyRegistry registry) {
         String url = "http://localhost:" + STUB.getAddress().getPort();
-        for (String name : new String[] {"USER", "EVENT", "QUEUE", "RESERVATION", "SEARCH_ASSIST"}) {
+        for (String name : new String[] {"USER", "EVENT", "QUEUE", "RESERVATION"}) {
             registry.add(name + "_SERVICE_URL", () -> url);
         }
     }
@@ -230,7 +230,6 @@ class GatewayAuthTests {
                 .exchange()
                 .expectStatus()
                 .isOk();
-        client.post().uri("/api/v1/search/assist").exchange().expectStatus().isOk();
     }
 
     @Test
