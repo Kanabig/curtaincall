@@ -1,9 +1,10 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { useSearchParams } from 'react-router-dom'
 import { api } from '../../api'
+import { ApiError } from '../../api/client'
 import type { PerformanceItem, PracticeConfig, PracticeReaction, PracticeResult, PracticeSettings } from '../../api/types'
 import { Badge, Button, Field } from '../../components/ui'
-import { DEMO_NOTICE, REACTIONS, REACTION_LABEL, clamp, isRunning, resultRows } from '../../demo'
+import { DEMO_NOTICE, REACTIONS, REACTION_LABEL, addRecent, clamp, isRunning, loadRecent, removeRecent, resultRows, type RecentDemo } from '../../demo'
 import { adminErrorMessage } from './errorMessage'
 import { allPerformances } from './performances'
 
@@ -20,6 +21,13 @@ export default function DemoTab() {
   const [perfId, setPerfId] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [recent, setRecent] = useState<RecentDemo[]>(() => loadRecent())
+
+  // 시연 탭을 다시 열면 가장 최근 시연의 결과를 연다. 처음 한 번만
+  useEffect(() => {
+    if (!practiceId && recent[0]) setParams({ practice: recent[0].id }, { replace: true })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   useEffect(() => {
     allPerformances().then(setList, (e) => setError(adminErrorMessage(e)))
@@ -42,6 +50,8 @@ export default function DemoTab() {
     try {
       const body = { ...form, bots: clamp(form.bots, config.maxBots), countdownSeconds: clamp(form.countdownSeconds, config.maxCountdownSeconds) }
       const r = await api.practice.start(Number(perfId), body)
+      const name = list.find((p) => String(p.id) === perfId)?.name ?? `공연 ${perfId}`
+      setRecent(addRecent({ id: r.practiceId, name, startedAt: new Date().toISOString() }))
       setParams({ practice: r.practiceId })
     } catch (err) {
       setError(adminErrorMessage(err))
@@ -57,10 +67,23 @@ export default function DemoTab() {
       </p>
       {error && <p role="alert" className="error">{error}</p>}
       {practiceId ? (
-        <DemoResult key={practiceId} practiceId={practiceId} onClose={() => setParams({})} />
+        <>
+          <DemoResult
+            key={practiceId}
+            practiceId={practiceId}
+            onClose={() => setParams({})}
+            onGone={() => {
+              setRecent(removeRecent(practiceId))
+              setParams({}, { replace: true })
+            }}
+          />
+          <RecentList items={recent} current={practiceId} onOpen={(id) => setParams({ practice: id })} />
+        </>
       ) : (
         config &&
         form && (
+          <>
+          <RecentList items={recent} current={null} onOpen={(id) => setParams({ practice: id })} />
           <form className="demo-form card" onSubmit={start}>
             <label className="perf-select">
               판매 공연
@@ -85,13 +108,33 @@ export default function DemoTab() {
             <p className="hint">상한을 넘는 값은 상한으로 줄어요. 좌석 수는 공연장 배치를 따라요.</p>
             <Button type="submit" variant="primary" disabled={busy || !perfId}>{busy ? '시작하는 중' : '시연 시작'}</Button>
           </form>
+          </>
         )
       )}
     </div>
   )
 }
 
-function DemoResult({ practiceId, onClose }: { practiceId: string; onClose: () => void }) {
+function RecentList({ items, current, onOpen }: { items: RecentDemo[]; current: string | null; onOpen: (id: string) => void }) {
+  if (items.length === 0) return null
+  return (
+    <section className="demo-recent" aria-label="최근 시연">
+      <h3>최근 시연</h3>
+      <ul>
+        {items.map((r) => (
+          <li key={r.id}>
+            <button type="button" className="demo-recent-item" aria-current={r.id === current ? 'true' : undefined} onClick={() => onOpen(r.id)}>
+              <span className="demo-recent-name">{r.name}</span>
+              <time dateTime={r.startedAt}>{new Date(r.startedAt).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</time>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}
+
+function DemoResult({ practiceId, onClose, onGone }: { practiceId: string; onClose: () => void; onGone: () => void }) {
   const [result, setResult] = useState<PracticeResult | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [stopping, setStopping] = useState(false)
@@ -108,6 +151,10 @@ function DemoResult({ practiceId, onClose }: { practiceId: string; onClose: () =
         if (!isRunning(r)) return
       } catch (e) {
         if (stopped) return
+        if (e instanceof ApiError && e.status === 404) {
+          onGone()
+          return
+        }
         setError(adminErrorMessage(e))
       }
       timer = setTimeout(() => void poll(), POLL_MS)
@@ -117,6 +164,8 @@ function DemoResult({ practiceId, onClose }: { practiceId: string; onClose: () =
       stopped = true
       clearTimeout(timer)
     }
+    // onGone은 부모 렌더마다 새로 만들어지므로 의존성에서 뺀다
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [practiceId])
 
   async function stop() {
@@ -152,7 +201,7 @@ function DemoResult({ practiceId, onClose }: { practiceId: string; onClose: () =
       <p className="hint">봇 {n(result.bots.planned)}명 중 {n(result.bots.entered)}명 진입, {n(result.bots.admitted)}명 입장, {n(result.bots.finished)}명 종료. 봇 주문 {n(result.orders.confirmed)}건 확정, {n(result.orders.failed)}건 실패.</p>
       <div className="demo-actions">
         {running ? (
-          <Link className="btn btn-primary" to={`/sessions/${result.sessionId}/queue`}>이 회차로 예매 참여</Link>
+          <a className="btn btn-primary" href={`/sessions/${result.sessionId}/queue`} target="_blank" rel="noopener">이 회차로 예매 참여 (새 탭)</a>
         ) : (
           <p className="hint">종료된 시연이에요. 회차는 중지돼 예매에 참여할 수 없어요.</p>
         )}

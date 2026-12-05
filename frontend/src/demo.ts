@@ -52,3 +52,59 @@ export function resultRows(r: PracticeResult): ResultRow[] {
       : { label: '초과 판매', value: `${n(r.duplicateSeats)}건`, tone: 'danger' },
   ]
 }
+
+export interface RecentDemo {
+  id: string
+  name: string
+  startedAt: string
+}
+
+export const RECENT_KEY = 'curtaincall.demo.recent'
+export const RECENT_MAX = 5
+
+type Store = Pick<Storage, 'getItem' | 'setItem'>
+
+const defaultStore = (): Store | null => {
+  try {
+    return localStorage
+  } catch {
+    return null
+  }
+}
+
+const isRecent = (v: unknown): v is RecentDemo => {
+  const o = v as Record<string, unknown> | null
+  return !!o && typeof o.id === 'string' && o.id !== '' && typeof o.name === 'string' && typeof o.startedAt === 'string'
+}
+
+/** 최근 시연을 최신순으로 읽는다. 저장소가 막혔거나 값이 깨졌으면 빈 목록 */
+export function loadRecent(store: Store | null = defaultStore()): RecentDemo[] {
+  try {
+    const raw = store?.getItem(RECENT_KEY)
+    const v: unknown = raw ? JSON.parse(raw) : []
+    return Array.isArray(v) ? v.filter(isRecent).slice(0, RECENT_MAX) : []
+  } catch {
+    return []
+  }
+}
+
+function saveRecent(list: RecentDemo[], store: Store | null) {
+  try {
+    store?.setItem(RECENT_KEY, JSON.stringify(list))
+  } catch {
+    // 저장하지 못해도 시연 화면은 그대로 동작한다
+  }
+}
+
+/** 맨 앞에 추가하고 같은 ID는 합친다. 최대 5개 */
+export function addRecent(item: RecentDemo, store: Store | null = defaultStore()): RecentDemo[] {
+  const next = [item, ...loadRecent(store).filter((r) => r.id !== item.id)].slice(0, RECENT_MAX)
+  saveRecent(next, store)
+  return next
+}
+
+export function removeRecent(id: string, store: Store | null = defaultStore()): RecentDemo[] {
+  const next = loadRecent(store).filter((r) => r.id !== id)
+  saveRecent(next, store)
+  return next
+}
