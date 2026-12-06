@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { MyResult, RoundSummary } from '../api/types'
-import { formatMs, loadRoundId, myRank, resultKind, stages, suggestions } from './result'
+import { barWidths, formatMs, loadRoundId, myRank, resultKind, stages, suggestions } from './result'
 
 const base: MyResult = {
   roundId: 1, label: '참가자 1', outcome: 'CONFIRMED', queuePosition: 5,
@@ -33,12 +33,16 @@ describe('결과 계산', () => {
     expect(resultKind(r)).toBe('joinedOnly')
     expect(resultKind(base)).toBe('played')
     expect(resultKind(null)).toBe('none')
-    expect(suggestions(r, null)[0]).toContain('대기열에 들어가지 못했어요')
+    expect(suggestions(r)[0]).toContain('대기열에 들어가지 못했어요')
   })
-  it('봇보다 느리고 좌석을 놓치면 제안이 붙는다', () => {
-    const tips = suggestions({ ...base, firstAttemptAt: '2026-12-06T00:00:05Z' }, summary(true))
-    expect(tips.some((t) => t.includes('봇은 중앙값'))).toBe(true)
+  it('놓친 좌석과 좌석 선택 시간이 제안에 들어간다', () => {
+    const tips = suggestions(base)
     expect(tips.some((t) => t.includes('2번'))).toBe(true)
+    expect(tips.some((t) => t.includes('좌석 선택에 2.0초'))).toBe(true)
+  })
+  it('막대 너비는 가장 긴 단계 기준이고 없는 단계는 0', () => {
+    expect(barWidths([{ label: 'a', ms: 2000 }, { label: 'b', ms: 1000 }, { label: 'c', ms: null }])).toEqual([100, 50, 0])
+    expect(barWidths([{ label: 'a', ms: 0 }])).toEqual([0])
   })
   it('라운드 ID는 쿼리를 먼저 보고 잘못된 값은 버린다', () => {
     expect(loadRoundId('?round=7')).toBe(7)

@@ -26,10 +26,10 @@ export function loadRoundId(search = ''): number | null {
 }
 
 export const OUTCOME_VIEW: Record<ResultOutcome, { mark: string; title: string; desc: string }> = {
-  CONFIRMED: { mark: '✓', title: '예매에 성공했어요', desc: '결제까지 마치고 좌석을 확정했어요.' },
-  REFUNDED: { mark: '!', title: '결제 중 좌석을 놓쳤어요', desc: '결제하는 사이 좌석을 잃어 환불 처리됐어요.' },
-  CANCELLED: { mark: '–', title: '확정 뒤 취소했어요', desc: '확정한 예매를 직접 취소했어요.' },
-  MISSED: { mark: '✕', title: '이번에는 좌석을 잡지 못했어요', desc: '라운드가 끝날 때까지 확정한 예매가 없어요.' },
+  CONFIRMED: { mark: '예매 성공', title: '예매에 성공했어요', desc: '결제까지 마치고 좌석을 확정했어요.' },
+  REFUNDED: { mark: '환불', title: '결제 중 좌석을 놓쳤어요', desc: '결제하는 사이 좌석을 잃어 환불 처리됐어요.' },
+  CANCELLED: { mark: '취소', title: '확정 뒤 취소했어요', desc: '확정한 예매를 직접 취소했어요.' },
+  MISSED: { mark: '실패', title: '이번에는 좌석을 잡지 못했어요', desc: '라운드가 끝날 때까지 확정한 예매가 없어요.' },
 }
 
 const gap = (from: string | null, to: string | null): number | null => {
@@ -49,9 +49,10 @@ export function stages(r: MyResult): Stage[] {
   ]
 }
 
-/** 입장부터 첫 좌석 시도까지. 봇 반응 간격과 견주는 값 */
-export function reactionMillis(r: MyResult): number | null {
-  return gap(r.admittedAt, r.firstAttemptAt)
+/** 막대 너비(%). 가장 긴 단계를 100으로 두고, 값이 있으면 최소 4%는 보이게 한다 */
+export function barWidths(list: Stage[]): number[] {
+  const max = Math.max(0, ...list.map((s) => s.ms ?? 0))
+  return list.map((s) => (s.ms == null || max === 0 ? 0 : Math.max(4, Math.round((s.ms / max) * 100))))
 }
 
 /** 먼저 확정한 순서 목록(top)에서의 내 순위. 목록에 없으면 null */
@@ -66,21 +67,18 @@ export function formatMs(ms: number | null): string {
 }
 
 /** 결과 값에서 바로 계산하는 개선 제안. 서버는 제안 문구를 주지 않는다 */
-export function suggestions(r: MyResult, s: RoundSummary | null): string[] {
+export function suggestions(r: MyResult): string[] {
   const out: string[] = []
   if (r.queuePosition == null) {
     return ['대기열에 들어가지 못했어요. 오픈 시각 전에 대기실에서 기다리면 오픈과 동시에 대기열에 들어가요.']
   }
   if (r.admittedAt == null) out.push('입장 전에 라운드가 끝났어요. 오픈 직후 바로 대기열에 들어가 보세요.')
-  const react = reactionMillis(r)
-  const bot = s?.botReaction
-  if (react != null && bot && react > bot.median) {
-    out.push(`입장 뒤 첫 시도까지 ${formatMs(react)} 걸렸어요. 봇은 중앙값 ${formatMs(bot.median)}이에요. 좌석 구역을 미리 정해 두세요.`)
-  }
   if (r.holdConflicts > 0) {
     out.push(`다른 참가자가 먼저 잡은 좌석이 ${r.holdConflicts}번 있었어요. 인기 구역 말고 후보를 여러 곳 두면 덜 부딪혀요.`)
   }
   if (r.outcome === 'REFUNDED') out.push('결제 중에 좌석이 풀렸어요. 점유 시간 안에 결제를 시작해야 해요.')
+  const seat = stages(r)[1].ms
+  if (seat != null && r.outcome === 'CONFIRMED') out.push(`좌석 선택에 ${formatMs(seat)}이 걸렸어요. 입장하자마자 원하는 구역을 정해 두면 줄일 수 있어요.`)
   if (r.firstHoldAt == null && r.admittedAt != null) out.push('입장했지만 좌석을 잡지 못했어요. 시도 횟수를 늘리고 빠르게 다음 좌석을 눌러 보세요.')
   if (out.length === 0 && r.outcome === 'CONFIRMED') out.push('특별히 놓친 단계가 없어요. 다음 라운드에서는 시간을 더 줄여 보세요.')
   return out
