@@ -1,7 +1,7 @@
 #!/bin/bash
 # 장애 격리 검증(NFR-8~11). 사용법:
-#   perf/fault/run.sh <dlt|aux|redis|pg|kopis|all> [프로젝트 이름]
-# 주입 순서는 dlt → aux → redis → pg → kopis(all은 이 순서). 시나리오마다 PASS/FAIL을 results/<시나리오>/verdict에 남기고,
+#   perf/fault/run.sh <dlt|redis|pg|kopis|all> [프로젝트 이름]
+# 주입 순서는 dlt → redis → pg → kopis(all은 이 순서). 시나리오마다 PASS/FAIL을 results/<시나리오>/verdict에 남기고,
 # 하나라도 PASS가 아니거나 verdict가 없으면(중간에 죽은 경우 포함) 종료 코드가 0이 아니다.
 # compose 프로젝트(기본 fault)를 직접 띄우고 장애를 주입한다. 다른 프로젝트나 호스트 서비스에는 손대지 않는다.
 # 측정이 아니라 동작 확인이라도 CPU를 쓰므로 /tmp/curtaincall-bench.lock을 직접 잡는다. 다른 세션이 쥐고 있으면 바로 끝난다.
@@ -11,7 +11,7 @@
 # DLT 발행 실패 로그(*-dlt-failures.txt)가 증거로 남고 FAIL이 된다.
 set -uo pipefail
 
-ARG="${1:?dlt | aux | redis | pg | kopis | all}"
+ARG="${1:?dlt | redis | pg | kopis | all}"
 PROJECT="${2:-fault}"
 cd "$(dirname "$0")/../.."
 # 시나리오가 샘플 공연(PF305720)을 등록하므로 기동 때 적재를 켠다(기본값은 꺼짐). 꺼 두면 동기화를 돌려도 상세 동기화가 끝나지 않은 공연으로 보여 등록이 거절된다
@@ -38,7 +38,6 @@ run_one() {
     } | tee "$OUT/env.txt"
     case "$SCENARIO" in
         dlt) scenario_dlt ;;
-        aux) scenario_aux ;;
         redis) scenario_redis ;;
         pg) scenario_pg ;;
         kopis) scenario_kopis ;;
@@ -50,8 +49,8 @@ run_one() {
 }
 
 case "$ARG" in
-    all) LIST="dlt aux redis pg kopis" ;;
-    dlt|aux|redis|pg|kopis) LIST="$ARG" ;;
+    all) LIST="dlt redis pg kopis" ;;
+    dlt|redis|pg|kopis) LIST="$ARG" ;;
     *) echo "알 수 없는 시나리오: $ARG" >&2; exit 2 ;;
 esac
 mkdir -p perf/fault/results; : > perf/fault/results/summary.txt

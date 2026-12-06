@@ -8,7 +8,6 @@ import io.github.kanabig.curtaincall.event.dto.PerformanceQueryDtos.SessionDetai
 import io.github.kanabig.curtaincall.event.dto.PerformanceSort;
 import io.github.kanabig.curtaincall.event.dto.PerformanceState;
 import io.github.kanabig.curtaincall.event.dto.SaleStateFilter;
-import io.github.kanabig.curtaincall.event.dto.TicketInfo;
 import io.github.kanabig.curtaincall.event.service.PerformanceQueryService;
 import java.time.LocalDate;
 import java.util.List;
@@ -49,12 +48,6 @@ public class PerformanceController {
     @GetMapping("/api/v1/performances/{id}")
     public PerformanceDetail get(@PathVariable long id) {
         return service.get(id);
-    }
-
-    /** [NTF-1] notification이 호출하는 내부 API. gateway는 노출하지 않는다. */
-    @GetMapping("/internal/sessions/{id}/ticket-info")
-    public TicketInfo ticketInfo(@PathVariable long id, @RequestParam(defaultValue = "") List<Long> seatIds) {
-        return service.getTicketInfo(id, seatIds);
     }
 
     @GetMapping("/api/v1/sessions/{id}")

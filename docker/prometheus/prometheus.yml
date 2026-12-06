@@ -12,6 +12,4 @@ scrape_configs:
           - queue:8083
           - reservation:8084
           - payment:8085
-          - notification:8086
-          - search-assist:8087
           - mock-pg:8090

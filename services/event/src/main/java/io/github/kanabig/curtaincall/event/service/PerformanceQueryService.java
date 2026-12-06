@@ -12,12 +12,10 @@ import io.github.kanabig.curtaincall.event.dto.PerformanceQueryDtos.SessionDetai
 import io.github.kanabig.curtaincall.event.dto.PerformanceQueryDtos.SessionItem;
 import io.github.kanabig.curtaincall.event.dto.PerformanceState;
 import io.github.kanabig.curtaincall.event.dto.SaleState;
-import io.github.kanabig.curtaincall.event.dto.TicketInfo;
 import io.github.kanabig.curtaincall.event.entity.SaleSession;
 import io.github.kanabig.curtaincall.event.error.EventErrorCode;
 import io.github.kanabig.curtaincall.event.repository.PerformanceQueryRepository;
 import io.github.kanabig.curtaincall.event.repository.SessionRepository;
-import io.github.kanabig.curtaincall.event.repository.TicketInfoRepository;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.OffsetDateTime;
@@ -44,17 +42,13 @@ public class PerformanceQueryService {
     private final ObjectMapper mapper;
     private final PriceGuidanceParser priceParser;
 
-    private final TicketInfoRepository ticketInfos;
-
     public PerformanceQueryService(
             PerformanceQueryRepository performances,
             SessionRepository sessions,
             KopisProperties properties,
             Clock clock,
             ObjectMapper mapper,
-            PriceGuidanceParser priceParser,
-            TicketInfoRepository ticketInfos) {
-        this.ticketInfos = ticketInfos;
+            PriceGuidanceParser priceParser) {
         this.performances = performances;
         this.sessions = sessions;
         this.properties = properties;
@@ -166,17 +160,6 @@ public class PerformanceQueryService {
     private List<String> expectedGrades(String priceGuidance) {
         var table = priceParser.parse(priceGuidance);
         return table.parsed() ? table.tiers().stream().map(t -> t.grade()).toList() : List.of();
-    }
-
-    /** [NTF-1] 예매 메일의 공연명·일시·좌석 표기. */
-    public TicketInfo getTicketInfo(long sessionId, List<Long> seatIds) {
-        var session = ticketInfos
-                .findSession(sessionId)
-                .orElseThrow(() -> new BusinessException(EventErrorCode.SESSION_NOT_FOUND));
-        return new TicketInfo(
-                session.performanceName(),
-                format(session.startAt()),
-                ticketInfos.findSeats(session.venueId(), seatIds));
     }
 
     public SessionDetail getSession(long id) {

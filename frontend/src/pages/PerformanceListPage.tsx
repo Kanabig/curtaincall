@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { api } from '../api'
 import type { Page, PerformanceItem } from '../api/types'
@@ -10,7 +10,6 @@ import {
   SALE_STATES,
   SORTS,
   appliedConditions,
-  assistParams,
   dateLabel,
   datePresets,
   genreLabel,
@@ -99,10 +98,9 @@ function facetsOf(params: URLSearchParams): Facet[] {
   ]
 }
 
-// [EVT-4, SRC-1] 공연 목록
+// [EVT-4] 공연 목록
 export default function PerformanceListPage() {
   const [params, setParams] = useSearchParams()
-  const location = useLocation()
   const query = params.toString()
   const [loaded, setLoaded] = useState<{ query: string; page?: Page<PerformanceItem>; error?: unknown } | null>(null)
   const [open, setOpen] = useState<string | null>(null)
@@ -130,8 +128,6 @@ export default function PerformanceListPage() {
   const facet = facets.find((f) => f.key === open)
   const sort = readFilter(params).sort ?? 'START'
   const sortLabel = SORTS.find(([v]) => v === sort)![1]
-  // 말로 찾기를 조건으로 바꾸지 못했을 때의 안내. 조건을 바꾸면 이동 상태가 사라져 함께 닫힌다
-  const fallback = (location.state as { fallback?: string } | null)?.fallback
 
   const apply = (next: URLSearchParams) => setParams(next)
   const clearAll = () => {
@@ -152,11 +148,6 @@ export default function PerformanceListPage() {
     <div className="catalog">
       <h1 className="list-title">공연 목록</h1>
       <SearchBar key={params.get('keyword') ?? ''} sort={params.get('sort')} keyword={params.get('keyword')} />
-      {fallback && (
-        <p role="status" className="notice">
-          검색 조건으로 바꾸지 못해 <strong>'{fallback}'</strong>를 공연명으로 찾았어요. 장르나 지역 칩으로 좁혀 보세요.
-        </p>
-      )}
 
       <div role="group" aria-label="장르" className="chip-row">
         <Chip pressed={!group} onClick={() => apply(pickGroup(params, null))}>전체</Chip>
@@ -301,50 +292,27 @@ function SearchBar({ sort, keyword }: { sort: string | null; keyword: string | n
   const navigate = useNavigate()
   const location = useLocation()
   const focus = (location.state as { focusSearch?: boolean } | null)?.focusSearch
-  // 응답을 기다리는 동안 화면을 벗어나거나 조건을 바꾸면 늦은 결과로 이동하지 않는다
-  const generation = useRef(0)
-  useEffect(
-    () => () => {
-      generation.current += 1
-    },
-    [location.key],
-  )
   const [text, setText] = useState(keyword ?? '')
-  const [busy, setBusy] = useState(false)
 
-  async function submit(e: FormEvent) {
+  function submit(e: FormEvent) {
     e.preventDefault()
     const q = text.trim()
-    if (!q || busy) return
-    setBusy(true)
-    const started = generation.current
-    // search-assist가 응답하지 않아도 검색은 되어야 한다. 입력 전체를 공연명으로 찾는다
-    let next = withParams(new URLSearchParams(), { keyword: q.slice(0, 100), sort })
-    let fallback: string | undefined = q
-    try {
-      const result = await api.searchAssist(q)
-      next = assistParams(result, sort)
-      fallback = result.source === 'FALLBACK' ? (result.conditions.keyword ?? q) : undefined
-    } catch {
-      // 위에서 정한 공연명 검색을 쓴다
-    }
-    setBusy(false)
-    if (generation.current !== started) return
-    navigate(`/performances?${next}`, { state: fallback ? { fallback } : null })
+    if (!q) return
+    navigate(`/performances?${withParams(new URLSearchParams(), { keyword: q.slice(0, 100), sort })}`)
   }
 
   return (
     <form role="search" className="search-bar" onSubmit={submit}>
       <SearchIcon />
       <input
-        aria-label="말로 찾기"
-        placeholder="내한 뮤지컬, 아이랑 볼 공연"
+        aria-label="공연명 검색"
+        placeholder="공연명"
         maxLength={200}
         value={text}
         autoFocus={focus}
         onChange={(e) => setText(e.target.value)}
       />
-      <Button variant="primary" disabled={busy}>찾기</Button>
+      <Button variant="primary">찾기</Button>
     </form>
   )
 }

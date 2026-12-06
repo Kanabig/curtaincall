@@ -36,13 +36,6 @@ spring:
               uri: ${ROUND_SERVICE_URL:http://round:8088}
               predicates:
                 - Path=/api/v1/rounds/**
-            - id: search-assist
-              uri: ${SEARCH_ASSIST_SERVICE_URL:http://search-assist:8087}
-              predicates:
-                - Path=/api/v1/search/**
-              metadata:
-                # search-assist의 LLM 호출 제한(2s)보다 조금 길게
-                response-timeout: ${GATEWAY_SEARCH_RESPONSE_TIMEOUT_MS:3000}
   data:
     redis:
       # Redis가 느리거나 죽어도 요청이 오래 붙잡히지 않게 짧게 둔다(속도 제한은 fail-open)

@@ -23,7 +23,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: docker/setup-buildx-action@v4
 
-      # KOPIS·LLM 키가 없는 기본값 그대로 띄운다(fixture, Mock 모드)
+      # KOPIS 키가 없는 기본값 그대로 띄운다(fixture 모드)
       # E2E는 샘플 공연(PF305720)이 DB에 있어야 하므로 기동 때 적재를 켠다
       - run: |
           cp .env.example .env
@@ -36,7 +36,7 @@ jobs:
           source: .
           files: compose.yml
           load: true
-          targets: gateway,frontend,user,event,queue,reservation,payment,mock-pg,notification,search-assist
+          targets: gateway,frontend,user,event,queue,reservation,payment,mock-pg
           set: |
             gateway.cache-from=type=gha,scope=e2e-gateway
             gateway.cache-to=type=gha,scope=e2e-gateway,mode=max
@@ -54,13 +54,9 @@ jobs:
             payment.cache-to=type=gha,scope=e2e-payment,mode=max
             mock-pg.cache-from=type=gha,scope=e2e-mock-pg
             mock-pg.cache-to=type=gha,scope=e2e-mock-pg,mode=max
-            notification.cache-from=type=gha,scope=e2e-notification
-            notification.cache-to=type=gha,scope=e2e-notification,mode=max
-            search-assist.cache-from=type=gha,scope=e2e-search-assist
-            search-assist.cache-to=type=gha,scope=e2e-search-assist,mode=max
 
       - name: Up
-        run: docker compose up -d --no-build --wait --wait-timeout 300 mysql redis kafka mailpit gateway frontend user event queue reservation payment mock-pg notification search-assist
+        run: docker compose up -d --no-build --wait --wait-timeout 300 mysql redis kafka gateway frontend user event queue reservation payment mock-pg
 
       - name: E2E
         run: frontend/e2e/run.sh

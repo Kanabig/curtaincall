@@ -1,7 +1,6 @@
 import { request, tokenStore } from './client'
 import type {
   AdminSession,
-  AssistResult,
   Candidate,
   KopisSyncStatus,
   Hold,
@@ -44,7 +43,6 @@ export const api = {
 
   session: (id: number | string) => request<SessionDetail>(`/sessions/${id}`),
 
-  searchAssist: (query: string) => request<AssistResult>('/search/assist', { method: 'POST', body: { query } }),
 
   enterQueue: (sessionId: string) =>
     request<QueueEntry>(`/queue/sessions/${sessionId}/entries`, { method: 'POST', auth: true }),

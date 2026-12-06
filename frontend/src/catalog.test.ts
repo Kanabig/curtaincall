@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest'
 import {
   GENRE_GROUPS,
   appliedConditions,
-  assistParams,
   datePresets,
   openLabel,
   periodLabel,
@@ -13,7 +12,7 @@ import {
 const group = (key: string) => GENRE_GROUPS.find((g) => g.key === key)!
 const query = (s: string) => new URLSearchParams(s)
 
-// [EVT-4, SRC-1]
+// [EVT-4]
 describe('장르 묶음', () => {
   it('묶음을 고르면 KOPIS 장르를 모두 건다. 아동·가족은 하위 분류로 건다', () => {
     expect(pickGroup(query('category=DAEHAKRO&page=2'), group('dance')).toString()).toBe(
@@ -65,29 +64,6 @@ describe('날짜 선택지', () => {
 
   it('이번 달은 오늘부터 말일까지', () => {
     expect(datePresets(new Date('2026-11-25T12:00:00+09:00'))[2]).toMatchObject({ from: '2026-11-25', to: '2026-11-30' })
-  })
-})
-
-describe('말로 찾기 결과', () => {
-  it('말한 조건만 쿼리에 넣고 정렬은 유지한다', () => {
-    const p = assistParams(
-      {
-        conditions: { region: '서울특별시', dateFrom: null, dateTo: null, genre: '뮤지컬', maxPrice: 50000, keyword: null },
-        source: 'LLM',
-      },
-      'RECENT',
-    )
-    expect(Object.fromEntries(p)).toEqual({ region: '서울특별시', genre: '뮤지컬', maxPrice: '50000', sort: 'RECENT' })
-  })
-
-  it('하위 분류는 category로 채우고 그에 맞는 장르 칩이 선택된다', () => {
-    const conditions = { region: null, dateFrom: null, dateTo: null, genre: null, maxPrice: null, keyword: null }
-    const child = assistParams({ conditions: { ...conditions, categories: ['CHILD'] }, source: 'MOCK' }, null)
-    expect(child.getAll('category')).toEqual(['CHILD'])
-    expect(selectedGroup(child)?.key).toBe('child')
-    const visit = assistParams({ conditions: { ...conditions, genre: '뮤지컬', categories: ['VISIT'] }, source: 'LLM' }, null)
-    expect(selectedGroup(visit)?.key).toBe('musical')
-    expect(visit.getAll('category')).toEqual(['VISIT'])
   })
 })
 

@@ -6,13 +6,13 @@
 - 좌석 점유는 MySQL 조건부 UPDATE로 처리하고, 부하 중 초과 판매 0을 검증한다
 - 결제는 오케스트레이션 Saga와 Outbox로 묶고, PG·Redis·외부 API 장애가 예매 경로로 번지지 않게 격리한다
 
-서비스는 gateway, user, event, queue, reservation, payment, notification, search-assist로 나뉘고 서비스마다 DB 스키마를 따로 쓴다. 결제는 가짜 PG(mock-pg)와 연동한다.
+서비스는 gateway, user, event, queue, reservation, payment로 나뉘고 서비스마다 DB 스키마를 따로 쓴다. 결제는 가짜 PG(mock-pg)와 연동한다. 예매 메일을 보내는 notification과 자연어 검색 변환 search-assist는 v1.0.0까지의 기능이고 이후 제거했다.
 
 ## 구조 선택
 
-서비스 8개를 모노레포의 Gradle 멀티모듈로 나누고 서비스마다 DB 스키마와 계정을 따로 쓴다. 이 규모만 보면 모듈러 모놀리스가 더 현실적이다. 모듈 경계는 강제하면서 배포와 트랜잭션이 하나라 운영이 단순하고, 점유·주문·결제 일관성도 로컬 트랜잭션으로 끝난다. 그래도 MSA를 택한 이유는 Outbox, Saga, 멱등 소비, 장애 격리처럼 서비스 사이에서만 생기는 문제를 직접 다루기 위해서다. 같은 이유로 서비스를 3~4개로 줄이는 안도 버렸다. 데이터 소유와 이벤트 계약을 다룰 기회가 줄기 때문이다.
+서비스 6개를 모노레포의 Gradle 멀티모듈로 나누고 서비스마다 DB 스키마와 계정을 따로 쓴다. 이 규모만 보면 모듈러 모놀리스가 더 현실적이다. 모듈 경계는 강제하면서 배포와 트랜잭션이 하나라 운영이 단순하고, 점유·주문·결제 일관성도 로컬 트랜잭션으로 끝난다. 그래도 MSA를 택한 이유는 Outbox, Saga, 멱등 소비, 장애 격리처럼 서비스 사이에서만 생기는 문제를 직접 다루기 위해서다. 같은 이유로 서비스를 3~4개로 줄이는 안도 버렸다. 데이터 소유와 이벤트 계약을 다룰 기회가 줄기 때문이다.
 
-대가도 있다. 서비스마다 이미지, 설정, DB 계정이 늘고 네트워크 홉과 장애 지점이 늘며, 트랜잭션 하나면 될 일을 Outbox·Saga·보상으로 처리해 코드와 테스트가 커진다. 개발 PC 한 대에서 돌리므로 독립 배포와 독립 확장의 이점은 측정하지 못했다. 대신 분리의 효과는 대기열 부하가 예매 API에 주는 영향, PG 지연이 결제 밖 API에 주는 영향, 부가 서비스 장애가 예매 경로에 주는 영향을 측정해 확인했다.
+대가도 있다. 서비스마다 이미지, 설정, DB 계정이 늘고 네트워크 홉과 장애 지점이 늘며, 트랜잭션 하나면 될 일을 Outbox·Saga·보상으로 처리해 코드와 테스트가 커진다. 개발 PC 한 대에서 돌리므로 독립 배포와 독립 확장의 이점은 측정하지 못했다. 대신 분리의 효과는 대기열 부하가 예매 API에 주는 영향, PG 지연이 결제 밖 API에 주는 영향을 측정해 확인했다.
 
 ## 기술 스택
 
@@ -39,9 +39,8 @@ docker compose up -d --build --wait
 ```
 
 - 브라우저에서 http://localhost:5173 을 연다.
-- 메일은 외부로 나가지 않고 Mailpit(http://localhost:8025)에 쌓인다.
 - 서비스 지표는 Grafana(http://localhost:3000, admin / `.env`의 `GRAFANA_ADMIN_PASSWORD`)의 "서비스 공통 지표" 대시보드에서 본다.
-- KOPIS·LLM API 키 없이 뜬다. 키가 없으면 KOPIS 호출 대신 저장한 응답 파일(fixture)을 읽고, 검색 보조는 Mock으로 동작한다. 단 키가 없으면 공연이 DB에 들어가지 않는다. 저장소의 샘플 공연 3건을 넣으려면 `.env`에 `KOPIS_BOOTSTRAP=true`를 두고 띄운다.
+- KOPIS API 키 없이 뜬다. 키가 없으면 KOPIS 호출 대신 저장한 응답 파일(fixture)을 읽는다. 단 키가 없으면 공연이 DB에 들어가지 않는다. 저장소의 샘플 공연 3건을 넣으려면 `.env`에 `KOPIS_BOOTSTRAP=true`를 두고 띄운다.
 - 다른 공연으로 시험하려면 응답 파일을 저장하고 `KOPIS_FIXTURE_DIR`로 지정한다. 저장은 `KOPIS_API_KEY=... scripts/kopis-save.sh <디렉터리>`(호출 수 상한 `MAX_CALLS` 기본 50, 이미 받은 파일은 건너뜀. KOPIS 하루 100회 한도에서 event의 호출 장부와 별개로 센다. GNU date 필요). 디렉터리를 컨테이너에 마운트하고 그 컨테이너 안 경로를 `KOPIS_FIXTURE_DIR`에 쓴다. 저장한 응답에는 KOPIS 출처 표기 의무가 따른다.
 - 화면 E2E는 `E2E` 워크플로가 키 없는 기본값으로 돌린다. 로컬 실행은 `frontend/README.md`를 본다.
 - 빌드 없이 띄우려면 `.env`에 `IMAGE_REGISTRY=ghcr.io/kanabig/curtaincall`, `IMAGE_TAG=latest`를 넣고 `docker compose up -d --no-build --wait`.

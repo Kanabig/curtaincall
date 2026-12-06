@@ -142,12 +142,10 @@ class UpstreamTimeoutTests {
     }
 
     @Test
-    @DisplayName("queue, search-assist 라우트는 metadata로 응답 제한 시간을 따로 가진다")
+    @DisplayName("queue 라우트는 metadata로 응답 제한 시간을 따로 가진다")
     void routeMetadata() {
         Map<String, Object> queue = metadata("queue");
-        Map<String, Object> search = metadata("search-assist");
         assertThat(queue.get("response-timeout")).hasToString("15000");
-        assertThat(search.get("response-timeout")).hasToString("3000");
         assertThat(metadata("event")).doesNotContainKey("response-timeout");
     }
 

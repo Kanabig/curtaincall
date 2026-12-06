@@ -115,19 +115,6 @@ export interface PerformanceFilter {
   page?: number
 }
 
-export interface AssistResult {
-  conditions: {
-    region: string | null
-    dateFrom: string | null
-    dateTo: string | null
-    genre: string | null
-    maxPrice: number | null
-    keyword: string | null
-    categories?: Category[] | null
-  }
-  source: 'LLM' | 'FALLBACK' | 'MOCK'
-}
-
 export interface SessionBody {
   startAt: string
   saleOpenAt: string
