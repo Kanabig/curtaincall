@@ -1,0 +1,173 @@
+import { useEffect, useState } from 'react'
+import { Navigate, useLocation, useNavigate, useParams } from 'react-router-dom'
+import { api } from '../api'
+import { ApiError, errorMessage, onTokenChange, tokenStore } from '../api/client'
+import type { QueueEntry } from '../api/types'
+import { Modal } from '../components/Modal'
+import { entryTokens } from '../entryToken'
+import { isTerminalQueueError, retryDelay } from '../queuePolling'
+import { useSessionTitle } from '../sessionInfo'
+import { lobbyPath, seatPath } from './paths'
+import QueueScreen, { type QueueViewState } from './QueueScreen'
+
+export default function QueuePage() {
+  const { sessionId = '' } = useParams()
+  const navigate = useNavigate()
+  const location = useLocation()
+  const expiredFromSeat = Boolean((location.state as { expired?: boolean } | null)?.expired)
+  const session = useSessionTitle(sessionId)
+  const [signedIn, setSignedIn] = useState(() => tokenStore.get() !== null)
+  const [view, setView] = useState<QueueViewState>(expiredFromSeat ? { kind: 'expired' } : { kind: 'loading' })
+  // 0이면 아직 들어가지 않는다. 입장 시간이 끝나 돌아온 참가자는 버튼을 눌러야 다시 들어간다
+  const [attempt, setAttempt] = useState(expiredFromSeat ? 0 : 1)
+  const [error, setError] = useState<string | null>(null)
+  const [now, setNow] = useState(() => Date.now())
+  const [confirm, setConfirm] = useState(false)
+  const [initialAhead, setInitialAhead] = useState(0)
+
+  // 재발급이 실패해 토큰이 지워지면 입구로 돌려보낸다
+  useEffect(() => {
+    const off = onTokenChange(() => setSignedIn(tokenStore.get() !== null))
+    return () => {
+      off()
+    }
+  }, [])
+
+  useEffect(() => {
+    if (view.kind !== 'closed') return
+    const t = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(t)
+  }, [view.kind])
+
+  useEffect(() => {
+    if (!signedIn || attempt === 0) return
+    if (entryTokens.get(sessionId)) {
+      navigate(seatPath(sessionId), { replace: true })
+      return
+    }
+    let stopped = false
+    let lastPollAfterMs: number | undefined
+    let queued = false
+    let reentered = false
+    let maxAhead = 0
+    let timer: ReturnType<typeof setTimeout> | undefined
+
+    const apply = (entry: QueueEntry) => {
+      if (stopped) return
+      setError(null)
+      if (entry.status === 'ADMITTED') {
+        entryTokens.set(sessionId, entry.entryToken, entry.expiresAt)
+        navigate(seatPath(sessionId), { replace: true })
+      } else if (entry.status === 'EXPIRED') {
+        if (queued || reentered) {
+          setView({ kind: 'dropped' })
+        } else {
+          reentered = true
+          void enter()
+        }
+      } else {
+        queued = true
+        lastPollAfterMs = entry.pollAfterMs
+        if (entry.ahead > maxAhead) {
+          maxAhead = entry.ahead
+          setInitialAhead(maxAhead)
+        }
+        setView({ kind: 'queue', entry })
+        timer = setTimeout(() => void poll(), entry.pollAfterMs)
+      }
+    }
+    const fail = (e: unknown, entering: boolean) => {
+      if (stopped) return
+      if (e instanceof ApiError && e.code === 'SALE_NOT_OPENED') {
+        const opensAt = Date.parse(String(e.problem.opensAt))
+        setView({ kind: 'closed', opensAt })
+        // 오픈 시각이 되면 자동으로 다시 진입한다
+        timer = setTimeout(() => void enter(), Math.max(1000, opensAt - Date.now()))
+        return
+      }
+      if (e instanceof ApiError && e.code === 'SESSION_SOLD_OUT') {
+        // 대기열에 없던 참가자는 매진 중에 들어갈 수 없다. 다시 시도하지 않는다
+        setError(null)
+        setView({ kind: 'soldOut' })
+        return
+      }
+      if (e instanceof ApiError && e.code === 'SESSION_NOT_ON_SALE') {
+        setError(null)
+        setView({ kind: 'suspended' })
+        return
+      }
+      if (entering && !queued) {
+        setError(null)
+        setView({ kind: 'unavailable' })
+        return
+      }
+      setError(errorMessage(e))
+      // 복구할 수 없는 코드가 아니면 순번을 잃지 않으므로 계속 폴링한다
+      if (!isTerminalQueueError(e)) timer = setTimeout(() => void poll(), retryDelay(lastPollAfterMs))
+    }
+    async function enter() {
+      try {
+        apply(await api.enterQueue(sessionId))
+      } catch (e) {
+        fail(e, true)
+      }
+    }
+    async function poll() {
+      try {
+        apply(await api.queueStatus(sessionId))
+      } catch (e) {
+        fail(e, false)
+      }
+    }
+    void enter()
+    return () => {
+      stopped = true
+      clearTimeout(timer)
+    }
+  }, [sessionId, signedIn, navigate, attempt])
+
+  if (!signedIn) return <Navigate to="/practice" replace />
+
+  const reenter = () => {
+    setInitialAhead(0)
+    setError(null)
+    setView({ kind: 'loading' })
+    // 입장 시간 만료 안내(state)를 지워 새로고침해도 다시 보이지 않게 한다
+    if (expiredFromSeat) navigate(location.pathname, { replace: true, state: null })
+    setAttempt((a) => a + 1)
+  }
+  const leave = async () => {
+    try {
+      await api.leaveQueue(sessionId)
+    } catch {
+      // 폴링을 멈추면 서버가 알아서 정리한다
+    }
+    navigate(lobbyPath)
+  }
+
+  const ahead = view.kind === 'queue' ? view.entry.ahead : null
+  return (
+    <>
+      <QueueScreen
+        view={view}
+        error={error}
+        initialAhead={initialAhead}
+        now={now}
+        title={session?.title}
+        onCancel={() => setConfirm(true)}
+        onReenter={reenter}
+      />
+      {confirm && (
+        <Modal title="대기를 그만둘까요?" role="alertdialog" onClose={() => setConfirm(false)}>
+          <p>
+            {ahead !== null ? `지금 순번(내 앞 ${ahead.toLocaleString()}명)이 사라져요.` : '지금 순번이 사라져요.'} 대기실로 돌아가고, 다시 들어오면 맨 뒤에서 기다려요.
+          </p>
+          <div className="actions">
+            <button type="button" className="btn" onClick={() => setConfirm(false)}>계속 기다리기</button>
+            <button type="button" className="btn btn-dark" onClick={() => void leave()}>대기 취소</button>
+          </div>
+        </Modal>
+      )}
+    </>
+  )
+}
