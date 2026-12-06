@@ -1,6 +1,8 @@
 import { Link, Route, Routes } from 'react-router-dom'
+import CheckoutPage from './CheckoutPage'
 import EntryPage from './EntryPage'
 import LobbyPage from './LobbyPage'
+import OrderPage from './OrderPage'
 import QueuePage from './QueuePage'
 import { ResultPage, RoundPage } from './Placeholders'
 import SeatPage from './SeatPage'
@@ -19,6 +21,8 @@ export default function PracticeApp() {
           <Route path="queue/:sessionId" element={<QueuePage />} />
           <Route path="round" element={<RoundPage />} />
           <Route path="sessions/:sessionId/seats" element={<SeatPage />} />
+          <Route path="sessions/:sessionId/checkout" element={<CheckoutPage />} />
+          <Route path="orders/:orderId" element={<OrderPage />} />
           <Route path="result" element={<ResultPage />} />
         </Routes>
       </main>
