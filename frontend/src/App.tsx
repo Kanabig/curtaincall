@@ -13,8 +13,9 @@ import QueuePage from './pages/QueuePage'
 import ReservationListPage from './pages/ReservationListPage'
 import ReservationPage from './pages/ReservationPage'
 import SeatPage from './pages/SeatPage'
+import PracticeApp from './practice/PracticeApp'
 
-export default function App() {
+function LegacyApp() {
   return (
     <>
       <TopNav />
@@ -39,5 +40,15 @@ export default function App() {
       <footer>공연 정보 출처: (재)예술경영지원센터 공연예술통합전산망(www.kopis.or.kr)</footer>
       <BottomNav />
     </>
+  )
+}
+
+// 연습 사이트 화면은 /practice 아래에 새로 쌓는다. 옛 화면은 그대로 둔다.
+export default function App() {
+  return (
+    <Routes>
+      <Route path="/practice/*" element={<PracticeApp />} />
+      <Route path="*" element={<LegacyApp />} />
+    </Routes>
   )
 }
