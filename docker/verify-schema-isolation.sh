@@ -10,6 +10,7 @@ set -a; . ./.env; set +a
 project_args=()
 [ $# -ge 1 ] && project_args=(-p "$1")
 
+services=(user event reservation payment round)
 fail=0
 
 password() { # 서비스, 종류(app|flyway)
