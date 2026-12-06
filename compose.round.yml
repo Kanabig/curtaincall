@@ -27,6 +27,8 @@ services:
 
   round:
     environment:
+      # 취소표 구간 길이. E2E처럼 사람이 좌석을 잡아야 하는 검증에서는 늘려 쓴다
+      ROUND_RELEASE: ${ROUND_RELEASE:-20s}
       # 화면에 보여 주는 규칙. 위 reservation·queue 값과 같은 변수를 쓴다
       ROUND_HOLD_TTL: ${ROUND_HOLD_TTL:-20s}
       ROUND_ENTRY_TTL: ${ROUND_ENTRY_TTL:-3m}

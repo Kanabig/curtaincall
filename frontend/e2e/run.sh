@@ -2,7 +2,7 @@
 # compose 위에서 E2E나 렌더링 측정을 돌린다. 호스트에 브라우저가 없어 Playwright 이미지(@playwright/test와 같은 버전)를 쓴다.
 #   frontend/e2e/run.sh            E2E (Playwright 인자를 뒤에 붙일 수 있다)
 #   frontend/e2e/run.sh bench      1만 석 렌더링 측정
-# 환경 변수: FRONTEND_URL(기본 http://localhost:5173), E2E_BOTS(1이면 취소 봇 스택, 취소표 시험만 돈다. 기본은 ROUND_BOTS=3 스택), ADMIN_EMAIL, ADMIN_PASSWORD, RUNS(측정 반복, 기본 10)
+# 환경 변수: FRONTEND_URL(기본 http://localhost:5173), E2E_BOTS(1이면 취소 봇 스택, 취소표 시험만 돈다. 기본은 ROUND_BOTS=10 스택), ADMIN_EMAIL, ADMIN_PASSWORD, RUNS(측정 반복, 기본 10)
 set -euo pipefail
 cd "$(dirname "$0")"
 IMAGE="mcr.microsoft.com/playwright:v1.55.1-noble"
