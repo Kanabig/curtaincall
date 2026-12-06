@@ -257,3 +257,34 @@ export interface LobbyResponse {
   saleOpenAt: string | null
   participants: number
 }
+
+export type ResultOutcome = 'CONFIRMED' | 'REFUNDED' | 'CANCELLED' | 'MISSED'
+
+/** GET /rounds/{id}/results/me. 시각은 서버 기록(ISO), 못 거친 단계는 null이다 */
+export interface MyResult {
+  roundId: number
+  label: string
+  outcome: ResultOutcome
+  queuePosition: number | null
+  enteredAt: string | null
+  admittedAt: string | null
+  firstAttemptAt: string | null
+  firstHoldAt: string | null
+  holdAttempts: number
+  holdConflicts: number
+  paymentMillis: number | null
+  history: { orderId: string; status: string; at: string }[]
+}
+
+/** GET /rounds/{id}/summary */
+export interface RoundSummary {
+  roundId: number
+  outcome: string
+  saleOpenAt: string | null
+  soldOutMillis: number | null
+  userCount: number
+  botCount: number
+  results: { confirmed: number; refunded: number; cancelled: number; missed: number }
+  botReaction: { bots: number; min: number; median: number; p90: number; max: number } | null
+  top: { label: string; bot: boolean; me: boolean; confirmedAfterMillis: number }[]
+}

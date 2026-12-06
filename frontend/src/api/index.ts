@@ -4,6 +4,8 @@ import type {
   Candidate,
   KopisSyncStatus,
   LobbyResponse,
+  MyResult,
+  RoundSummary,
   Hold,
   Order,
   OrderDetail,
@@ -102,6 +104,10 @@ export const api = {
   async guest(nickname: string) {
     const t = await request<TokenResponse>('/auth/guest', { method: 'POST', body: { nickname: nickname.trim() } })
     tokenStore.set({ accessToken: t.accessToken, refreshToken: t.refreshToken })
+  },
+  rounds: {
+    myResult: (roundId: number) => request<MyResult>(`/rounds/${roundId}/results/me`, { auth: true }),
+    summary: (roundId: number) => request<RoundSummary>(`/rounds/${roundId}/summary`, { auth: true }),
   },
   lobby: {
     join: (onHeaders?: (h: Headers) => void) =>

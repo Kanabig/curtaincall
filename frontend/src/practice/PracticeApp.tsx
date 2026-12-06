@@ -4,7 +4,8 @@ import EntryPage from './EntryPage'
 import LobbyPage from './LobbyPage'
 import OrderPage from './OrderPage'
 import QueuePage from './QueuePage'
-import { ResultPage, RoundPage } from './Placeholders'
+import { RoundPage } from './Placeholders'
+import ResultPage from './ResultPage'
 import SeatPage from './SeatPage'
 
 export default function PracticeApp() {
