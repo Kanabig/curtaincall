@@ -38,7 +38,7 @@ describe('결과 계산', () => {
   it('놓친 좌석과 좌석 선택 시간이 제안에 들어간다', () => {
     const tips = suggestions(base)
     expect(tips.some((t) => t.includes('2번'))).toBe(true)
-    expect(tips.some((t) => t.includes('좌석 선택에 2.0초'))).toBe(true)
+    expect(tips.some((t) => t.includes('좌석 선택에 걸린 시간은 2.0초'))).toBe(true)
   })
   it('막대 너비는 가장 긴 단계 기준이고 없는 단계는 0', () => {
     expect(barWidths([{ label: 'a', ms: 2000 }, { label: 'b', ms: 1000 }, { label: 'c', ms: null }])).toEqual([100, 50, 0])
