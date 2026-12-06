@@ -33,6 +33,14 @@ round:
   bots: ${ROUND_BOTS:50}
   admission-per-second: ${ROUND_ADMISSION_PER_SECOND:30}
   max-active-users: ${ROUND_MAX_ACTIVE_USERS:200}
+  # 규모별 규칙(화면 표시용). 시간 상수는 reservation·queue 설정과 같은 값으로 맞춘다
+  scales:
+    small:
+      seats: ${ROUND_SEATS:70}
+      max-tickets: 4
+      hold-ttl: ${ROUND_HOLD_TTL:5m}
+      entry-ttl: ${ROUND_ENTRY_TTL:10m}
+      min-hold-remaining: ${ROUND_MIN_HOLD_REMAINING:30s}
   bot:
     # 봇마다 반응 간격을 로그정규 분포(중앙값, 로그 표준편차)에서 한 번 뽑는다
     reaction-median: ${ROUND_BOT_REACTION_MEDIAN:600ms}

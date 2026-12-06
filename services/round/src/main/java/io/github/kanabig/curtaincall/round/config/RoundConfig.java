@@ -12,7 +12,7 @@ import org.springframework.scheduling.annotation.EnableScheduling;
 
 @Configuration
 @EnableScheduling
-@EnableConfigurationProperties({RoundProperties.class, CleanupProperties.class})
+@EnableConfigurationProperties({RoundProperties.class, CleanupProperties.class, ScaleProperties.class})
 public class RoundConfig {
 
     @Bean

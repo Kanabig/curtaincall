@@ -44,6 +44,8 @@ import org.springframework.test.web.reactive.server.WebTestClient;
             "curtaincall.rate-limit.ip-guest.burst=3",
             "curtaincall.rate-limit.ip-lobby.rate-per-second=0.1",
             "curtaincall.rate-limit.ip-lobby.burst=3",
+            "curtaincall.rate-limit.ip-rounds.rate-per-second=0.1",
+            "curtaincall.rate-limit.ip-rounds.burst=3",
             "curtaincall.rate-limit.user.rate-per-second=0.1",
             "curtaincall.rate-limit.user.burst=3"
         })
@@ -272,6 +274,23 @@ class RateLimitTests {
             client.get().uri("/api/v1/performances").exchange().expectStatus().isOk();
         }
         assertThat(redis.keys("gateway:rl:ip:lobby:*").count().block()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("[RND] 라운드 목록은 인증 없이 부를 수 있고 자기 IP 버킷에서 429가 난다")
+    void roundListHasItsOwnIpBucket() {
+        for (int i = 0; i < 3; i++) {
+            client.get().uri("/api/v1/rounds").exchange().expectStatus().isOk();
+        }
+        double before = counter("gateway.ratelimit.rejected", "ip:rounds");
+        client.get()
+                .uri("/api/v1/rounds")
+                .exchange()
+                .expectStatus()
+                .isEqualTo(429)
+                .expectHeader()
+                .exists(HttpHeaders.RETRY_AFTER);
+        assertThat(counter("gateway.ratelimit.rejected", "ip:rounds")).isEqualTo(before + 1);
     }
 
     private double counter(String name, String scope) {

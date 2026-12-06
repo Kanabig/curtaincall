@@ -2,6 +2,7 @@ package io.github.kanabig.curtaincall.round;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -229,6 +230,61 @@ class LobbyTests {
         mvc.perform(post("/api/v1/rounds/lobby/heartbeat").header("X-User-Id", 2))
                 .andExpect(jsonPath("$.idle").value(false))
                 .andExpect(jsonPath("$.phase").value("WAITING"));
+    }
+
+    @Test
+    @DisplayName("대기실 응답에 서버 시각, 봇 수, 회차, 규칙이 있고 규모를 생략하면 SMALL이다")
+    void lobbyResponseCarriesClockBotsSessionAndRules() throws Exception {
+        join(1);
+        join(2);
+        RoundEngine engine = engine();
+        engine.tick();
+        mvc.perform(post("/api/v1/rounds/lobby/heartbeat").header("X-User-Id", 1))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.scale").value("SMALL"))
+                .andExpect(jsonPath("$.phase").value("WAITING"))
+                .andExpect(jsonPath("$.sessionId").isNumber())
+                .andExpect(jsonPath("$.serverTime").isString())
+                .andExpect(jsonPath("$.participants").value(2))
+                .andExpect(jsonPath("$.bots").value(18))
+                .andExpect(jsonPath("$.rules.seats").value(70))
+                .andExpect(jsonPath("$.rules.maxTickets").value(4))
+                .andExpect(jsonPath("$.rules.holdTtlSeconds").value(300))
+                .andExpect(jsonPath("$.rules.entryTtlSeconds").value(600))
+                .andExpect(jsonPath("$.rules.minHoldRemainingSeconds").value(30));
+        mvc.perform(post("/api/v1/rounds/lobby/join?scale=MEDIUM").header("X-User-Id", 1))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    @DisplayName("라운드 목록은 인증 헤더 없이 부르고 열린 라운드가 없으면 IDLE 항목이 온다")
+    void roundListIsPublicAndShowsIdle() throws Exception {
+        mvc.perform(get("/api/v1/rounds"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.serverTime").isString())
+                .andExpect(jsonPath("$.rounds.length()").value(1))
+                .andExpect(jsonPath("$.rounds[0].scale").value("SMALL"))
+                .andExpect(jsonPath("$.rounds[0].phase").value("IDLE"))
+                .andExpect(jsonPath("$.rounds[0].opensInSeconds").doesNotExist())
+                .andExpect(jsonPath("$.rounds[0].bots").value(0))
+                .andExpect(jsonPath("$.rounds[0].seats").isNumber());
+    }
+
+    @Test
+    @DisplayName("대기 중인 라운드는 오픈까지 남은 초와 인원을 보여 주고 사용자 식별 정보는 없다")
+    void roundListShowsWaitingRound() throws Exception {
+        join(41);
+        engine().tick();
+        String body = mvc.perform(get("/api/v1/rounds"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.rounds[0].phase").value("WAITING"))
+                .andExpect(jsonPath("$.rounds[0].opensInSeconds").isNumber())
+                .andExpect(jsonPath("$.rounds[0].participants").value(1))
+                .andExpect(jsonPath("$.rounds[0].bots").value(19))
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
+        assertThat(body).doesNotContain("41").doesNotContain("userId");
     }
 
     @ParameterizedTest(name = "참가자 {0}명이면 봇 {1}명이 뛴다 (목표 경쟁자 20명)")

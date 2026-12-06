@@ -70,6 +70,10 @@ curtaincall:
     ip-lobby:
       rate-per-second: ${RATE_LIMIT_IP_LOBBY_PER_SECOND:20}
       burst: ${RATE_LIMIT_IP_LOBBY_BURST:60}
+    # 라운드 목록(GET /api/v1/rounds)만 따로 센다. 로그인 없이 부르는 공개 경로라 입구 화면이 주기적으로 불러도 일반 한도를 쓰지 않게 나눈다
+    ip-rounds:
+      rate-per-second: ${RATE_LIMIT_IP_ROUNDS_PER_SECOND:10}
+      burst: ${RATE_LIMIT_IP_ROUNDS_BURST:30}
     user:
       rate-per-second: ${RATE_LIMIT_USER_PER_SECOND:10}
       burst: ${RATE_LIMIT_USER_BURST:20}
