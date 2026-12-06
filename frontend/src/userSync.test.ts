@@ -5,7 +5,7 @@ import { watchUser } from './userSync'
 const me = { id: 1, nickname: 'guest' } as unknown as UserInfo
 const tick = () => new Promise((r) => setTimeout(r, 0))
 
-function setup(initialToken: boolean) {
+function setup(initialToken: boolean, delayMs = 0) {
   let token = initialToken
   let listener: (() => void) | null = null
   const state = { user: null as UserInfo | null, loading: initialToken, fetches: 0 }
@@ -13,6 +13,7 @@ function setup(initialToken: boolean) {
     hasToken: () => token,
     fetchMe: async () => {
       state.fetches++
+      if (delayMs) await new Promise((r) => setTimeout(r, delayMs))
       return me
     },
     onTokenChange: (l) => {
@@ -75,6 +76,14 @@ describe('watchUser', () => {
     await tick()
     expect(t.state.user).toBe(me)
     expect(t.state.fetches).toBe(2)
+  })
+
+  it('응답이 오기 전에 토큰이 지워지면 늦은 응답을 버린다', async () => {
+    const t = setup(true, 20)
+    t.setToken(false)
+    await new Promise((r) => setTimeout(r, 40))
+    expect(t.state.user).toBeNull()
+    expect(t.state.loading).toBe(false)
   })
 
   it('해제하면 구독을 끊고 늦은 응답을 반영하지 않는다', async () => {
