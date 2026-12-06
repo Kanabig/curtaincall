@@ -155,7 +155,7 @@ class BotRunner implements Runnable {
             List<Long> pick = pickSeats(unavailable);
             if (pick.isEmpty()) {
                 if (run.soldOut()) {
-                    // 매진이면 입장한 채로 풀린 좌석을 기다린다. 취소표 구간에 취소로 나오는 좌석을 노린다. 엔진이 멈출 때까지
+                    // 매진이면 입장한 채로 풀린 좌석을 기다린다. 취소표 구간에 취소로 나오는 좌석을 노린다. 엔진이 멈추거나 입장이 끝날 때까지
                     attempt--;
                     sleep(interval());
                     continue;

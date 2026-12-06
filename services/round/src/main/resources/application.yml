@@ -29,6 +29,7 @@ round:
     sold-out: ${ROUND_SOLD_OUT:5s}
     release: ${ROUND_RELEASE:20s}
     result: ${ROUND_RESULT:20s}
+  # 매진 뒤에도 입장한 봇이 슬롯을 잡고 있으므로 bots는 max-active-users보다 충분히 작아야 매진 대기자가 재입장할 수 있다
   bots: ${ROUND_BOTS:50}
   admission-per-second: ${ROUND_ADMISSION_PER_SECOND:30}
   max-active-users: ${ROUND_MAX_ACTIVE_USERS:200}
