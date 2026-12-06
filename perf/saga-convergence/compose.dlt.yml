@@ -1,0 +1,6 @@
+# 회차 정리 지연 시나리오(refund-dlt-replay)용 오버라이드. 기본값(재시도 30s, 경고 기준 10회)이면 시나리오가 수 분 걸린다.
+services:
+  reservation:
+    environment:
+      CURTAINCALL_CLEANUP_RETRY_DELAY: 3s
+      CURTAINCALL_CLEANUP_POSTPONE_WARN_THRESHOLD: 2

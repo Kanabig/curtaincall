@@ -2,6 +2,7 @@ package io.github.kanabig.curtaincall.reservation.config;
 
 import io.github.kanabig.curtaincall.common.web.metrics.MetricNames;
 import io.github.kanabig.curtaincall.reservation.repository.SeatInventoryRepository;
+import io.github.kanabig.curtaincall.reservation.repository.SessionCleanupRepository;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.binder.MeterBinder;
 import org.springframework.context.annotation.Bean;
@@ -25,5 +26,14 @@ public class StockMetricsConfig {
                     .description("가장 오래된 PENDING 회차의 대기 시간")
                     .register(registry);
         };
+    }
+
+    @Bean
+    MeterBinder stuckCleanupMetrics(SessionCleanupRepository repository, CleanupProperties properties) {
+        return registry -> Gauge.builder(
+                        MetricNames.CLEANUP_STUCK_SESSIONS,
+                        () -> repository.countStuck(properties.postponeWarnThreshold() + 1))
+                .description("진행 중 주문 때문에 정리를 기준 횟수보다 많이 미룬 회차 수")
+                .register(registry);
     }
 }

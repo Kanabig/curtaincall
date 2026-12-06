@@ -60,8 +60,16 @@ public class SessionCleanupService {
     private boolean clean(long sessionId) {
         try {
             if (repository.hasInFlight(sessionId, clock.instant())) {
-                repository.postpone(sessionId, clock.instant().plus(properties.retryDelay()));
-                log.info("진행 중인 주문·점유가 있어 회차 정리를 미룬다: sessionId={}", sessionId);
+                int postponed =
+                        repository.postponeInFlight(sessionId, clock.instant().plus(properties.retryDelay()));
+                if (postponed > properties.postponeWarnThreshold()) {
+                    log.warn(
+                            "진행 중인 주문이 끝나지 않아 회차 정리를 {}번 미뤘다. 결제·환불 메시지가 DLT에 있는지 확인한다: sessionId={}",
+                            postponed,
+                            sessionId);
+                } else {
+                    log.info("진행 중인 주문·점유가 있어 회차 정리를 미룬다: sessionId={}", sessionId);
+                }
                 return false;
             }
             long total = 0;

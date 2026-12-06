@@ -54,6 +54,30 @@ public class SessionCleanupRepository {
                 sessionId);
     }
 
+    /** 진행 중 주문 때문에 정리를 미룬다. 미룬 횟수를 하나 올리고 올라간 횟수를 돌려준다. 이미 정리됐으면 0. */
+    public int postponeInFlight(long sessionId, Instant nextAttemptAt) {
+        int updated = jdbc.update(
+                "UPDATE session_stock SET next_attempt_at = ?, cleanup_postponed = cleanup_postponed + 1"
+                        + " WHERE session_id = ? AND status = 'DELETING'",
+                Timestamp.from(nextAttemptAt),
+                sessionId);
+        if (updated == 0) {
+            return 0;
+        }
+        Integer count = jdbc.queryForObject(
+                "SELECT cleanup_postponed FROM session_stock WHERE session_id = ?", Integer.class, sessionId);
+        return count == null ? 0 : count;
+    }
+
+    /** 미룬 횟수가 {@code threshold} 이상인 채 정리를 기다리는 회차 수. */
+    public long countStuck(int threshold) {
+        Long n = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM session_stock WHERE status = 'DELETING' AND cleanup_postponed >= ?",
+                Long.class,
+                threshold);
+        return n == null ? 0 : n;
+    }
+
     /**
      * 아직 끝나지 않은 일이 있는가: 결제·환불 중인 주문, 환불 중인 예매, 주문으로 이어질 수 있는 만료 전 점유. 있으면 지우지 않고 다음 주기에 다시 본다.
      */

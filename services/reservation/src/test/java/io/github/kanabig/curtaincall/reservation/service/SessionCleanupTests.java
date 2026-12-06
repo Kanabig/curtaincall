@@ -4,15 +4,26 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.mockito.Mockito.doReturn;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
+import io.github.kanabig.curtaincall.common.web.metrics.MetricNames;
 import io.github.kanabig.curtaincall.outbox.message.EventEnvelope;
 import io.github.kanabig.curtaincall.reservation.InventoryIntegrationTest;
 import io.github.kanabig.curtaincall.reservation.entity.OrderStatus;
+import io.micrometer.core.instrument.Gauge;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -27,6 +38,7 @@ import org.springframework.transaction.support.TransactionTemplate;
             "curtaincall.outbox.relay.auto-start=false",
             "curtaincall.cleanup.settle=0s",
             "curtaincall.cleanup.chunk-size=7",
+            "curtaincall.cleanup.postpone-warn-threshold=2",
             "curtaincall.cleanup.chunk-pause=1ms"
         })
 class SessionCleanupTests extends InventoryIntegrationTest {
@@ -39,6 +51,9 @@ class SessionCleanupTests extends InventoryIntegrationTest {
 
     @Autowired
     TransactionTemplate tx;
+
+    @Autowired
+    MeterRegistry meters;
 
     private void readySession(long sessionId, int seats) {
         doReturn(seatMap(seats)).when(eventClient).fetchSeatMap(sessionId);
@@ -117,6 +132,82 @@ class SessionCleanupTests extends InventoryIntegrationTest {
         assertThat(count("orders", 3L)).isZero();
         assertThat(inventoryCount(3L)).isZero();
     }
+
+    @Test
+    @DisplayName("기준 횟수를 넘게 미룬 회차는 지표에 잡히고, 정리가 끝나면 빠진다")
+    void countsStuckSessions() {
+        readySession(30L, 10);
+        insertOrder("o-30", 30L, 301L, OrderStatus.REFUNDING);
+        inventory.markDeleted(30L);
+        Gauge stuck = meters.get(MetricNames.CLEANUP_STUCK_SESSIONS).gauge();
+        ListAppender<ILoggingEvent> logs = captureLogs();
+
+        for (int i = 0; i < 2; i++) {
+            jdbc.update("UPDATE session_stock SET next_attempt_at = NOW(6) WHERE session_id = 30");
+            cleanup.cleanDue();
+        }
+        assertThat(stuck.value()).isZero();
+        assertThat(logs.list).noneMatch(e -> e.getLevel() == Level.WARN);
+
+        jdbc.update("UPDATE session_stock SET next_attempt_at = NOW(6) WHERE session_id = 30");
+        cleanup.cleanDue();
+        assertThat(stuck.value()).isEqualTo(1.0);
+        assertThat(logs.list)
+                .filteredOn(e -> e.getLevel() == Level.WARN)
+                .singleElement()
+                .satisfies(e ->
+                        assertThat(e.getFormattedMessage()).contains("3번 미뤘다").contains("sessionId=30"));
+
+        jdbc.update("UPDATE orders SET status = 'REFUNDED' WHERE order_id = 'o-30'");
+        jdbc.update("UPDATE session_stock SET next_attempt_at = NOW(6) WHERE session_id = 30");
+        assertThat(cleanup.cleanDue()).isEqualTo(1);
+        assertThat(stuck.value()).isZero();
+    }
+
+    @Test
+    @DisplayName("정리 자체가 실패하면 미룬 횟수를 올리지 않고 실패 로그를 남긴다. 미루기와 구분된다")
+    void failureIsNotCountedAsPostponement() {
+        readySession(31L, 10);
+        inventory.markDeleted(31L);
+        ListAppender<ILoggingEvent> logs = captureLogs();
+        jdbc.update("RENAME TABLE seat_inventory TO seat_inventory_off");
+        try {
+            for (int i = 0; i < 4; i++) {
+                jdbc.update("UPDATE session_stock SET next_attempt_at = NOW(6) WHERE session_id = 31");
+                assertThat(cleanup.cleanDue()).isZero();
+            }
+        } finally {
+            jdbc.update("RENAME TABLE seat_inventory_off TO seat_inventory");
+        }
+
+        assertThat(jdbc.queryForObject(
+                        "SELECT cleanup_postponed FROM session_stock WHERE session_id = 31", Integer.class))
+                .isZero();
+        assertThat(meters.get(MetricNames.CLEANUP_STUCK_SESSIONS).gauge().value())
+                .isZero();
+        assertThat(logs.list)
+                .filteredOn(e -> e.getLevel() == Level.WARN)
+                .hasSize(4)
+                .allSatisfy(e -> assertThat(e.getFormattedMessage()).contains("회차 정리에 실패했다"));
+    }
+
+    private ListAppender<ILoggingEvent> captureLogs() {
+        Logger logger = (Logger) LoggerFactory.getLogger(SessionCleanupService.class);
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        logAppenders.add(appender);
+        return appender;
+    }
+
+    @AfterEach
+    void detachLogs() {
+        Logger logger = (Logger) LoggerFactory.getLogger(SessionCleanupService.class);
+        logAppenders.forEach(logger::detachAppender);
+        logAppenders.clear();
+    }
+
+    private final List<ListAppender<ILoggingEvent>> logAppenders = new ArrayList<>();
 
     @Test
     @DisplayName("만료 전 점유가 남아 있으면 정리를 미룬다")
