@@ -67,6 +67,23 @@ docker compose -p demo -f compose.yml -f compose.demo.yml down -v   # 되돌리�
 - 응답 디렉터리를 먼저 만들어 둔다. 없는 경로면 docker가 빈 디렉터리를 만들고 event는 오류 없이 공연 0건으로 뜬다. 공연 상태(예정·공연중·완료)는 저장한 값 그대로라서 저장한 직후에 쓰는 편이 좋다.
 - 봇 300명이 한 번에 최대 4석을 잡는다고 보면 이론상 상한은 1,200석이지만, 실제로는 점유 포기(20%)와 충돌로 이보다 적게 잡는다. 그래서 객석이 수백 석을 넘는 공연장은 매진되지 않을 수 있고, 그때 연습은 오픈 3분 뒤(`maxRunMinutes`) 닫히며 매진까지 걸린 시간은 비어 있다. 측정은 70석 공연장에서만 했고 더 큰 공연장은 확인하지 못했다. 봇이 모두 끝난 뒤에도 좌석이 일부 남을 수 있다. 시연 공연은 객석 수를 보고 고른다.
 
+## DLT 확인과 재처리
+
+끝난 라운드의 회차 정리는 진행 중인 주문이 있으면 미룬다. 결제·환불 메시지가 재시도(1s, 2s, 4s)에 실패해 `{토픽}.DLT`로 가면 주문이 중간 상태에 머물러 정리가 계속 미뤄진다. 미룬 횟수가 `curtaincall.cleanup.postpone-warn-threshold`(기본 10)를 넘으면 reservation이 warn 로그를 남기고, 그런 회차 수가 `cleanup.stuck.sessions`로 노출된다.
+
+1. 확인: `scripts/dlt-inspect.sh [-p 프로젝트]`. 서비스별 DLT의 원래 토픽, 키(주문 id), 실패 원인을 보여 준다.
+2. 원인 조치: 실패 원인(DB 오류, 의존 서비스 장애 등)을 먼저 해소한다. 역직렬화 실패처럼 메시지 자체가 잘못된 것은 다시 넣어도 같은 DLT로 돌아온다.
+3. 재처리: `scripts/dlt-replay.sh [-p 프로젝트] [-n 건수 | -o 파티션:오프셋,...] <서비스> <DLT 토픽>`. 대상 목록을 보여 주고 확인을 받은 뒤 원래 토픽으로 다시 넣는다. 원래 키·값과 업무 헤더를 유지하고 DLT 기록용 헤더만 뗀다.
+
+환불 응답이 reservation에서 실패해 `payment.payment.DLT`에 쌓였다면:
+
+```bash
+scripts/dlt-inspect.sh reservation
+scripts/dlt-replay.sh -n 5 reservation payment.payment.DLT   # 주문이 REFUNDED가 되고 다음 정리 주기에 회차가 정리된다
+```
+
+소비자가 `processed_event`로 중복을 건너뛰므로 같은 메시지를 두 번 다시 넣어도 환불은 한 번만 반영된다.
+
 ## 데이터 출처
 
 - 공연·공연장 정보: (재)예술경영지원센터 공연예술통합전산망(www.kopis.or.kr)

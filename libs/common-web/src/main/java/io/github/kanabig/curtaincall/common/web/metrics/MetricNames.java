@@ -18,6 +18,9 @@ public final class MetricNames {
     /** 가장 오래된 PENDING 회차의 대기 시간(초). Gauge. PENDING이 없으면 0. reservation이 등록한다. */
     public static final String SEAT_STOCK_PENDING_OLDEST_AGE = "seat.stock.pending.oldest.age";
 
+    /** 진행 중 주문 때문에 정리를 기준 횟수보다 많이 미룬 회차 수. Gauge. reservation이 등록한다. */
+    public static final String CLEANUP_STUCK_SESSIONS = "cleanup.stuck.sessions";
+
     /** 대기열 길이. Gauge. 태그 schedule(회차). */
     public static final String QUEUE_LENGTH = "queue.length";
 

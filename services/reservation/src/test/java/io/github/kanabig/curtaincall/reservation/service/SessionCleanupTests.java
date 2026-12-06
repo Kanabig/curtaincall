@@ -4,9 +4,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.mockito.Mockito.doReturn;
 
+import io.github.kanabig.curtaincall.common.web.metrics.MetricNames;
 import io.github.kanabig.curtaincall.outbox.message.EventEnvelope;
 import io.github.kanabig.curtaincall.reservation.InventoryIntegrationTest;
 import io.github.kanabig.curtaincall.reservation.entity.OrderStatus;
+import io.micrometer.core.instrument.Gauge;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -27,6 +30,7 @@ import org.springframework.transaction.support.TransactionTemplate;
             "curtaincall.outbox.relay.auto-start=false",
             "curtaincall.cleanup.settle=0s",
             "curtaincall.cleanup.chunk-size=7",
+            "curtaincall.cleanup.postpone-warn-threshold=2",
             "curtaincall.cleanup.chunk-pause=1ms"
         })
 class SessionCleanupTests extends InventoryIntegrationTest {
@@ -39,6 +43,9 @@ class SessionCleanupTests extends InventoryIntegrationTest {
 
     @Autowired
     TransactionTemplate tx;
+
+    @Autowired
+    MeterRegistry meters;
 
     private void readySession(long sessionId, int seats) {
         doReturn(seatMap(seats)).when(eventClient).fetchSeatMap(sessionId);
@@ -116,6 +123,30 @@ class SessionCleanupTests extends InventoryIntegrationTest {
         assertThat(cleanup.cleanDue()).isEqualTo(1);
         assertThat(count("orders", 3L)).isZero();
         assertThat(inventoryCount(3L)).isZero();
+    }
+
+    @Test
+    @DisplayName("기준 횟수를 넘게 미룬 회차는 지표에 잡히고, 정리가 끝나면 빠진다")
+    void countsStuckSessions() {
+        readySession(30L, 10);
+        insertOrder("o-30", 30L, 301L, OrderStatus.REFUNDING);
+        inventory.markDeleted(30L);
+        Gauge stuck = meters.get(MetricNames.CLEANUP_STUCK_SESSIONS).gauge();
+
+        for (int i = 0; i < 2; i++) {
+            jdbc.update("UPDATE session_stock SET next_attempt_at = NOW(6) WHERE session_id = 30");
+            cleanup.cleanDue();
+        }
+        assertThat(stuck.value()).isZero();
+
+        jdbc.update("UPDATE session_stock SET next_attempt_at = NOW(6) WHERE session_id = 30");
+        cleanup.cleanDue();
+        assertThat(stuck.value()).isEqualTo(1.0);
+
+        jdbc.update("UPDATE orders SET status = 'REFUNDED' WHERE order_id = 'o-30'");
+        jdbc.update("UPDATE session_stock SET next_attempt_at = NOW(6) WHERE session_id = 30");
+        assertThat(cleanup.cleanDue()).isEqualTo(1);
+        assertThat(stuck.value()).isZero();
     }
 
     @Test
