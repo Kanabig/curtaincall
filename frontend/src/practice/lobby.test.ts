@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { ApiError } from '../api/client'
 import type { LobbyResponse } from '../api/types'
-import { ROUND_RULES, adapt, clockOffset, formatCountdown, isIdle, IDLE_STOP_MS, lobbyErrorKind, needsRejoin, remainingMs } from './lobby'
+import { ROUND_RULES, adapt, formatSeconds, clockOffset, formatCountdown, isIdle, IDLE_STOP_MS, lobbyErrorKind, needsRejoin, remainingMs } from './lobby'
 
 const base: LobbyResponse = {
   idle: false, roundId: 7, phase: 'WAITING', phaseEndsAt: null, saleOpenAt: '2026-12-06T03:00:30Z', participants: 3,
@@ -55,5 +55,18 @@ describe('유휴 정지와 오류 구분', () => {
     expect(lobbyErrorKind(new Error('x'))).toBe('unavailable')
     expect(needsRejoin(new ApiError(409, { code: 'NOT_JOINED' }))).toBe(true)
     expect(needsRejoin(new ApiError(500, {}))).toBe(false)
+  })
+})
+
+describe('규칙 표기', () => {
+  it('초 단위 값을 초·분으로 표기한다', () => {
+    expect(formatSeconds(20)).toBe('20초')
+    expect(formatSeconds(180)).toBe('3분')
+    expect(formatSeconds(90)).toBe('1분 30초')
+  })
+  it('규칙 상수는 라운드 시간 프로필과 같다', () => {
+    expect(ROUND_RULES.holdSeconds).toBe(20)
+    expect(ROUND_RULES.entrySeconds).toBe(180)
+    expect(ROUND_RULES.minHoldRemainingSeconds).toBe(2)
   })
 })

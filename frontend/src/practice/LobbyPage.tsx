@@ -9,6 +9,7 @@ import {
   adapt,
   clockOffset,
   formatCountdown,
+  formatSeconds,
   isIdle,
   lobbyErrorKind,
   needsRejoin,
@@ -163,8 +164,8 @@ export default function LobbyPage() {
           <dl className="lobby-rules">
             <div><dt>참가자</dt><dd>{info ? `${info.participants}명` : '-'}</dd></div>
             <div><dt>좌석</dt><dd>{rules ? `${rules.seats}석 · 1인 ${rules.maxTickets}매` : '-'}</dd></div>
-            <div><dt>좌석 점유 시간</dt><dd>{rules ? `${rules.holdMinutes}분` : '-'}</dd></div>
-            <div><dt>입장 후 제한 시간</dt><dd>{rules ? `${rules.entryMinutes}분` : '-'}</dd></div>
+            <div><dt>좌석 점유 시간</dt><dd>{rules ? formatSeconds(rules.holdSeconds) : '-'}</dd></div>
+            <div><dt>입장 후 제한 시간</dt><dd>{rules ? formatSeconds(rules.entrySeconds) : '-'}</dd></div>
           </dl>
         </div>
         <div className="card">

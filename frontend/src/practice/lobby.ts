@@ -10,13 +10,14 @@ export const HEARTBEAT_FAILS_WARN = 2
 
 /**
  * 서버가 아직 주지 않는 값. 라운드 목록 API에서 응답 필드로 오면 이 객체와 adapt()만 바꾼다.
- * 라운드 시간 상수를 줄이면 여기 값도 같이 바꾼다.
+ * 값은 compose.round.yml의 라운드 시간 프로필(점유 20초, 입장 3분, 결제 시작 최소 잔여 2초)과 같다.
  */
 export const ROUND_RULES = {
   seats: 70,
   maxTickets: 4,
-  holdMinutes: 5,
-  entryMinutes: 10,
+  holdSeconds: 20,
+  entrySeconds: 180,
+  minHoldRemainingSeconds: 2,
 } as const
 
 export type LobbyView =
@@ -83,4 +84,12 @@ export function lobbyErrorKind(e: unknown): LobbyError {
 /** 참가 확인에서 NOT_JOINED(409)면 서버가 참가 기록을 잃은 것이니 다시 참가한다 */
 export function needsRejoin(e: unknown): boolean {
   return e instanceof ApiError && e.status === 409
+}
+
+/** 초를 화면 문구로. 60초 미만은 초, 그 이상은 분(나머지 초가 있으면 함께) */
+export function formatSeconds(sec: number): string {
+  if (sec < 60) return `${sec}초`
+  const m = Math.floor(sec / 60)
+  const r = sec % 60
+  return r === 0 ? `${m}분` : `${m}분 ${r}초`
 }
