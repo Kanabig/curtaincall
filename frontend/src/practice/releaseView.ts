@@ -33,5 +33,3 @@ export function remainingLine(c: RoundClock, localNow: number): string | null {
 
 export const RELEASED_TITLE = '취소표가 나왔어요'
 export const RELEASED_DESC = '내 차례예요. 입장 시간 안에 좌석을 골라 점유해 주세요.\n다른 참가자도 같은 좌석을 노리고 있어요.'
-export const RELEASE_MISSED_TITLE = '취소표를 먼저 잡혔어요'
-export const RELEASE_MISSED_DESC = '고르는 사이 다른 참가자가 잡았어요. 남은 좌석이 있으면 다시 고를 수 있어요.\n새 취소표가 나오면 대기실에서 다시 알려요.'

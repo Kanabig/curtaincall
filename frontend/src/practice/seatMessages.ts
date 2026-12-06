@@ -24,5 +24,5 @@ export const EXPIRED_DESC = '정해진 시간 안에 결제하지 않아 좌석�
 /** 취소표로 입장했는데 고르던 좌석을 다른 참가자가 먼저 잡았을 때 안내 */
 export function releaseMissedMessage(labels: string[]): string | null {
   if (labels.length === 0) return null
-  return `취소표를 먼저 잡혔어요. ${lostMessage(labels)} 남은 좌석이 있으면 다시 고를 수 있어요.`
+  return `취소표를 놓쳤어요. ${labels.join(', ')}을(를) 다른 참가자가 먼저 잡았어요. 남은 좌석은 다시 고를 수 있어요.`
 }

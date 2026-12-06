@@ -21,7 +21,7 @@ describe('좌석 화면 안내 문구', () => {
   it('취소표를 먼저 잡혔을 때 실패 안내를 준다', () => {
     expect(releaseMissedMessage([])).toBeNull()
     const m = releaseMissedMessage(['A구역 3열 5번'])
-    expect(m).toContain('취소표를 먼저 잡혔어요')
+    expect(m).toContain('취소표를 놓쳤어요')
     expect(m).toContain('A구역 3열 5번')
   })
 })
