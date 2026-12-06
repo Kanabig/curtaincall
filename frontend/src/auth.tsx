@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useState, type ReactNode } from '
 import { api } from './api'
 import { onTokenChange, tokenStore } from './api/client'
 import type { UserInfo } from './api/types'
+import { watchUser } from './userSync'
 
 interface AuthState {
   user: UserInfo | null
@@ -15,22 +16,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<UserInfo | null>(null)
   const [loading, setLoading] = useState(tokenStore.get() !== null)
 
-  useEffect(() => {
-    if (tokenStore.get()) {
-      api
-        .me()
-        .then(setUser)
-        .catch(() => setUser(null))
-        .finally(() => setLoading(false))
-    }
-    // refresh 실패 등으로 토큰이 지워지면 화면도 로그아웃 상태로 맞춘다
-    const off = onTokenChange(() => {
-      if (!tokenStore.get()) setUser(null)
-    })
-    return () => {
-      off()
-    }
-  }, [])
+  useEffect(
+    () =>
+      watchUser({
+        hasToken: () => tokenStore.get() !== null,
+        fetchMe: api.me,
+        onTokenChange,
+        setUser,
+        setLoading,
+      }),
+    [],
+  )
 
   const value: AuthState = {
     user,
