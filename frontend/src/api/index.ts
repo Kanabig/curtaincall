@@ -97,6 +97,11 @@ export const api = {
     const t = await request<TokenResponse>('/auth/login', { method: 'POST', body })
     tokenStore.set({ accessToken: t.accessToken, refreshToken: t.refreshToken })
   },
+  /** 게스트 발급(USR-5). 닉네임만 받아 토큰을 저장한다 */
+  async guest(nickname: string) {
+    const t = await request<TokenResponse>('/auth/guest', { method: 'POST', body: { nickname: nickname.trim() } })
+    tokenStore.set({ accessToken: t.accessToken, refreshToken: t.refreshToken })
+  },
   async logout() {
     const t = tokenStore.get()
     tokenStore.set(null)

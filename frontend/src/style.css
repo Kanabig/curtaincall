@@ -3,6 +3,7 @@
 @import './styles/catalog.css';
 @import './styles/orders.css';
 @import './styles/booking.css';
+@import './styles/practice.css';
 
 :root { font: var(--text-body); color: var(--ink); background: var(--bg); }
 body { margin: 0; padding-bottom: var(--bottom-nav-h); }
