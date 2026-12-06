@@ -11,8 +11,8 @@ RUN n=0; until ./gradlew :build-logic:compileJava --no-daemon --console=plain; d
 COPY libs libs
 COPY services services
 ARG SERVICE
-RUN --mount=type=cache,target=/root/.gradle \
-    n=0; until ./gradlew ":services:${SERVICE}:bootJar" --no-daemon --console=plain; do \
+# cache mount를 쓰면 앞 레이어의 gradle home이 가려지므로 두지 않는다
+RUN n=0; until ./gradlew ":services:${SERVICE}:bootJar" --no-daemon --console=plain; do \
       n=$((n+1)); [ "$n" -ge 5 ] && exit 1; sleep $((n*30)); done
 
 FROM eclipse-temurin:21-jre-noble
