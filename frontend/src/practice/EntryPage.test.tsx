@@ -23,4 +23,7 @@ describe('연습 사이트 라우팅', () => {
     expect(html('/practice/round')).toContain('라운드')
     expect(html('/practice/result')).toContain('결과')
   })
+  it('좌석 선택 경로가 있다', () => {
+    expect(html('/practice/sessions/1/seats')).toContain('좌석')
+  })
 })

@@ -3,6 +3,7 @@ import EntryPage from './EntryPage'
 import LobbyPage from './LobbyPage'
 import QueuePage from './QueuePage'
 import { ResultPage, RoundPage } from './Placeholders'
+import SeatPage from './SeatPage'
 
 export default function PracticeApp() {
   return (
@@ -17,6 +18,7 @@ export default function PracticeApp() {
           <Route path="lobby" element={<LobbyPage />} />
           <Route path="queue/:sessionId" element={<QueuePage />} />
           <Route path="round" element={<RoundPage />} />
+          <Route path="sessions/:sessionId/seats" element={<SeatPage />} />
           <Route path="result" element={<ResultPage />} />
         </Routes>
       </main>
