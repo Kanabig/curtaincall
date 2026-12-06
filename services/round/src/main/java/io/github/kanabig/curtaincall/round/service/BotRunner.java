@@ -153,8 +153,8 @@ class BotRunner implements Runnable {
             }
             List<Long> pick = pickSeats(unavailable);
             if (pick.isEmpty()) {
-                // 후보 좌석이 없으면 입장한 채로 기다린다. 다른 사람의 점유가 풀리거나 취소표 구간에 취소로 좌석이 나오면 잡는다. 시도 횟수는 쓰지 않고, 엔진이 멈추거나 입장이 끝날 때까지
-                // 이어진다
+                // 후보 좌석이 없으면 입장한 채로 기다린다. 점유가 풀리거나 취소로 좌석이 나오면 잡는다
+                // 시도 횟수는 쓰지 않고 엔진이 멈추거나 입장이 끝날 때까지 이어진다
                 attempt--;
                 sleep(interval());
                 continue;
