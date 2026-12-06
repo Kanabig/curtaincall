@@ -73,7 +73,8 @@ public class BotSwarm {
             Phases phases = properties.phases();
             Instant giveUp =
                     run.saleOpenAt.plus(phases.open()).plus(phases.soldOut()).plus(phases.release());
-            while (run.finished.get() < run.bots && !run.stopped) {
+            while (!run.stopped) {
+                // 봇이 모두 끝나거나 처음부터 0명이어도 감시(monitor)는 라운드가 끝날 때까지 유지한다. 사람 구매의 매진을 잡아야 한다
                 // 매진 뒤에도 닫지 않는다. 취소표 구간에 취소 봇과 매진 대기 봇이 움직인다. 엔진이 결과 단계에서 멈춘다
                 if (clock.instant().isAfter(giveUp)) {
                     run.stopped = true;
