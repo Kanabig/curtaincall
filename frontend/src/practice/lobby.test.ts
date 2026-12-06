@@ -1,10 +1,20 @@
 import { describe, expect, it } from 'vitest'
 import { ApiError } from '../api/client'
 import type { LobbyResponse } from '../api/types'
-import { ROUND_RULES, adapt, formatSeconds, clockOffset, formatCountdown, isIdle, IDLE_STOP_MS, lobbyErrorKind, needsRejoin, remainingMs } from './lobby'
+import { DEFAULT_RULES, IDLE_STOP_MS, adapt, currentRules, formatCountdown, formatSeconds, isIdle, lobbyErrorKind, needsRejoin, remainingMs, saveRules, serverOffset } from './lobby'
 
 const base: LobbyResponse = {
-  idle: false, roundId: 7, phase: 'WAITING', phaseEndsAt: null, saleOpenAt: '2026-12-06T03:00:30Z', participants: 3,
+  scale: 'SMALL',
+  idle: false,
+  roundId: 7,
+  phase: 'WAITING',
+  phaseEndsAt: null,
+  saleOpenAt: '2026-12-06T03:00:30Z',
+  sessionId: 11,
+  participants: 3,
+  bots: 47,
+  serverTime: '2026-12-06T03:00:10Z',
+  rules: { holdTtlSeconds: 20, entryTtlSeconds: 180, minHoldRemainingSeconds: 2, seats: 70, maxTickets: 4 },
 }
 
 describe('adapt', () => {
@@ -14,10 +24,17 @@ describe('adapt', () => {
     for (const phase of ['RESULT', 'ENDED'] as const) expect(adapt({ ...base, phase }).view.kind).toBe('betweenRounds')
   })
   it('유휴 응답은 라운드 필드가 비어 있다', () => {
-    const r = adapt({ idle: true, roundId: null, phase: null, phaseEndsAt: null, saleOpenAt: null, participants: 1 })
+    const r = adapt({ ...base, idle: true, roundId: null, phase: null, saleOpenAt: null, sessionId: null, bots: 0 })
     expect(r.view.kind).toBe('idleServer')
     expect(r.saleOpenAt).toBeNull()
-    expect(r.rules).toBe(ROUND_RULES)
+    expect(r.sessionId).toBeNull()
+  })
+  it('서버 필드를 화면 값으로 옮긴다', () => {
+    const r = adapt(base, Date.parse('2026-12-06T03:00:00Z'))
+    expect(r.sessionId).toBe(11)
+    expect(r.bots).toBe(47)
+    expect(r.rules).toEqual({ seats: 70, maxTickets: 4, holdSeconds: 20, entrySeconds: 180, minHoldRemainingSeconds: 2 })
+    expect(r.clockOffset).toBe(10_000)
   })
   it('오픈 시각을 epoch ms로 바꾼다', () => {
     expect(adapt(base).saleOpenAt).toBe(Date.parse('2026-12-06T03:00:30Z'))
@@ -25,16 +42,16 @@ describe('adapt', () => {
 })
 
 describe('서버 시각 카운트다운', () => {
-  it('Date 헤더로 오프셋을 구하고 남은 시간에 반영한다', () => {
+  it('serverTime으로 오프셋을 구하고 남은 시간에 반영한다', () => {
     const local = Date.parse('2026-12-06T03:00:00Z')
-    const h = new Headers({ Date: 'Sun, 06 Dec 2026 03:00:10 GMT' })
-    const off = clockOffset(h, local)
+    const off = serverOffset('2026-12-06T03:00:10Z', local)
     expect(off).toBe(10_000)
     const open = Date.parse('2026-12-06T03:00:30Z')
     expect(remainingMs(open, local, off)).toBe(20_000)
   })
-  it('헤더가 없으면 이전 오프셋을 유지하고 남은 시간은 0 밑으로 내려가지 않는다', () => {
-    expect(clockOffset(new Headers(), 0, 1234)).toBe(1234)
+  it('읽을 수 없는 시각은 오프셋 0이고 남은 시간은 0 밑으로 내려가지 않는다', () => {
+    expect(serverOffset(undefined, 0)).toBe(0)
+    expect(serverOffset('nope', 0)).toBe(0)
     expect(remainingMs(1000, 5000, 0)).toBe(0)
   })
   it('mm:ss로 올림 표시한다', () => {
@@ -64,9 +81,10 @@ describe('규칙 표기', () => {
     expect(formatSeconds(180)).toBe('3분')
     expect(formatSeconds(90)).toBe('1분 30초')
   })
-  it('규칙 상수는 라운드 시간 프로필과 같다', () => {
-    expect(ROUND_RULES.holdSeconds).toBe(20)
-    expect(ROUND_RULES.entrySeconds).toBe(180)
-    expect(ROUND_RULES.minHoldRemainingSeconds).toBe(2)
+  it('저장한 서버 규칙을 다른 화면이 읽고, 없으면 기본값을 쓴다', () => {
+    expect(currentRules()).toEqual(DEFAULT_RULES)
+    saveRules({ ...DEFAULT_RULES, holdSeconds: 45 })
+    expect(currentRules().holdSeconds).toBe(45)
+    saveRules(DEFAULT_RULES)
   })
 })

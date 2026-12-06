@@ -250,12 +250,25 @@ export type RoundPhase = 'WAITING' | 'OPEN' | 'SOLD_OUT' | 'RELEASE' | 'RESULT' 
 
 /** POST /rounds/lobby/join, /heartbeat. idle이면 round 필드는 null이다 */
 export interface LobbyResponse {
+  scale: 'SMALL'
   idle: boolean
   roundId: number | null
   phase: RoundPhase | null
   phaseEndsAt: string | null
   saleOpenAt: string | null
+  /** 라운드 회차. 아직 만들지 못했으면 null */
+  sessionId: number | null
   participants: number
+  bots: number
+  /** 응답을 만든 서버 시각. 카운트다운 기준 시계를 맞추는 데 쓴다 */
+  serverTime: string
+  rules: {
+    holdTtlSeconds: number
+    entryTtlSeconds: number
+    minHoldRemainingSeconds: number
+    seats: number
+    maxTickets: number
+  }
 }
 
 export type ResultOutcome = 'CONFIRMED' | 'REFUNDED' | 'CANCELLED' | 'MISSED'

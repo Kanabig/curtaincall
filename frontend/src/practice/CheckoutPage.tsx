@@ -14,7 +14,7 @@ import { formatCountdown, remainingSeconds } from '../seatGrid'
 import { useSeats, useShow } from '../showInfo'
 import { seatLabel, shortWhen } from '../ticket'
 import { isUrgent } from './holdTimer'
-import { ROUND_RULES } from './lobby'
+import { currentRules } from './lobby'
 import { EXPIRED_PANEL_DESC, LATE_PANEL, PRACTICE_NOTE, PRACTICE_PATHS } from './orderMessages'
 
 
@@ -40,7 +40,7 @@ export default function PracticeCheckoutPage() {
   const left = hold ? remainingSeconds(Date.parse(hold.expiresAt), now) : 0
   // 최소 잔여 시간은 라운드 규칙값을 따르고, 서버가 HOLD_EXPIRING으로 막아도 늦은 것으로 본다
   const [late, setLate] = useState(false)
-  const tooLate = left < ROUND_RULES.minHoldRemainingSeconds || late
+  const tooLate = left < currentRules().minHoldRemainingSeconds || late
 
   // 점유당 주문은 하나다. 새로고침해도 같은 Idempotency-Key·주문 ID를 쓴다.
   // 시간이 모자라면 주문을 새로 만들지 않는다
@@ -149,7 +149,7 @@ export default function PracticeCheckoutPage() {
       <div className="page-head">
         <Link to={PRACTICE_PATHS.seats(sessionId)}>← 좌석 선택</Link>
         <h1>주문 확인</h1>
-        <span className={`pill ${isUrgent(left, ROUND_RULES.holdSeconds) ? 'pill-danger' : ''}`} role="timer" aria-label="좌석 점유 남은 시간">좌석 점유 {formatCountdown(left)}</span>
+        <span className={`pill ${isUrgent(left, currentRules().holdSeconds) ? 'pill-danger' : ''}`} role="timer" aria-label="좌석 점유 남은 시간">좌석 점유 {formatCountdown(left)}</span>
       </div>
       {error && <p role="alert" className="error">{error}</p>}
       <div className="checkout-body">
