@@ -245,3 +245,15 @@ export interface ReservationPage {
   totalElements: number
   totalPages: number
 }
+
+export type RoundPhase = 'WAITING' | 'OPEN' | 'SOLD_OUT' | 'RELEASE' | 'RESULT' | 'ENDED'
+
+/** POST /rounds/lobby/join, /heartbeat. idle이면 round 필드는 null이다 */
+export interface LobbyResponse {
+  idle: boolean
+  roundId: number | null
+  phase: RoundPhase | null
+  phaseEndsAt: string | null
+  saleOpenAt: string | null
+  participants: number
+}

@@ -3,6 +3,7 @@ import type {
   AdminSession,
   Candidate,
   KopisSyncStatus,
+  LobbyResponse,
   Hold,
   Order,
   OrderDetail,
@@ -101,6 +102,12 @@ export const api = {
   async guest(nickname: string) {
     const t = await request<TokenResponse>('/auth/guest', { method: 'POST', body: { nickname: nickname.trim() } })
     tokenStore.set({ accessToken: t.accessToken, refreshToken: t.refreshToken })
+  },
+  lobby: {
+    join: (onHeaders?: (h: Headers) => void) =>
+      request<LobbyResponse>('/rounds/lobby/join', { method: 'POST', auth: true, onHeaders }),
+    heartbeat: (onHeaders?: (h: Headers) => void) =>
+      request<LobbyResponse>('/rounds/lobby/heartbeat', { method: 'POST', auth: true, onHeaders }),
   },
   async logout() {
     const t = tokenStore.get()

@@ -1,6 +1,7 @@
 import { Link, Route, Routes } from 'react-router-dom'
 import EntryPage from './EntryPage'
-import { LobbyPage, ResultPage, RoundPage } from './Placeholders'
+import LobbyPage from './LobbyPage'
+import { ResultPage, RoundPage } from './Placeholders'
 
 export default function PracticeApp() {
   return (

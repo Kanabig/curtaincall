@@ -110,6 +110,8 @@ interface Options {
   body?: unknown
   auth?: boolean
   headers?: Record<string, string>
+  /** 성공 응답의 헤더가 필요할 때(서버 시각 등) */
+  onHeaders?: (headers: Headers) => void
 }
 
 // 동시에 여러 요청이 401을 받아도 refresh는 한 번만 보낸다(refresh token은 한 번 쓰면 폐기된다).
@@ -162,5 +164,6 @@ export async function request<T>(path: string, opts: Options = {}): Promise<T> {
   let res = await send()
   if (res.status === 401 && opts.auth && (await refreshTokens(sent))) res = await send()
   if (!res.ok) throw await parseError(res)
+  opts.onHeaders?.(res.headers)
   return res.status === 204 ? (undefined as T) : ((await res.json()) as T)
 }
