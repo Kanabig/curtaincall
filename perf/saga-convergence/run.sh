@@ -3,6 +3,7 @@
 #   perf/saga-convergence/run.sh [프로젝트 이름] [시나리오...]   (시나리오를 생략하면 전부)
 #   ORDERS=20 LIMIT=900 REPEAT=3 perf/saga-convergence/run.sh w3 payment-restart
 # compose 프로젝트에 mysql, kafka, mock-pg, payment, reservation이 떠 있어야 한다(없으면 올린다).
+# refund-dlt-replay(환불 응답 DLT → 정리 지연 → replay)는 ALL에 넣지 않았다. 따로 지정한다: perf/saga-convergence/run.sh w3 refund-dlt-replay
 # 시나리오마다 DB를 비우고 주문을 만든 뒤 장애를 넣고, 모든 주문이 종결될 때까지 걸린 시간과
 # 종료 후 정합성(verify.sql)을 기록한다. 결과는 perf/saga-convergence/results/<시나리오>/ 에 남는다(커밋하지 않는다).
 # 측정 락(/tmp/curtaincall-bench.lock)을 스크립트가 직접 잡는다. 다른 세션이 쥐고 있으면 바로 끝난다.
@@ -36,7 +37,7 @@ kafka_sh() { compose exec -T kafka "$@"; }
 log() { echo "[$(date +%T)] $*"; }
 FAILED=0
 EXTRA_FAIL=""
-trap 'echo "RENAME TABLE reservation_db.reservation_off TO reservation_db.reservation" | sql > /dev/null 2>&1' EXIT
+trap 'echo "RENAME TABLE reservation_db.reservation_off TO reservation_db.reservation" | sql > /dev/null 2>&1; echo "DROP TRIGGER IF EXISTS reservation_db.trg_block_refunded" | sql > /dev/null 2>&1' EXIT
 
 set_faults() { # delayMs failureRate timeoutRate dropResponseRate
     compose exec -T mock-pg curl -fsS -X PUT localhost:8090/pg/admin/faults -H 'Content-Type: application/json' \
@@ -449,6 +450,91 @@ s_pg-outage-breaker() {
     breaker_state "닫힌 뒤 3건 뒤"
     awk '/^# 닫힌 뒤/ {blk=""} {blk = blk $0 "\n"} END {printf "%s", blk}' "$OUT/breaker.txt" | grep -qE 'state="closed".* 1\.0' || EXTRA_FAIL="${EXTRA_FAIL:+$EXTRA_FAIL, }서킷이 닫히지 않음"
     finish_scenario "$(date +%s)"
+}
+
+# 환불 응답이 DLT에 갇히면 회차 정리가 미뤄지고, 원인 해소 뒤 replay하면 REFUNDED가 되고 회차가 정리된다(#291).
+# 환불 응답 처리(주문이 REFUNDED로 바뀌는 UPDATE)만 DB 트리거로 막아 소비가 실패하게 한다. 같은 메시지를 두 번 replay해도 환불은 한 번이다.
+s_refund-dlt-replay() {
+    local half=$((ORDERS / 2)) drop_trigger="DROP TRIGGER IF EXISTS reservation_db.trg_block_refunded"
+    start_scenario refund-dlt-replay "REFUNDED=$half 정리 완료(DELETED)"
+    COMPOSE_FILES=(-f compose.yml -f "$DIR/compose.dlt.yml")
+    compose up -d --wait --force-recreate reservation > /dev/null
+    local why=""
+    add() { why="${why:+$why, }$1"; }
+    local dlt_topic=payment.payment.DLT
+    dlt_orders() { rsv curl -fsS "localhost:8084/actuator/dlt/$dlt_topic?limit=1000" 2> /dev/null < /dev/null \
+        | grep -oE '"key":"ord_[^"]*"' | grep -oE 'ord_[^"]*' | sort -u | grep -cF -f <(order_ids) || true; }
+    {
+        echo "$drop_trigger;"
+        echo "DELIMITER $$"
+        echo "CREATE TRIGGER reservation_db.trg_block_refunded BEFORE UPDATE ON reservation_db.orders FOR EACH ROW"
+        echo "BEGIN IF NEW.status = 'REFUNDED' THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'refund blocked by scenario'; END IF; END$$"
+        echo "DELIMITER ;"
+    } | sql
+    log "좌석 소실 주문 $half건: 승인 지연 중 점유를 만료시키고 다른 사용자가 가져간다"
+    set_faults 4000 0 0 0
+    drive 1 "$ORDERS" 0 tok_approve 1
+    echo "UPDATE reservation_db.seat_inventory SET expires_at = UTC_TIMESTAMP(6) - INTERVAL 1 SECOND WHERE holder_id BETWEEN 1 AND $half" | sql
+    HOLD_ONLY=1 drive 100001 "$half" 0 tok_approve 0 || add "다른 사용자의 점유 요청 실패"
+    local i=0 stuck=0 inflight_orders=0
+    while [ "$i" -lt 90 ]; do # 환불 응답이 DLT에 half건 쌓일 때까지
+        [ "$(dlt_orders)" -ge "$half" ] && break
+        i=$((i + 1)); sleep 1
+    done
+    local dlt_n; dlt_n=$(dlt_orders)
+    echo "환불 응답 DLT 주문: $dlt_n건 (기대 $half 이상), 대기 ${i}s" | tee "$OUT/dlt-state.txt"
+    [ "$dlt_n" -ge "$half" ] || add "환불 응답이 DLT에 쌓이지 않음($dlt_n건)"
+    inflight_orders=$(echo "SELECT COUNT(*) FROM reservation_db.orders WHERE status = 'REFUNDING'" | sql)
+    echo "REFUNDING 주문: $inflight_orders (기대 $half)" | tee -a "$OUT/dlt-state.txt"
+    [ "$inflight_orders" = "$half" ] || add "REFUNDING $inflight_orders건, 기대 $half"
+    log "회차를 삭제 대기로 바꾼다. 진행 중 주문 때문에 정리가 미뤄져야 한다"
+    echo "UPDATE reservation_db.session_stock SET status = 'DELETING', next_attempt_at = UTC_TIMESTAMP(6) WHERE session_id = 7" | sql
+    i=0
+    while [ "$i" -lt 90 ]; do
+        stuck=$(rsv curl -fs localhost:8084/actuator/prometheus 2> /dev/null < /dev/null | awk '/^cleanup_stuck_sessions/ {print int($2)}')
+        [ "${stuck:-0}" -ge 1 ] && break
+        i=$((i + 1)); sleep 1
+    done
+    local warns; warns=$(compose logs --no-color reservation 2>&1 | grep -c "회차 정리를 [0-9]*번 미뤘다")
+    { echo "cleanup_stuck_sessions: ${stuck:-0} (기대 1 이상, 대기 ${i}s)"; echo "정리 미룸 warn 로그: ${warns}건 (기대 1 이상)"
+      echo "정리 상태: $(echo "SELECT CONCAT(status, ' postponed=', cleanup_postponed) FROM reservation_db.session_stock WHERE session_id = 7" | sql)"; } | tee -a "$OUT/dlt-state.txt"
+    [ "${stuck:-0}" -ge 1 ] || add "cleanup_stuck_sessions가 오르지 않음"
+    [ "$warns" -ge 1 ] || add "정리 미룸 warn 로그 없음"
+    log "원인 해소(트리거 제거) 뒤 inspect와 replay"
+    echo "$drop_trigger" | sql
+    scripts/dlt-inspect.sh -p "$PROJECT" -f compose.yml reservation > "$OUT/inspect.txt" 2>&1 || add "dlt-inspect 실패"
+    grep -q "$dlt_topic" "$OUT/inspect.txt" || add "dlt-inspect 출력에 $dlt_topic 없음"
+    scripts/dlt-replay.sh -p "$PROJECT" -f compose.yml -y -n 1000 reservation "$dlt_topic" > "$OUT/replay-1.txt" 2>&1 || add "dlt-replay 실패"
+    i=0
+    while [ "$i" -lt 120 ]; do
+        [ "$(echo "SELECT status FROM reservation_db.session_stock WHERE session_id = 7" | sql)" = DELETED ] && break
+        i=$((i + 1)); sleep 1
+    done
+    local refunded cancelled left
+    refunded=$(echo "SELECT COUNT(*) FROM reservation_db.outbox WHERE event_type = 'OrderRefunded'" | sql)
+    cancelled=$(echo "SELECT COUNT(*) FROM payment_db.payment WHERE status = 'CANCELLED'" | sql)
+    left=$(echo "SELECT COUNT(*) FROM reservation_db.orders WHERE session_id = 7" | sql)
+    { echo "replay 뒤: OrderRefunded 이벤트 $refunded (기대 $half), CANCELLED 결제 $cancelled (기대 $half), 남은 주문 $left (기대 0), 회차 상태 $(echo "SELECT status FROM reservation_db.session_stock WHERE session_id = 7" | sql) (기대 DELETED), 대기 ${i}s"; } | tee -a "$OUT/dlt-state.txt"
+    [ "$refunded" = "$half" ] || add "OrderRefunded $refunded건, 기대 $half"
+    [ "$cancelled" = "$half" ] || add "CANCELLED 결제 $cancelled건, 기대 $half"
+    [ "$left" = 0 ] || add "정리 뒤 주문이 남음($left건)"
+    [ "$(echo "SELECT status FROM reservation_db.session_stock WHERE session_id = 7" | sql)" = DELETED ] || add "회차가 DELETED가 아님"
+    log "같은 메시지를 한 번 더 replay: 이중 환불이 없어야 한다"
+    scripts/dlt-replay.sh -p "$PROJECT" -f compose.yml -y -n 1000 reservation "$dlt_topic" > "$OUT/replay-2.txt" 2>&1 || add "두 번째 dlt-replay 실패"
+    sleep 10
+    local refunded2 applied
+    refunded2=$(echo "SELECT COUNT(*) FROM reservation_db.outbox WHERE event_type = 'OrderRefunded'" | sql)
+    applied=$(compose logs --no-color mock-pg 2>&1 | grep 'PG 취소: ' | grep 'applied=true' | grep -F -f <(order_ids | grep '^ord_') | grep -o 'merchantOrderId=[^ ]*' | sort | uniq -c | awk '$1 > 1' | wc -l)
+    { echo "두 번째 replay 뒤: OrderRefunded 이벤트 $refunded2 (기대 $half), PG 취소가 두 번 적용된 주문 ${applied}건 (기대 0)"; } | tee -a "$OUT/dlt-state.txt"
+    [ "$refunded2" = "$half" ] || add "두 번째 replay 뒤 OrderRefunded $refunded2건, 기대 $half"
+    [ "$applied" = 0 ] || add "PG 이중 환불 ${applied}건"
+    save_logs
+    local verdict=PASS; [ -z "$why" ] || verdict="FAIL($why)"
+    printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$(git rev-parse --short HEAD)" "$NAME" "$RUN" "REFUNDED=$refunded" "-" "-" "$verdict" | tee -a "$OUT_ROOT/summary.tsv"
+    [ "$verdict" = PASS ] || FAILED=1
+    echo "$drop_trigger" | sql > /dev/null 2>&1
+    COMPOSE_FILES=(-f compose.yml)
+    compose up -d --wait --force-recreate reservation > /dev/null
 }
 
 for s in $SCENARIOS; do
