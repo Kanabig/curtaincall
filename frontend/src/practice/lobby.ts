@@ -8,17 +8,49 @@ export const IDLE_STOP_MS = 5 * 60_000
 /** 연속으로 이만큼 실패하면 연결 불안 안내를 띄운다 */
 export const HEARTBEAT_FAILS_WARN = 2
 
-/**
- * 서버가 아직 주지 않는 값. 라운드 목록 API에서 응답 필드로 오면 이 객체와 adapt()만 바꾼다.
- * 값은 compose.round.yml의 라운드 시간 프로필(점유 20초, 입장 3분, 결제 시작 최소 잔여 2초)과 같다.
- */
-export const ROUND_RULES = {
+export interface Rules {
+  seats: number
+  maxTickets: number
+  holdSeconds: number
+  entrySeconds: number
+  minHoldRemainingSeconds: number
+}
+
+/** 서버 규칙을 받기 전(대기실을 거치지 않고 들어온 경우)에 쓰는 값. 라운드 시간 프로필과 같다 */
+export const DEFAULT_RULES: Rules = {
   seats: 70,
   maxTickets: 4,
   holdSeconds: 20,
   entrySeconds: 180,
   minHoldRemainingSeconds: 2,
-} as const
+}
+
+const RULES_KEY = 'practice.rules'
+let rulesCache: Rules | null = null
+
+/** 대기실 응답의 규칙을 탭 단위로 기억한다. 좌석·결제 화면이 같은 값을 쓴다 */
+export function saveRules(rules: Rules) {
+  rulesCache = rules
+  try {
+    sessionStorage.setItem(RULES_KEY, JSON.stringify(rules))
+  } catch {
+    // 저장소를 못 쓰면 이 탭의 메모리 값만 쓴다
+  }
+}
+
+export function currentRules(): Rules {
+  if (rulesCache) return rulesCache
+  try {
+    const raw = sessionStorage.getItem(RULES_KEY)
+    if (raw) {
+      rulesCache = { ...DEFAULT_RULES, ...(JSON.parse(raw) as Partial<Rules>) }
+      return rulesCache
+    }
+  } catch {
+    // 깨진 값은 무시하고 기본값을 쓴다
+  }
+  return DEFAULT_RULES
+}
 
 export type LobbyView =
   | { kind: 'ready' } // 대기실 열림, 오픈 전
@@ -30,12 +62,16 @@ export interface LobbyInfo {
   view: LobbyView
   roundId: number | null
   saleOpenAt: number | null
+  sessionId: number | null
   participants: number
-  rules: typeof ROUND_RULES
+  bots: number
+  rules: Rules
+  /** 서버 시계 - 로컬 시계(ms). 응답을 받은 시각 기준 */
+  clockOffset: number
 }
 
 /** 서버 응답을 화면용으로 바꾼다. 응답 필드가 늘면 여기서만 읽는다 */
-export function adapt(r: LobbyResponse): LobbyInfo {
+export function adapt(r: LobbyResponse, localNow = Date.now()): LobbyInfo {
   let view: LobbyView
   if (r.idle || r.phase === null) view = { kind: 'idleServer' }
   else if (r.phase === 'WAITING') view = { kind: 'ready' }
@@ -45,16 +81,24 @@ export function adapt(r: LobbyResponse): LobbyInfo {
     view,
     roundId: r.roundId,
     saleOpenAt: r.saleOpenAt ? Date.parse(r.saleOpenAt) : null,
+    sessionId: r.sessionId,
     participants: r.participants,
-    rules: ROUND_RULES,
+    bots: r.bots,
+    rules: {
+      seats: r.rules.seats,
+      maxTickets: r.rules.maxTickets,
+      holdSeconds: r.rules.holdTtlSeconds,
+      entrySeconds: r.rules.entryTtlSeconds,
+      minHoldRemainingSeconds: r.rules.minHoldRemainingSeconds,
+    },
+    clockOffset: serverOffset(r.serverTime, localNow),
   }
 }
 
-/** 응답 Date 헤더로 서버 시계와의 차이를 구한다(ms, 서버 - 로컬). 헤더가 없으면 이전 값 유지 */
-export function clockOffset(headers: Headers, localNow: number, prev = 0): number {
-  const d = headers.get('Date')
-  const t = d ? Date.parse(d) : NaN
-  return Number.isNaN(t) ? prev : t - localNow
+/** 응답의 serverTime으로 서버 시계와의 차이를 구한다(ms, 서버 - 로컬). 읽을 수 없으면 0 */
+export function serverOffset(serverTime: string | null | undefined, localNow: number): number {
+  const t = serverTime ? Date.parse(serverTime) : NaN
+  return Number.isNaN(t) ? 0 : t - localNow
 }
 
 /** 오픈까지 남은 ms. 서버 시각 기준이며 0 밑으로 내려가지 않는다 */

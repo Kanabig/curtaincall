@@ -13,7 +13,7 @@ import { MAX_SEATS, acceptStatus, buildLayout, exhaustion, formatCountdown, rema
 import { floorsOf, needsSectionPicker, quotaLeft, rebase, sectionsOf, seatLabel, summarize } from '../seatSections'
 import { RELEASED_TITLE } from './releaseView'
 import { isUrgent } from './holdTimer'
-import { ROUND_RULES } from './lobby'
+import { currentRules } from './lobby'
 import { queuePath } from './paths'
 import { EXPIRED_DESC, EXPIRED_TITLE, exhaustionText, limitMessage, lostMessage, releaseMissedMessage } from './seatMessages'
 
@@ -340,7 +340,7 @@ export default function PracticeSeatPage() {
           <div className="selection">
             {hold ? (
               <>
-                <p className="sel-head"><strong>점유한 좌석 {hold.seatIds.length}석</strong> <span>점유 남은 시간 <strong className={isUrgent(remainingSeconds(Date.parse(hold.expiresAt), now), ROUND_RULES.holdSeconds) ? 'hold-urgent' : undefined}>{formatCountdown(remainingSeconds(Date.parse(hold.expiresAt), now))}</strong></span></p>
+                <p className="sel-head"><strong>점유한 좌석 {hold.seatIds.length}석</strong> <span>점유 남은 시간 <strong className={isUrgent(remainingSeconds(Date.parse(hold.expiresAt), now), currentRules().holdSeconds) ? 'hold-urgent' : undefined}>{formatCountdown(remainingSeconds(Date.parse(hold.expiresAt), now))}</strong></span></p>
                 <div className="sel-actions">
                   <button type="button" className="btn" disabled={busy} onClick={() => void release()}>점유 해제</button>
                   <Button variant="primary" disabled={busy} onClick={() => navigate(`/practice/sessions/${sessionId}/checkout`)}>결제하기</Button>

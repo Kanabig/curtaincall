@@ -7,15 +7,16 @@ import {
   HEARTBEAT_MS,
   IDLE_STOP_MS,
   adapt,
-  clockOffset,
   formatCountdown,
   formatSeconds,
   isIdle,
   lobbyErrorKind,
   needsRejoin,
   remainingMs,
+  saveRules,
   type LobbyInfo,
 } from './lobby'
+import { queuePath } from './paths'
 import { saveRoundId } from './result'
 
 const ACTIVITY_EVENTS = ['pointerdown', 'keydown', 'touchstart', 'scroll'] as const
@@ -26,43 +27,39 @@ export default function LobbyPage() {
   const [paused, setPaused] = useState(false)
   const [fails, setFails] = useState(0)
   const [now, setNow] = useState(() => Date.now())
-  const [offset, setOffset] = useState(0)
   const lastActivity = useRef(0)
   const pausedRef = useRef(false)
-
-  const onHeaders = useCallback((h: Headers) => {
-    setOffset((prev) => clockOffset(h, Date.now(), prev))
-  }, [])
 
   const apply = useCallback(
     (r: LobbyResponse) => {
       const next = adapt(r)
       setInfo(next)
       if (next.roundId != null) saveRoundId(next.roundId)
+      saveRules(next.rules)
       setFails(0)
-      if (next.view.kind === 'inRound') nav('/practice/round', { replace: true })
+      if (next.view.kind === 'inRound' && next.sessionId != null) nav(queuePath(next.sessionId), { replace: true })
     },
     [nav],
   )
 
   const join = useCallback(async () => {
     try {
-      apply(await api.lobby.join(onHeaders))
+      apply(await api.lobby.join())
     } catch (e) {
       if (lobbyErrorKind(e) === 'unauthorized') nav('/practice', { replace: true })
       else setFails((n) => n + 1)
     }
-  }, [apply, nav, onHeaders])
+  }, [apply, nav])
 
   const beat = useCallback(async () => {
     try {
-      apply(await api.lobby.heartbeat(onHeaders))
+      apply(await api.lobby.heartbeat())
     } catch (e) {
       if (needsRejoin(e)) await join()
       else if (lobbyErrorKind(e) === 'unauthorized') nav('/practice', { replace: true })
       else setFails((n) => n + 1)
     }
-  }, [apply, join, nav, onHeaders])
+  }, [apply, join, nav])
 
   // 입장 시 참가, 이후 주기적으로 참가 확인. 정지 중에는 보내지 않는다.
   useEffect(() => {
@@ -97,7 +94,7 @@ export default function LobbyPage() {
     const id = setInterval(() => setNow(Date.now()), 250)
     return () => clearInterval(id)
   }, [])
-  const left = info?.saleOpenAt != null ? remainingMs(info.saleOpenAt, now, offset) : null
+  const left = info?.saleOpenAt != null ? remainingMs(info.saleOpenAt, now, info.clockOffset) : null
   const opening = !paused && info?.view.kind === 'ready' && left === 0
   const lastPoll = useRef(0)
   useEffect(() => {
@@ -164,7 +161,7 @@ export default function LobbyPage() {
         <div className="card">
           <strong>이번 라운드</strong>
           <dl className="lobby-rules">
-            <div><dt>참가자</dt><dd>{info ? `${info.participants}명` : '-'}</dd></div>
+            <div><dt>참가자 / 봇</dt><dd>{info ? `${info.participants}명 / ${info.bots}명` : '-'}</dd></div>
             <div><dt>좌석</dt><dd>{rules ? `${rules.seats}석 · 1인 ${rules.maxTickets}매` : '-'}</dd></div>
             <div><dt>좌석 점유 시간</dt><dd>{rules ? formatSeconds(rules.holdSeconds) : '-'}</dd></div>
             <div><dt>입장 후 제한 시간</dt><dd>{rules ? formatSeconds(rules.entrySeconds) : '-'}</dd></div>

@@ -4,7 +4,7 @@ import { api } from '../api'
 import { ApiError, errorMessage, onTokenChange, tokenStore } from '../api/client'
 import type { QueueEntry } from '../api/types'
 import { Modal } from '../components/Modal'
-import { clockOffset } from './lobby'
+import { serverOffset } from './lobby'
 import { NO_CLOCK, type RoundClock } from './releaseView'
 import { entryTokens } from '../entryToken'
 import { isTerminalQueueError, retryDelay } from '../queuePolling'
@@ -47,13 +47,12 @@ export default function QueuePage() {
   useEffect(() => {
     if (!soldOutView || !signedIn) return
     let stopped = false
-    let offset = 0
     const beat = async () => {
       try {
-        const r = await api.lobby.heartbeat((h) => {
-          offset = clockOffset(h, Date.now(), offset)
-        })
-        if (!stopped) setClock({ phase: r.phase, endsAt: r.phaseEndsAt ? Date.parse(r.phaseEndsAt) : null, offset })
+        const r = await api.lobby.heartbeat()
+        if (!stopped) {
+          setClock({ phase: r.phase, endsAt: r.phaseEndsAt ? Date.parse(r.phaseEndsAt) : null, offset: serverOffset(r.serverTime, Date.now()) })
+        }
       } catch {
         // 시계가 없어도 대기는 계속된다. 다음 주기에 다시 받는다
       }

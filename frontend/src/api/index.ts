@@ -110,10 +110,8 @@ export const api = {
     summary: (roundId: number) => request<RoundSummary>(`/rounds/${roundId}/summary`, { auth: true }),
   },
   lobby: {
-    join: (onHeaders?: (h: Headers) => void) =>
-      request<LobbyResponse>('/rounds/lobby/join', { method: 'POST', auth: true, onHeaders }),
-    heartbeat: (onHeaders?: (h: Headers) => void) =>
-      request<LobbyResponse>('/rounds/lobby/heartbeat', { method: 'POST', auth: true, onHeaders }),
+    join: () => request<LobbyResponse>('/rounds/lobby/join', { method: 'POST', auth: true }),
+    heartbeat: () => request<LobbyResponse>('/rounds/lobby/heartbeat', { method: 'POST', auth: true }),
   },
   async logout() {
     const t = tokenStore.get()
