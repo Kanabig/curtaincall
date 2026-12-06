@@ -139,6 +139,7 @@ class LobbyTests {
                 swarm,
                 collector,
                 Clock.systemUTC(),
+                event -> {},
                 new SimpleMeterRegistry());
     }
 

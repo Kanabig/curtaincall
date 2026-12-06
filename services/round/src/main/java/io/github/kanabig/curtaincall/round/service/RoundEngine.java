@@ -16,6 +16,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.locks.ReentrantLock;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
@@ -42,6 +43,7 @@ public class RoundEngine {
     private final BotSwarm swarm;
     private final ResultCollector collector;
     private final Clock clock;
+    private final ApplicationEventPublisher events;
     private final MeterRegistry meters;
     private final ReentrantLock tickLock = new ReentrantLock();
     private final Map<Long, RoundRun> runs = new ConcurrentHashMap<>();
@@ -59,6 +61,7 @@ public class RoundEngine {
             BotSwarm swarm,
             ResultCollector collector,
             Clock clock,
+            ApplicationEventPublisher events,
             MeterRegistry meters) {
         this.properties = properties;
         this.rounds = rounds;
@@ -68,6 +71,7 @@ public class RoundEngine {
         this.swarm = swarm;
         this.collector = collector;
         this.clock = clock;
+        this.events = events;
         this.meters = meters;
     }
 
@@ -146,6 +150,7 @@ public class RoundEngine {
                     count(Phase.RESULT, Phase.ENDED);
                     log.info("라운드 종료 round={}", round.id());
                     participants.purge(properties.lobby().retention().toMillis());
+                    events.publishEvent(new RoundEnded(round.id()));
                 }
             }
             case ENDED -> {}
@@ -285,6 +290,7 @@ public class RoundEngine {
                 swarm.stop(run);
             }
             nextCreateAt = clock.instant().plus(properties.createRetryDelay());
+            events.publishEvent(new RoundEnded(round.id()));
         }
     }
 

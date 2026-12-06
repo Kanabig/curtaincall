@@ -368,6 +368,7 @@ class ResultCollectorTests {
                 swarm,
                 collector,
                 Clock.systemUTC(),
+                event -> {},
                 new SimpleMeterRegistry());
     }
 }

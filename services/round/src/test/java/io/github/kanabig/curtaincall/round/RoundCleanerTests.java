@@ -2,14 +2,17 @@ package io.github.kanabig.curtaincall.round;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.awaitility.Awaitility.await;
 
 import io.github.kanabig.curtaincall.round.config.CleanupProperties;
 import io.github.kanabig.curtaincall.round.domain.Phase;
 import io.github.kanabig.curtaincall.round.repository.RoundRepository;
 import io.github.kanabig.curtaincall.round.service.RoundCleaner;
+import io.github.kanabig.curtaincall.round.service.RoundEnded;
 import io.github.kanabig.curtaincall.testsupport.TestContainersConfig;
 import java.io.IOException;
 import java.time.Duration;
+import java.util.concurrent.CompletableFuture;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -17,8 +20,10 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -64,12 +69,19 @@ class RoundCleanerTests {
     @Autowired
     JdbcTemplate jdbc;
 
+    @Autowired
+    ApplicationEventPublisher events;
+
+    @Autowired
+    ThreadPoolTaskScheduler taskScheduler;
+
     @BeforeEach
     void clean() {
         jdbc.update("DELETE FROM round_summary");
         jdbc.update("DELETE FROM round");
         GATEWAY.deletedSessions.clear();
         GATEWAY.deleteStatus = 204;
+        GATEWAY.deleteDelayMillis = 0;
     }
 
     /** 같은 컨테이너를 쓰는 다른 테스트 클래스가 남은 라운드를 자기 것으로 세지 않게 비운다. */
@@ -106,10 +118,18 @@ class RoundCleanerTests {
     @Test
     @DisplayName("집계 유예가 결과 집계 기간보다 짧으면 기동 시 거절한다")
     void rejectsGraceShorterThanCollectWindow() {
-        CleanupProperties tooShort = new CleanupProperties(
-                true, 5, Duration.ofSeconds(30), 3, Duration.ofSeconds(10), Duration.ofMinutes(30));
+        CleanupProperties tooShort = new CleanupProperties(true, 5, Duration.ofSeconds(30), 3, Duration.ofMinutes(30));
 
-        assertThatThrownBy(() -> new RoundCleaner(null, tooShort, null, null))
+        assertThatThrownBy(() -> new RoundCleaner(null, tooShort, null, null, null))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    @DisplayName("남길 라운드 수가 1보다 작으면 기동 시 거절한다(진행 중인 라운드의 회차를 지울 수 있다)")
+    void rejectsKeepBelowOne() {
+        CleanupProperties none = new CleanupProperties(true, 0, Duration.ofSeconds(30), 3, Duration.ofHours(1));
+
+        assertThatThrownBy(() -> new RoundCleaner(null, none, null, null, null))
                 .isInstanceOf(IllegalArgumentException.class);
     }
 
@@ -170,23 +190,71 @@ class RoundCleanerTests {
     }
 
     @Test
-    @DisplayName("오픈한 라운드가 있으면 하지 않는다. 대기실이어도 오픈이 임박했으면 하지 않는다")
-    void staysQuietDuringOpen() {
+    @DisplayName("대기실이 짧아 오픈이 코앞이어도 정리는 돈다. 최근 라운드 회차는 건드리지 않는다")
+    void cleansDuringShortWaiting() {
         long old = endedRound(401, true, "HOUR, -3");
-        endedRound(402, true, "HOUR, -2");
+        long old2 = endedRound(402, true, "HOUR, -2");
         endedRound(403, true, "HOUR, -1");
-
-        long active = rounds.createWaiting(5_000).orElseThrow().id();
-        assertThat(cleaner.cleanOnce()).as("오픈까지 5초").isZero();
-
-        jdbc.update(
-                "UPDATE round SET sale_open_at = TIMESTAMPADD(MINUTE, 1, CURRENT_TIMESTAMP(6)) WHERE id = ?", active);
+        long active = rounds.createWaiting(1_000).orElseThrow().id();
         rounds.attachSession(active, 404);
-        assertThat(rounds.transition(active, Phase.WAITING, Phase.OPEN, 60_000)).isTrue();
-        assertThat(cleaner.cleanOnce()).as("오픈 단계").isZero();
-        assertThat(cleaned(old)).isFalse();
 
-        jdbc.update("UPDATE round SET phase = 'WAITING' WHERE id = ?", active);
-        assertThat(cleaner.cleanOnce()).as("대기실, 오픈까지 1분").isEqualTo(2);
+        assertThat(cleaner.cleanOnce()).as("오픈까지 1초").isEqualTo(2);
+
+        assertThat(cleaned(old)).isTrue();
+        assertThat(cleaned(old2)).isTrue();
+        assertThat(GATEWAY.deletedSessions).containsExactly(401L, 402L);
+    }
+
+    @Test
+    @DisplayName("오픈한 라운드가 있어도 정리는 돌고 진행 중인 라운드의 회차는 지우지 않는다")
+    void cleansDuringOpen() {
+        endedRound(411, true, "HOUR, -3");
+        endedRound(412, true, "HOUR, -2");
+        endedRound(413, true, "HOUR, -1");
+        long active = rounds.createWaiting(30_000).orElseThrow().id();
+        rounds.attachSession(active, 414);
+        assertThat(rounds.transition(active, Phase.WAITING, Phase.OPEN, 60_000)).isTrue();
+
+        assertThat(cleaner.cleanOnce()).as("오픈 단계").isEqualTo(2);
+
+        assertThat(GATEWAY.deletedSessions).containsExactly(411L, 412L).doesNotContain(414L);
+    }
+
+    @Test
+    @DisplayName("라운드 종료 이벤트를 받으면 주기를 기다리지 않고 정리한다(주기는 1시간으로 막아 둠)")
+    void roundEndedTriggersCleanup() {
+        long r1 = endedRound(501, true, "HOUR, -3");
+        endedRound(502, true, "HOUR, -2");
+        endedRound(503, true, "HOUR, -1");
+
+        events.publishEvent(new RoundEnded(503));
+
+        await().atMost(Duration.ofSeconds(5))
+                .untilAsserted(() -> assertThat(cleaned(r1)).isTrue());
+        assertThat(GATEWAY.deletedSessions).containsExactly(501L);
+    }
+
+    @Test
+    @DisplayName("정리의 삭제 호출이 느려도 tick 스케줄러는 막히지 않는다")
+    void slowCleanupDoesNotBlockTick() {
+        endedRound(601, true, "HOUR, -3");
+        endedRound(602, true, "HOUR, -2");
+        endedRound(603, true, "HOUR, -1");
+        GATEWAY.deleteDelayMillis = 3_000;
+
+        events.publishEvent(new RoundEnded(603));
+        await().atMost(Duration.ofSeconds(2))
+                .untilAsserted(() -> assertThat(GATEWAY.deletedSessions).isEmpty());
+        // 정리 스레드가 삭제 응답을 기다리는 동안 tick 스레드에 일을 맡긴다
+        CompletableFuture<String> ran = new CompletableFuture<>();
+        long start = System.nanoTime();
+        taskScheduler.execute(() -> ran.complete(Thread.currentThread().getName()));
+
+        assertThat(ran).succeedsWithin(Duration.ofMillis(1_000)).asString().startsWith("round-tick-");
+        assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(Duration.ofSeconds(1));
+        // 정리는 아직 응답을 기다리는 중이다
+        assertThat(GATEWAY.deletedSessions).isEmpty();
+        await().atMost(Duration.ofSeconds(8))
+                .untilAsserted(() -> assertThat(GATEWAY.deletedSessions).containsExactly(601L));
     }
 }

@@ -9,11 +9,37 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.scheduling.annotation.EnableScheduling;
+import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
 
 @Configuration
 @EnableScheduling
 @EnableConfigurationProperties({RoundProperties.class, CleanupProperties.class, ScaleProperties.class})
 public class RoundConfig {
+
+    /** 정리 잡 전용 스케줄러 이름. */
+    public static final String CLEANUP_SCHEDULER = "roundCleanupScheduler";
+
+    /**
+     * 라운드 tick용. Boot 기본 스케줄러는 스레드 1개를 모든 {@code @Scheduled}가 나눠 쓰는데, 정리 잡이 gateway를 동기 호출(최대 10초)하는 동안 tick이 밀려 오픈 전이가 늦는다. 이 이름의 빈이 있어야
+     * 기본 {@code @Scheduled}가 정리 스케줄러가 아니라 이쪽으로 간다. tick 하나뿐이라 풀 크기는 1이다.
+     */
+    @Bean
+    ThreadPoolTaskScheduler taskScheduler() {
+        return scheduler("round-tick-");
+    }
+
+    /** 정리 잡 전용. 종료 시점 실행과 안전망 실행이 같은 스레드에서 차례로 돌아 같은 회차를 동시에 지우지 않는다. */
+    @Bean(CLEANUP_SCHEDULER)
+    ThreadPoolTaskScheduler roundCleanupScheduler() {
+        return scheduler("round-cleanup-");
+    }
+
+    private static ThreadPoolTaskScheduler scheduler(String prefix) {
+        ThreadPoolTaskScheduler scheduler = new ThreadPoolTaskScheduler();
+        scheduler.setPoolSize(1);
+        scheduler.setThreadNamePrefix(prefix);
+        return scheduler;
+    }
 
     @Bean
     @ConditionalOnMissingBean
