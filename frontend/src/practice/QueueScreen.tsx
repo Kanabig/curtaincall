@@ -3,7 +3,8 @@ import type { QueueEntry } from '../api/types'
 import { etaLabel, queueProgress } from '../queueView'
 import { remainingSeconds } from '../seatGrid'
 import { formatOpenCountdown, slotLabel } from '../sessionCards'
-import { lobbyPath } from './paths'
+import { lobbyPath, resultPath } from './paths'
+import { NO_CLOCK, RELEASED_DESC, RELEASED_TITLE, remainingLine, resultReady, type RoundClock } from './releaseView'
 
 export type QueueViewState =
   | { kind: 'loading' }
@@ -13,6 +14,7 @@ export type QueueViewState =
   | { kind: 'dropped' }
   | { kind: 'expired' }
   | { kind: 'unavailable' }
+  | { kind: 'released' }
   | { kind: 'queue'; entry: Extract<QueueEntry, { status: 'WAITING' | 'SOLD_OUT' }> }
 
 const CIRCLE = 2 * Math.PI * 104
@@ -23,12 +25,16 @@ interface Props {
   initialAhead: number
   now: number
   title?: string
+  clock?: RoundClock
   onCancel: () => void
   onReenter: () => void
+  onTakeSeat?: () => void
 }
 
-export default function QueueScreen({ view, error, initialAhead, now, title, onCancel, onReenter }: Props) {
+export default function QueueScreen({ view, error, initialAhead, now, title, clock = NO_CLOCK, onCancel, onReenter, onTakeSeat }: Props) {
   const entry = view.kind === 'queue' ? view.entry : null
+  const timeLine = remainingLine(clock, now)
+  const toResult = resultReady(clock.phase) ? <Link className="btn btn-primary" to={resultPath}>결과 보기</Link> : null
   const toLobby = <Link className="btn" to={lobbyPath}>대기실로</Link>
   return (
     <div className="queue-page">
@@ -64,8 +70,18 @@ export default function QueueScreen({ view, error, initialAhead, now, title, onC
             mark="—"
             title="지금은 매진이에요"
             desc={'취소표가 나오면 순서대로 다시 입장해요.\n이 창을 열어 두면 순번이 유지돼요.'}
-            info={`내 대기 순서 ${entry.position.toLocaleString()}번째`}
-            primary={<button type="button" className="btn" onClick={onCancel}>대기 취소</button>}
+            info={[`내 대기 순서 ${entry.position.toLocaleString()}번째`, timeLine].filter(Boolean).join(' · ')}
+            primary={toResult ?? <button type="button" className="btn" onClick={onCancel}>대기 취소</button>}
+            secondary={toResult ? <button type="button" className="btn" onClick={onCancel}>대기 취소</button> : undefined}
+          />
+        )}
+        {view.kind === 'released' && (
+          <StateCard
+            tone="warn"
+            mark="★"
+            title={RELEASED_TITLE}
+            desc={RELEASED_DESC}
+            primary={<button type="button" className="btn btn-primary" onClick={onTakeSeat}>좌석 고르러 가기</button>}
           />
         )}
         {view.kind === 'soldOut' && (
@@ -74,7 +90,9 @@ export default function QueueScreen({ view, error, initialAhead, now, title, onC
             mark="—"
             title="이미 매진됐어요"
             desc={'좌석이 모두 팔려 새로 대기열에 들어갈 수 없어요.\n대기실에서 다음 라운드를 기다려 주세요.'}
-            primary={toLobby}
+            info={timeLine ?? undefined}
+            primary={toResult ?? toLobby}
+            secondary={toResult ? toLobby : undefined}
           />
         )}
         {view.kind === 'suspended' && (

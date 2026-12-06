@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { EXPIRED_DESC, exhaustionText, limitMessage, lostMessage } from './seatMessages'
+import { EXPIRED_DESC, exhaustionText, limitMessage, lostMessage, releaseMissedMessage } from './seatMessages'
 
 describe('좌석 화면 안내 문구', () => {
   it('4매 한도 안내는 확보한 좌석이 있으면 합계를 말한다', () => {
@@ -17,5 +17,11 @@ describe('좌석 화면 안내 문구', () => {
   })
   it('예매처 문구가 남지 않는다', () => {
     expect(EXPIRED_DESC).not.toMatch(/예매|공연 정보/)
+  })
+  it('취소표를 먼저 잡혔을 때 실패 안내를 준다', () => {
+    expect(releaseMissedMessage([])).toBeNull()
+    const m = releaseMissedMessage(['A구역 3열 5번'])
+    expect(m).toContain('취소표를 놓쳤어요')
+    expect(m).toContain('A구역 3열 5번')
   })
 })

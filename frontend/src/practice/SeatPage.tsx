@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { api } from '../api'
 import { ApiError, errorMessage } from '../api/client'
 import type { Hold, SeatInfo, SeatStatus } from '../api/types'
@@ -11,10 +11,11 @@ import { won } from '../format'
 import { holdStore } from '../holdStore'
 import { MAX_SEATS, acceptStatus, buildLayout, exhaustion, formatCountdown, remainingSeconds, stateOf, toSets, toggleSeat } from '../seatGrid'
 import { floorsOf, needsSectionPicker, quotaLeft, rebase, sectionsOf, seatLabel, summarize } from '../seatSections'
+import { RELEASED_TITLE } from './releaseView'
 import { isUrgent } from './holdTimer'
 import { ROUND_RULES } from './lobby'
 import { queuePath } from './paths'
-import { EXPIRED_DESC, EXPIRED_TITLE, exhaustionText, limitMessage, lostMessage } from './seatMessages'
+import { EXPIRED_DESC, EXPIRED_TITLE, exhaustionText, limitMessage, lostMessage, releaseMissedMessage } from './seatMessages'
 
 const STATUS_POLL_MS = 2000
 
@@ -32,6 +33,7 @@ async function loadBooked(sessionId: string): Promise<number> {
 export default function PracticeSeatPage() {
   const { sessionId = '' } = useParams()
   const navigate = useNavigate()
+  const fromRelease = Boolean((useLocation().state as { released?: boolean } | null)?.released)
   const [seats, setSeats] = useState<SeatInfo[] | null>(null)
   const [status, setStatus] = useState<SeatStatus | null>(null)
   const statusRef = useRef<SeatStatus | null>(null)
@@ -221,7 +223,8 @@ export default function PracticeSeatPage() {
   const total = chosen.reduce((sum, s) => sum + s.price, 0)
   const floors = floorsOf(sections)
   const floorNow = floors.find((f) => f.floor === (floorSel ?? active?.floor ?? floors[0]?.floor)) ?? floors[0]
-  const lostText = lostMessage(lostIds.map((id) => bySeat.get(id)).filter((x): x is SeatInfo => Boolean(x)).map(seatLabel))
+  const lostLabels = lostIds.map((id) => bySeat.get(id)).filter((x): x is SeatInfo => Boolean(x)).map(seatLabel)
+  const lostText = fromRelease ? releaseMissedMessage(lostLabels) : lostMessage(lostLabels)
   const showPicker = picker && (pickerOpen || !active)
 
   return (
@@ -248,6 +251,12 @@ export default function PracticeSeatPage() {
         <section className="seat-main" aria-label={active ? `${active.floor}층 ${active.section}구역 좌석` : '좌석'}>
           {active && layout ? (
             <>
+              {fromRelease && !hold && !exhausted && lostIds.length === 0 && (
+                <div role="status" className="banner banner-warn seat-exhausted">
+                  <strong>{RELEASED_TITLE}</strong>
+                  <span>입장 시간 안에 좌석을 골라 점유해 주세요. 먼저 잡는 사람이 가져가요.</span>
+                </div>
+              )}
               {exhausted && (
                 <div role="status" className="banner banner-warn seat-exhausted">
                   <strong>{exhausted.title}</strong>
