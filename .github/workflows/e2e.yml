@@ -70,18 +70,18 @@ jobs:
           token=$(curl -fsS -H 'Content-Type: application/json' -d "{\"email\":\"$ADMIN_EMAIL\",\"password\":\"$ADMIN_PASSWORD\"}" http://localhost:8080/api/v1/auth/login | jq -r .accessToken)
           id=$(curl -fsS -H "Authorization: Bearer $token" -H 'Content-Type: application/json' -d '{"kopisId":"PF305720"}' http://localhost:8080/api/v1/admin/performances | jq -r .id)
           echo "ROUND_PERFORMANCE_ID=$id" >> .env
-          echo "ROUND_BOTS=0" >> .env
+          echo "ROUND_BOTS=3" >> .env
 
-      # 봇 없는 라운드: 입구부터 결과까지, 좌석 소실 환불
-      - name: E2E (봇 없음)
+      # 봇이 적은 라운드(0명이면 오픈 직후 끝난다): 입구부터 결과까지, 좌석 소실 환불
+      - name: E2E (봇 적음)
         run: |
           docker compose up -d --no-build --wait --wait-timeout 120 round
           frontend/e2e/run.sh
         env:
           CI: 'true'
 
-      # 봇이 있는 라운드: 매진 뒤 취소표
-      - name: E2E (봇 있음)
+      # 취소 봇이 있는 라운드: 매진 뒤 취소표
+      - name: E2E (봇 50)
         run: |
           sed -i 's/^ROUND_BOTS=.*/ROUND_BOTS=50/' .env
           docker compose up -d --no-build --wait --wait-timeout 120 round

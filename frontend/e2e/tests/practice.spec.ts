@@ -2,8 +2,8 @@ import { expect, test, type Page } from '@playwright/test'
 import { admit, guestToken, seatMap, seatStatus, sleep, tryHold, type SeatRow } from './api'
 
 // 라운드 엔진이 고정 주기로 돌고 있는 compose 위에서 돌린다(대기실 → 오픈 → 매진 → 취소표 → 결과).
-// E2E_BOTS=1이면 봇이 있는 스택이다. 봇이 좌석을 빠르게 채우므로 확정·환불 시험은 봇 없는 스택(기본)에서,
-// 취소표 시험은 봇 있는 스택에서만 돈다.
+// 봇이 0명이면 라운드가 오픈 직후 끝나 사람이 들어갈 시간이 없다. 확정·환불 시험은 봇이 적은 스택(ROUND_BOTS=3, 기본)에서,
+// 취소표 시험은 취소 봇이 있는 스택(ROUND_BOTS=50, E2E_BOTS=1)에서만 돈다. 좌석은 그때그때 비어 있는 것을 고른다.
 const WITH_BOTS = process.env.E2E_BOTS === '1'
 const CELL = 14
 const ROUND_WAIT = 240_000
@@ -47,13 +47,30 @@ async function clickSeat(page: Page, s: SeatRow) {
   await canvas.click({ position: { x, y } })
 }
 
-/** 좌석 하나를 골라 점유한다. 다른 참가자가 먼저 잡으면 호출한 쪽이 다른 좌석으로 다시 부른다. */
-async function holdOne(page: Page, s: SeatRow) {
+/**
+ * 비어 있는 좌석을 골라 점유할 때까지 빠르게 시도하고, 점유한 좌석을 돌려준다.
+ * 다른 참가자가 먼저 잡으면 화면이 선택을 지우므로 곧바로 다른 좌석으로 다시 한다.
+ */
+async function holdFree(page: Page, sessionId: number, seats: SeatRow[], timeoutMs: number): Promise<SeatRow> {
   await expect(page.getByRole('heading', { name: '좌석 선택' })).toBeVisible()
-  await clickSeat(page, s)
-  await expect(page.getByText(/선택 1석/)).toBeVisible({ timeout: 3000 })
-  await page.getByRole('button', { name: '1석 선택 완료' }).click()
-  await expect(page.getByText(/점유한 좌석 1석/)).toBeVisible({ timeout: 10_000 })
+  const token = await accessToken(page)
+  const deadline = Date.now() + timeoutMs
+  while (Date.now() < deadline) {
+    const st = await seatStatus(token, sessionId)
+    const taken = new Set([...st.held, ...st.sold])
+    const free = seats.filter((x) => !taken.has(x.seatId))
+    if (free.length === 0) {
+      await sleep(300)
+      continue
+    }
+    const s = free[Math.floor(Math.random() * free.length)]
+    await clickSeat(page, s)
+    const done = page.getByRole('button', { name: '1석 선택 완료' })
+    if (!(await done.isEnabled({ timeout: 1500 }).catch(() => false))) continue
+    await done.click()
+    if (await page.getByText(/점유한 좌석 1석/).waitFor({ timeout: 3000 }).then(() => true, () => false)) return s
+  }
+  throw new Error('시간 안에 좌석을 점유하지 못했다')
 }
 
 async function openCheckout(page: Page) {
@@ -76,7 +93,7 @@ async function openResult(page: Page) {
 }
 
 test('입구부터 결제, 결과까지 한 라운드를 끝낸다', async ({ page }) => {
-  test.skip(WITH_BOTS, '봇이 있으면 좌석 경쟁이 심해 확정 시험이 흔들린다')
+  test.skip(WITH_BOTS, '취소 봇 스택은 좌석 경쟁이 심해 확정 시험이 흔들린다')
   test.setTimeout(480_000)
   const sessionId = await joinRound(page, nick('ok'))
 
@@ -86,7 +103,7 @@ test('입구부터 결제, 결과까지 한 라운드를 끝낸다', async ({ pa
   await test.step('좌석을 점유하고 결제하면 확정된다', async () => {
     const seats = await seatMap(sessionId)
     expect(seats.length).toBeGreaterThan(0)
-    await holdOne(page, seats[0])
+    await holdFree(page, sessionId, seats, 30_000)
     await openCheckout(page)
     await page.getByRole('button', { name: '결제하기' }).click()
     await expect(page.getByRole('heading', { name: '좌석을 확정했어요' })).toBeVisible({ timeout: 60_000 })
@@ -98,7 +115,7 @@ test('입구부터 결제, 결과까지 한 라운드를 끝낸다', async ({ pa
 })
 
 test('결제 승인 중 점유가 끝나 다른 참가자가 좌석을 가져가면 환불된다', async ({ page }) => {
-  test.skip(WITH_BOTS, '봇이 있으면 경쟁 참가자가 섞여 환불 시점이 흔들린다')
+  test.skip(WITH_BOTS, '취소 봇 스택은 환불 시점이 흔들린다')
   test.setTimeout(480_000)
   const sessionId = await joinRound(page, nick('rf'))
   await expect(page).toHaveURL(new RegExp(`/sessions/${sessionId}/seats$`), { timeout: 60_000 })
@@ -107,23 +124,21 @@ test('결제 승인 중 점유가 끝나 다른 참가자가 좌석을 가져가
   const rival = await guestToken(nick('rv'))
   const rivalEntry = await admit(rival, sessionId)
   const seats = await seatMap(sessionId)
-  const target = seats[1]
-
-  await holdOne(page, target)
+  const target = await holdFree(page, sessionId, seats, 30_000)
   await openCheckout(page)
   // 승인 지연(수 초)보다 점유 잔여가 짧을 때 결제를 시작한다. 결제 시작 최소 잔여보다는 길어야 한다
   const timer = page.getByRole('timer', { name: '좌석 점유 남은 시간' })
   await expect(timer).toHaveText(/0:03$/, { timeout: 30_000 })
-  const taken = (async () => {
+  // 가져가는 쪽은 경쟁 참가자일 수도, 봇일 수도 있다. 누가 가져가든 환불로 이어져야 한다
+  const rivalLoop = (async () => {
     const deadline = Date.now() + 20_000
     while (Date.now() < deadline) {
-      if (await tryHold(rival, sessionId, rivalEntry, target.seatId)) return true
+      if (await tryHold(rival, sessionId, rivalEntry, target.seatId)) return
       await sleep(200)
     }
-    return false
   })()
   await page.getByRole('button', { name: '결제하기' }).click()
-  expect(await taken).toBe(true)
+  await rivalLoop
   await expect(page.getByRole('heading', { name: /좌석을 잃어 환불/ })).toBeVisible({ timeout: 60_000 })
   await expect(page.getByRole('heading', { name: '좌석을 잃어 환불됐어요' })).toBeVisible({ timeout: 60_000 })
 
@@ -142,16 +157,9 @@ test('매진된 뒤 나온 취소표를 잡아 결제한다', async ({ page }) =
     const soldOut = page.getByRole('status').filter({ hasText: /매진됐어요|남은 좌석이 없어요/ })
     await expect(soldOut.first()).toBeVisible({ timeout: 150_000 })
   })
-  const token = await accessToken(page)
   const seats = await seatMap(sessionId)
-  // 취소표가 나오면 풀린 좌석을 골라 점유한다. 다른 참가자가 먼저 잡으면 다음 좌석으로 다시 시도한다
-  await expect(async () => {
-    const st = await seatStatus(token, sessionId)
-    const taken = new Set([...st.held, ...st.sold])
-    const free = seats.find((s) => !taken.has(s.seatId))
-    expect(free).toBeDefined()
-    await holdOne(page, free!)
-  }).toPass({ timeout: 60_000, intervals: [300] })
+  // 취소표가 나오면 풀린 좌석을 빠르게 노린다. 봇도 같은 좌석을 다시 가져가므로 시도를 짧게 반복한다
+  await holdFree(page, sessionId, seats, 60_000)
   await openCheckout(page)
   await page.getByRole('button', { name: '결제하기' }).click()
   await expect(page.getByRole('heading', { name: '좌석을 확정했어요' })).toBeVisible({ timeout: 60_000 })
