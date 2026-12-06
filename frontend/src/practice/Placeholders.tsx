@@ -4,4 +4,3 @@ function Placeholder({ title }: { title: string }) {
 }
 
 export const RoundPage = () => <Placeholder title="라운드" />
-export const ResultPage = () => <Placeholder title="결과" />

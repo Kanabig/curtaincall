@@ -16,6 +16,7 @@ import {
   remainingMs,
   type LobbyInfo,
 } from './lobby'
+import { saveRoundId } from './result'
 
 const ACTIVITY_EVENTS = ['pointerdown', 'keydown', 'touchstart', 'scroll'] as const
 
@@ -37,6 +38,7 @@ export default function LobbyPage() {
     (r: LobbyResponse) => {
       const next = adapt(r)
       setInfo(next)
+      if (next.roundId != null) saveRoundId(next.roundId)
       setFails(0)
       if (next.view.kind === 'inRound') nav('/practice/round', { replace: true })
     },
