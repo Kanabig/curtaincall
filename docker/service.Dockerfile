@@ -4,13 +4,16 @@ WORKDIR /workspace
 COPY gradlew settings.gradle build.gradle gradle.properties ./
 COPY gradle gradle
 COPY build-logic build-logic
+# 빌드 플러그인 의존성만 먼저 받는 레이어. build-logic이 바뀌지 않으면 이미지 캐시(type=gha)로 재사용한다
+# Maven Central가 병렬 job의 요청을 429로 거절하는 경우가 있어 간격을 늘려 다섯 번까지 시도한다
+RUN n=0; until ./gradlew :build-logic:compileJava --no-daemon --console=plain; do \
+      n=$((n+1)); [ "$n" -ge 5 ] && exit 1; sleep $((n*30)); done
 COPY libs libs
 COPY services services
 ARG SERVICE
-# Maven Central의 일시적 429로 의존성 해석이 실패하면 간격을 두고 세 번까지 시도한다
 RUN --mount=type=cache,target=/root/.gradle \
     n=0; until ./gradlew ":services:${SERVICE}:bootJar" --no-daemon --console=plain; do \
-      n=$((n+1)); [ "$n" -ge 3 ] && exit 1; sleep $((n*20)); done
+      n=$((n+1)); [ "$n" -ge 5 ] && exit 1; sleep $((n*30)); done
 
 FROM eclipse-temurin:21-jre-noble
 ARG SERVICE
