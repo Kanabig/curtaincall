@@ -148,6 +148,8 @@ class RoundRepositoryTests {
                 .isFalse();
     }
 
+    private final List<Object> published = new java.util.concurrent.CopyOnWriteArrayList<>();
+
     /** 새로 뜬 프로세스처럼 봇 집계가 없는 엔진. */
     private RoundEngine restarted() {
         RoundProperties p = properties;
@@ -176,6 +178,7 @@ class RoundRepositoryTests {
                 swarm,
                 collector,
                 Clock.systemUTC(),
+                published::add,
                 new SimpleMeterRegistry());
     }
 
@@ -202,6 +205,8 @@ class RoundRepositoryTests {
         RoundEngine engine = restarted();
         engine.tick();
         assertThat(rounds.find(round.id()).orElseThrow().phase()).isEqualTo(Phase.ENDED);
+        // 정리 잡이 이 이벤트로 바로 돈다
+        assertThat(published).containsExactly(new io.github.kanabig.curtaincall.round.service.RoundEnded(round.id()));
         engine.tick();
         assertThat(rounds.findActive()).hasValueSatisfying(next -> {
             assertThat(next.id()).isNotEqualTo(round.id());

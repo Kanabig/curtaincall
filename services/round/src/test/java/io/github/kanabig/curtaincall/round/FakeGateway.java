@@ -44,6 +44,8 @@ class FakeGateway implements AutoCloseable {
     final AtomicInteger suspends = new AtomicInteger();
     final java.util.List<Long> deletedSessions = new java.util.concurrent.CopyOnWriteArrayList<>();
     volatile int deleteStatus = 204;
+    /** 회차 삭제 응답을 이만큼 늦춘다. */
+    volatile long deleteDelayMillis;
     /** 처음 N번의 로그인을 429로 거절한다. */
     final AtomicInteger throttleLogins = new AtomicInteger();
 
@@ -111,6 +113,13 @@ class FakeGateway implements AutoCloseable {
                 suspends.incrementAndGet();
                 send(ex, 204, null);
             } else if (method.equals("DELETE") && path.matches("/api/v1/admin/sessions/\\d+")) {
+                if (deleteDelayMillis > 0) {
+                    try {
+                        Thread.sleep(deleteDelayMillis);
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                    }
+                }
                 if (deleteStatus < 300 || deleteStatus == 404) {
                     deletedSessions.add(Long.parseLong(path.substring(path.lastIndexOf('/') + 1)));
                 }

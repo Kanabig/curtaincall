@@ -61,7 +61,7 @@ docker compose -p demo -f compose.yml -f compose.demo.yml down -v   # 되돌리�
 
 <!-- 시연 GIF 위치 -->
 
-- `compose.demo.yml`이 round, 봇 설정, event의 공연 적재 설정을 더한다. 대기실·오픈 최대 길이·매진 뒤 구간·결과 길이는 `ROUND_WAITING`(30s), `ROUND_OPEN`(120s), `ROUND_SOLD_OUT`(5s), `ROUND_RELEASE`(20s), `ROUND_RESULT`(20s)로, 목표 경쟁자 수는 `ROUND_BOTS`(50)로 바꾸고, 봇 수는 여기서 대기실이 끝날 때의 참가 사용자 수를 뺀 값이다. 참가자가 없으면 결과가 끝난 뒤 순환을 멈추고, 첫 참가 요청이 오면 대기실을 다시 연다. round를 다시 띄우면 DB 시각 기준으로 진행 중이던 라운드를 이어 가거나(오픈 전) 결과로 정리한다(오픈 뒤). 끝난 라운드의 회차는 최근 5개(`ROUND_CLEANUP_KEEP`)를 남기고 대기실이나 유휴 구간에 지우며, 재고·주문·대기열 키는 회차 삭제 이벤트를 받아 각 서비스가 청크 단위로 정리한다. 결제 기록은 시연 스택에서만 종결 뒤 7일(`ROUND_PAYMENT_RETENTION_AFTER`)이 지나면 지운다(`ROUND_PAYMENT_RETENTION_ENABLED`, 일반 스택은 끔).
+- `compose.demo.yml`이 round, 봇 설정, event의 공연 적재 설정을 더한다. 대기실·오픈 최대 길이·매진 뒤 구간·결과 길이는 `ROUND_WAITING`(30s), `ROUND_OPEN`(120s), `ROUND_SOLD_OUT`(5s), `ROUND_RELEASE`(20s), `ROUND_RESULT`(20s)로, 목표 경쟁자 수는 `ROUND_BOTS`(50)로 바꾸고, 봇 수는 여기서 대기실이 끝날 때의 참가 사용자 수를 뺀 값이다. 참가자가 없으면 결과가 끝난 뒤 순환을 멈추고, 첫 참가 요청이 오면 대기실을 다시 연다. round를 다시 띄우면 DB 시각 기준으로 진행 중이던 라운드를 이어 가거나(오픈 전) 결과로 정리한다(오픈 뒤). 끝난 라운드의 회차는 최근 5개(`ROUND_CLEANUP_KEEP`)를 남기고 라운드가 끝날 때 전용 스레드에서 지우고(30초 주기 실행은 놓친 것을 거두는 안전망), 재고·주문·대기열 키는 회차 삭제 이벤트를 받아 각 서비스가 청크 단위로 정리한다. 결제 기록은 시연 스택에서만 종결 뒤 7일(`ROUND_PAYMENT_RETENTION_AFTER`)이 지나면 지운다(`ROUND_PAYMENT_RETENTION_ENABLED`, 일반 스택은 끔).
 - round용 DB 스키마와 계정은 MySQL 볼륨을 처음 만들 때 생긴다. 이전에 띄운 스택은 `down -v` 뒤 다시 띄우고, `.env`에 `ROUND_APP_PASSWORD`, `ROUND_FLYWAY_PASSWORD`(`.env.example` 참고)를 더한다.
 - 봇은 한 컨테이너 IP로 gateway에 들어온다. 그래서 시연 스택은 gateway IP 한도를 초당 1000/버스트 2000(폴링 경로도 같은 값)으로 올린다. 운영 스택은 `application.yml`의 기본값(50/100, 폴링 100/200) 그대로라 두 스택의 한도가 다르다.
 - 응답 디렉터리를 먼저 만들어 둔다. 없는 경로면 docker가 빈 디렉터리를 만들고 event는 오류 없이 공연 0건으로 뜬다. 공연 상태(예정·공연중·완료)는 저장한 값 그대로라서 저장한 직후에 쓰는 편이 좋다.
