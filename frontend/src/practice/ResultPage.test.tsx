@@ -12,11 +12,11 @@ const html = (path: string) =>
 
 describe('결과 화면', () => {
   it('라운드를 모르면 결과 없음 안내와 다음 라운드 참가 링크를 보여 준다', () => {
-    const out = html('/practice/result')
+    const out = html('/result')
     expect(out).toContain('아직 볼 결과가 없어요')
-    expect(out).toContain('/practice/lobby')
+    expect(out).toContain('/lobby')
   })
   it('라운드가 있으면 결과를 불러오는 중으로 시작한다', () => {
-    expect(html('/practice/result?round=3')).toContain('결과를 불러오는 중')
+    expect(html('/result?round=3')).toContain('결과를 불러오는 중')
   })
 })

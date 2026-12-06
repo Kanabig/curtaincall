@@ -43,7 +43,6 @@
   --radius-pill: 999px;
 
   --touch: 44px;
-  --bottom-nav-h: 60px;
   --page-pad: var(--space-5);
   --page-max: 100%;
 }
@@ -54,5 +53,5 @@
 }
 
 @media (min-width: 1280px) {
-  :root { --page-max: 1200px; --bottom-nav-h: 0px; }
+  :root { --page-max: 1200px; }
 }

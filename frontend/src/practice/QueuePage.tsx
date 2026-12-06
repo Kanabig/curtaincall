@@ -162,7 +162,7 @@ export default function QueuePage() {
     }
   }, [sessionId, signedIn, navigate, attempt])
 
-  if (!signedIn) return <Navigate to="/practice" replace />
+  if (!signedIn) return <Navigate to="/" replace />
 
   const reenter = () => {
     setInitialAhead(0)

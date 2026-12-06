@@ -4,12 +4,12 @@ import { orderDetailText } from '../orderFlow'
 import { seatPath } from './paths'
 
 export const PRACTICE_PATHS = {
-  entry: '/practice',
-  round: '/practice/round',
-  result: '/practice/result',
+  entry: '/',
+  round: '/round',
+  result: '/result',
   seats: seatPath,
-  checkout: (sessionId: string | number) => `/practice/sessions/${sessionId}/checkout`,
-  order: (orderId: string) => `/practice/orders/${orderId}`,
+  checkout: (sessionId: string | number) => `/sessions/${sessionId}/checkout`,
+  order: (orderId: string) => `/orders/${orderId}`,
 }
 
 export const PRACTICE_NOTE = '연습 사이트라 실제 결제나 환불은 일어나지 않아요.'

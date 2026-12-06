@@ -45,7 +45,7 @@ export default function ResultPage() {
         </div>
         <div className="result-actions">
           <button className="btn" onClick={() => { setState({ kind: 'loading' }); setTries((n) => n + 1) }} disabled={roundId == null}>다시 확인</button>
-          <Link className="btn" to="/practice">그만하기</Link>
+          <Link className="btn" to="/">그만하기</Link>
           <Link className="btn btn-primary" to={lobbyPath}>다음 라운드 참가</Link>
         </div>
       </section>
@@ -74,7 +74,7 @@ export default function ResultPage() {
           <p className="result-sub">{sub}</p>
         </div>
         <div className="result-actions">
-          <Link className="btn" to="/practice">그만하기</Link>
+          <Link className="btn" to="/">그만하기</Link>
           <Link className="btn btn-primary" to={lobbyPath}>다음 라운드 참가</Link>
         </div>
       </section>

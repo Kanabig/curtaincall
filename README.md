@@ -57,7 +57,7 @@ docker compose -p demo -f compose.yml -f compose.demo.yml up -d --build --wait
 docker compose -p demo -f compose.yml -f compose.demo.yml down -v   # 되돌리기
 ```
 
-3. http://localhost:5173 에서 `.env`의 `ADMIN_EMAIL`, `ADMIN_PASSWORD`로 로그인해 관리 > 공연 등록에서 공연을 한 번 등록한다. 등록한 공연의 ID를 `.env`의 `ROUND_PERFORMANCE_ID`에 넣고 round를 다시 띄운다(`docker compose -p demo -f compose.yml -f compose.demo.yml up -d round`). 이후 round가 라운드를 고정 주기로 순환한다. 대기실에서 회차를 만들고, 오픈 시각에 봇이 일반 예매와 같은 경로(대기열, 점유, 주문, 결제)로 겨루고, 매진되면 취소표 구간과 결과를 거쳐 판매를 중지하고 다음 대기실을 연다. 진행 중인 라운드는 `round_db.round`에서 본다.
+3. `.env`의 `ADMIN_EMAIL`, `ADMIN_PASSWORD`로 `/api/v1/auth/login`에서 토큰을 받아 `POST /api/v1/admin/performances`(`{"kopisId":"PF305720"}`)로 공연을 한 번 등록한다. 응답의 공연 ID를 `.env`의 `ROUND_PERFORMANCE_ID`에 넣고 round를 다시 띄운다(`docker compose -p demo -f compose.yml -f compose.demo.yml up -d round`). 이후 round가 라운드를 고정 주기로 순환한다. 대기실에서 회차를 만들고, 오픈 시각에 봇이 일반 예매와 같은 경로(대기열, 점유, 주문, 결제)로 겨루고, 매진되면 취소표 구간과 결과를 거쳐 판매를 중지하고 다음 대기실을 연다. 진행 중인 라운드는 `round_db.round`에서 본다.
 
 <!-- 시연 GIF 위치 -->
 

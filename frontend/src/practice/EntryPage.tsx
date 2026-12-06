@@ -19,7 +19,7 @@ export default function EntryPage() {
     setBusy(true)
     try {
       await api.guest(nickname)
-      nav('/practice/lobby', { replace: true })
+      nav('/lobby', { replace: true })
     } catch (err) {
       const g = guestError(err)
       setFieldError(g.field ?? null)
