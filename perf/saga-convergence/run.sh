@@ -466,9 +466,9 @@ s_refund-dlt-replay() {
         | grep -oE '"key":"ord_[^"]*"' | grep -oE 'ord_[^"]*' | sort -u | grep -cF -f <(order_ids) || true; }
     {
         echo "$drop_trigger;"
-        echo "DELIMITER $$"
+        echo 'DELIMITER $$'
         echo "CREATE TRIGGER reservation_db.trg_block_refunded BEFORE UPDATE ON reservation_db.orders FOR EACH ROW"
-        echo "BEGIN IF NEW.status = 'REFUNDED' THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'refund blocked by scenario'; END IF; END$$"
+        echo "BEGIN IF NEW.status = 'REFUNDED' THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'refund blocked by scenario'; END IF; END\$\$"
         echo "DELIMITER ;"
     } | sql
     log "좌석 소실 주문 $half건: 승인 지연 중 점유를 만료시키고 다른 사용자가 가져간다"
