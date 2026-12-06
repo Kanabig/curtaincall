@@ -13,6 +13,7 @@ const BAR_TONE = ['#FDBA74', '#FB923C', '#C2410C']
 export default function ResultPage() {
   const { search } = useLocation()
   const roundId = loadRoundId(search)
+  const [tries, setTries] = useState(0)
   const [state, setState] = useState<State>(roundId == null ? { kind: 'missing' } : { kind: 'loading' })
 
   useEffect(() => {
@@ -31,7 +32,7 @@ export default function ResultPage() {
     return () => {
       alive = false
     }
-  }, [roundId])
+  }, [roundId, tries])
 
   if (state.kind === 'loading') return <p className="hint" role="status">결과를 불러오는 중이에요.</p>
   if (state.kind === 'error') return <p className="hint" role="alert">결과를 불러오지 못했어요. 잠시 뒤 다시 열어 주세요.</p>
@@ -40,9 +41,10 @@ export default function ResultPage() {
       <section className="card result-head">
         <div>
           <h1>아직 볼 결과가 없어요</h1>
-          <p className="result-sub">대기열에 들어가지 않았거나 라운드 결과가 아직 정리되지 않았어요.</p>
+          <p className="result-sub">대기열에 들어가지 않았거나 라운드 결과가 아직 정리되지 않았어요. 라운드가 막 끝났다면 몇 초 뒤에 다시 확인해 보세요.</p>
         </div>
         <div className="result-actions">
+          <button className="btn" onClick={() => { setState({ kind: 'loading' }); setTries((n) => n + 1) }} disabled={roundId == null}>다시 확인</button>
           <Link className="btn" to="/practice">그만하기</Link>
           <Link className="btn btn-primary" to={lobbyPath}>다음 라운드 참가</Link>
         </div>

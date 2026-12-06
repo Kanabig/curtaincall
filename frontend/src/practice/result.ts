@@ -78,7 +78,7 @@ export function suggestions(r: MyResult): string[] {
   }
   if (r.outcome === 'REFUNDED') out.push('결제 중에 좌석이 풀렸어요. 점유 시간 안에 결제를 시작해야 해요.')
   const seat = stages(r)[1].ms
-  if (seat != null && r.outcome === 'CONFIRMED') out.push(`좌석 선택에 ${formatMs(seat)}이 걸렸어요. 입장하자마자 원하는 구역을 정해 두면 줄일 수 있어요.`)
+  if (seat != null && r.outcome === 'CONFIRMED') out.push(`좌석 선택에 걸린 시간은 ${formatMs(seat)}이에요. 입장하자마자 원하는 구역을 정해 두면 줄일 수 있어요.`)
   if (r.firstHoldAt == null && r.admittedAt != null) out.push('입장했지만 좌석을 잡지 못했어요. 시도 횟수를 늘리고 빠르게 다음 좌석을 눌러 보세요.')
   if (out.length === 0 && r.outcome === 'CONFIRMED') out.push('특별히 놓친 단계가 없어요. 다음 라운드에서는 시간을 더 줄여 보세요.')
   return out
