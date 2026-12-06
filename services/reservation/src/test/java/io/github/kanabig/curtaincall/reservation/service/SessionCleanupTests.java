@@ -191,6 +191,42 @@ class SessionCleanupTests extends InventoryIntegrationTest {
                 .allSatisfy(e -> assertThat(e.getFormattedMessage()).contains("회차 정리에 실패했다"));
     }
 
+    @Test
+    @DisplayName("DELETED 마커는 마커가 된 시각부터 보존 기간(7일)이 지나야 지운다. 정리 중인 회차와 최근 마커는 남는다")
+    void purgesMarkersAfterRetention() {
+        readySession(40L, 5);
+        readySession(41L, 5);
+        inventory.markDeleted(40L);
+        inventory.markDeleted(41L);
+        assertThat(cleanup.cleanDue()).isEqualTo(2);
+        // 아직 한 번도 만들어지지 않은 회차의 삭제 이벤트도 마커 행을 남긴다
+        inventory.markDeleted(42L);
+        readySession(43L, 5);
+        inventory.markDeleted(43L);
+        assertThat(markerAgeIsSet(40L)).isTrue();
+        assertThat(markerAgeIsSet(41L)).isTrue();
+        assertThat(markerAgeIsSet(42L)).isTrue();
+        assertThat(markerAgeIsSet(43L)).as("정리 중(DELETING)이라 아직 마커가 아니다").isFalse();
+
+        jdbc.update("UPDATE session_stock SET deleted_at = TIMESTAMPADD(DAY, -8, NOW(6)) WHERE session_id IN (40, 42)");
+        jdbc.update("UPDATE session_stock SET deleted_at = TIMESTAMPADD(DAY, -6, NOW(6)) WHERE session_id = 41");
+        cleanup.cleanDue();
+
+        assertThat(stockRows(40L)).as("8일 지난 마커").isZero();
+        assertThat(stockRows(42L)).as("8일 지난 마커(재고를 만든 적 없는 회차)").isZero();
+        assertThat(stockRows(41L)).as("6일 지난 마커").isEqualTo(1);
+        assertThat(stockRows(43L)).as("정리를 마친 직후 새 마커").isEqualTo(1);
+    }
+
+    private boolean markerAgeIsSet(long sessionId) {
+        return jdbc.queryForObject(
+                "SELECT deleted_at IS NOT NULL FROM session_stock WHERE session_id = ?", Boolean.class, sessionId);
+    }
+
+    private int stockRows(long sessionId) {
+        return jdbc.queryForObject("SELECT COUNT(*) FROM session_stock WHERE session_id = ?", Integer.class, sessionId);
+    }
+
     private ListAppender<ILoggingEvent> captureLogs() {
         Logger logger = (Logger) LoggerFactory.getLogger(SessionCleanupService.class);
         ListAppender<ILoggingEvent> appender = new ListAppender<>();
