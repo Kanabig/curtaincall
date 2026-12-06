@@ -2,8 +2,8 @@ import { expect, test, type Page } from '@playwright/test'
 import { admit, guestToken, seatMap, seatStatus, setPgDelay, sleep, tryHold, type SeatRow } from './api'
 
 // 라운드 엔진이 고정 주기로 돌고 있는 compose 위에서 돌린다(대기실 → 오픈 → 매진 → 취소표 → 결과).
-// 봇이 0명이면 라운드가 오픈 직후 끝나 사람이 들어갈 시간이 없다. 취소 봇(30%)이 하나도 없으면 봇이 일찍 끝나 오픈 구간이 짧아지므로 10명으로 둔다. 확정·환불 시험은 봇이 적은 스택(ROUND_BOTS=10, 기본)에서,
-// 취소표 시험은 취소 봇이 있는 스택(ROUND_BOTS=50, E2E_BOTS=1)에서만 돈다. 좌석은 그때그때 비어 있는 것을 고른다.
+// 봇이 0명이면 라운드가 오픈 직후 끝나 사람이 들어갈 시간이 없다. 취소 봇(30%)이 하나도 없으면 봇이 일찍 끝나 오픈 구간이 짧아지므로
+// ROUND_BOTS=10 스택에서 돈다. 좌석은 그때그때 비어 있는 것을 고른다. 취소표 시험은 보류 상태다(아래 test.fixme).
 const WITH_BOTS = process.env.E2E_BOTS === '1'
 const CELL = 14
 const ROUND_WAIT = 240_000
