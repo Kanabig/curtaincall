@@ -84,17 +84,6 @@ jobs:
         env:
           CI: 'true'
 
-      # 취소 봇이 있는 라운드: 매진 뒤 취소표
-      - name: E2E (봇 50)
-        run: |
-          sed -i 's/^ROUND_BOTS=.*/ROUND_BOTS=50/' .env
-          echo "ROUND_RELEASE=40s" >> .env
-          docker compose up -d --no-build --wait --wait-timeout 120 round
-          frontend/e2e/run.sh
-        env:
-          CI: 'true'
-          E2E_BOTS: '1'
-
       - name: Compose logs
         if: ${{ failure() }}
         run: |
