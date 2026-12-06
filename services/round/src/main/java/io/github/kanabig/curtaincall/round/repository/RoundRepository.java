@@ -7,6 +7,7 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
@@ -27,7 +28,7 @@ public class RoundRepository {
     private static final String COLUMNS =
             "id, phase, phase_ends_at, sale_open_at, session_id, outcome, sold_out_at, reaction_profile";
     /** 끝난 라운드의 결과를 모으는 기간. 회차 정리의 {@code collectGrace}는 이보다 짧을 수 없다. */
-    public static final java.time.Duration COLLECT_WINDOW = java.time.Duration.ofHours(1);
+    public static final Duration COLLECT_WINDOW = Duration.ofHours(1);
 
     private static final RowMapper<Round> MAPPER = RoundRepository::map;
 
