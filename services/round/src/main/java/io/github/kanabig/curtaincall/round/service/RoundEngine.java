@@ -295,7 +295,7 @@ public class RoundEngine {
             toResult(round, Phase.OPEN, ABORTED);
         } else if (run.soldOut()) {
             move(round, Phase.OPEN, Phase.SOLD_OUT, millis(properties.phases().soldOut()));
-        } else if (run.done || rounds.isDue(round.id())) {
+        } else if (rounds.isDue(round.id())) {
             toResult(round, Phase.OPEN, COMPLETED);
         }
     }
