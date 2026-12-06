@@ -73,7 +73,7 @@ export default function QueueScreen({ view, error, initialAhead, now, title, onC
             tone="neutral"
             mark="—"
             title="이미 매진됐어요"
-            desc={'좌석이 모두 팔려 새로 대기열에 들어갈 수 없어요.\n결과 화면에서 이번 라운드 기록을 볼 수 있어요.'}
+            desc={'좌석이 모두 팔려 새로 대기열에 들어갈 수 없어요.\n대기실에서 다음 라운드를 기다려 주세요.'}
             primary={toLobby}
           />
         )}
