@@ -42,7 +42,7 @@ public class AuthFilter implements GlobalFilter, Ordered {
     private static final PathPattern INTERNAL = pattern("/internal/**");
     private static final PathPattern ADMIN = pattern("/api/v1/admin/**");
 
-    /** 로그인 없이 부를 수 있는 API. 가입·로그인·게스트 입장·재발급, 공연 조회, 검색 보조. */
+    /** 로그인 없이 부를 수 있는 API. 가입·로그인·게스트 입장·재발급, 공연 조회, 라운드 목록. */
     private static final List<PublicRoute> PUBLIC_ROUTES = List.of(
             new PublicRoute(HttpMethod.POST, "/api/v1/users"),
             new PublicRoute(HttpMethod.POST, "/api/v1/auth/login"),
@@ -52,7 +52,8 @@ public class AuthFilter implements GlobalFilter, Ordered {
             new PublicRoute(HttpMethod.GET, "/api/v1/performances"),
             new PublicRoute(HttpMethod.GET, "/api/v1/performances/{id:[0-9]+}"),
             new PublicRoute(HttpMethod.GET, "/api/v1/sessions/{id:[0-9]+}"),
-            new PublicRoute(HttpMethod.GET, "/api/v1/sessions/{id:[0-9]+}/seat-map"));
+            new PublicRoute(HttpMethod.GET, "/api/v1/sessions/{id:[0-9]+}/seat-map"),
+            new PublicRoute(HttpMethod.GET, "/api/v1/rounds"));
 
     private final ReactiveJwtDecoder decoder;
     private final ProblemWriter problems;

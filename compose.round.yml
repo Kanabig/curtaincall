@@ -1,5 +1,5 @@
 # 라운드(연습 사이트) 시간 프로필. 판매 대행용 기본값 대신 1~2분 라운드에 맞춘 값으로 줄인다.
-#   docker compose -f compose.yml -f compose.round.yml up -d --build --wait
+#   docker compose -f compose.yml -f compose.demo.yml -f compose.round.yml up -d --build --wait
 # 값은 가설이며 측정과 플레이로 조정한다. 아래 변수로 덮어쓸 수 있다.
 # 제약: 슬롯 회수(queue) >= 점유 TTL + 활동 기록 간격. 어기면 queue가 기동에 실패한다.
 services:
@@ -24,6 +24,13 @@ services:
       CURTAINCALL_ORDER_RESPONSE_TIMEOUT: ${ROUND_RESPONSE_TIMEOUT:-15s}
       # 점유 연장은 끈다. 결제 중 좌석은 1인 한도로만 보호하고 점유는 만료된다
       CURTAINCALL_ORDER_PAYMENT_HOLD_EXTENSION: ${ROUND_PAYMENT_HOLD_EXTENSION:-0s}
+
+  round:
+    environment:
+      # 화면에 보여 주는 규칙. 위 reservation·queue 값과 같은 변수를 쓴다
+      ROUND_HOLD_TTL: ${ROUND_HOLD_TTL:-20s}
+      ROUND_ENTRY_TTL: ${ROUND_ENTRY_TTL:-3m}
+      ROUND_MIN_HOLD_REMAINING: ${ROUND_MIN_HOLD_REMAINING:-2s}
 
   mock-pg:
     environment:

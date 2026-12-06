@@ -61,7 +61,7 @@ class GatewayAuthTests {
     @DynamicPropertySource
     static void routes(DynamicPropertyRegistry registry) {
         String url = "http://localhost:" + STUB.getAddress().getPort();
-        for (String name : new String[] {"USER", "EVENT", "QUEUE", "RESERVATION"}) {
+        for (String name : new String[] {"USER", "EVENT", "QUEUE", "RESERVATION", "ROUND"}) {
             registry.add(name + "_SERVICE_URL", () -> url);
         }
     }
@@ -230,6 +230,14 @@ class GatewayAuthTests {
                 .exchange()
                 .expectStatus()
                 .isOk();
+        client.get().uri("/api/v1/rounds").exchange().expectStatus().isOk();
+    }
+
+    @Test
+    @DisplayName("라운드 목록만 공개이고 대기실 경로는 토큰이 필요하다")
+    void lobbyIsNotPublic() {
+        client.post().uri("/api/v1/rounds/lobby/join").exchange().expectStatus().isUnauthorized();
+        client.get().uri("/api/v1/rounds/lobby/join").exchange().expectStatus().isUnauthorized();
     }
 
     @Test

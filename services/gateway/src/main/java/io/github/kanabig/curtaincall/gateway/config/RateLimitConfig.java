@@ -26,6 +26,8 @@ public class RateLimitConfig {
     private static final PathPattern LOBBY_HEARTBEAT =
             PathPatternParser.defaultInstance.parse("/api/v1/rounds/lobby/heartbeat");
 
+    private static final PathPattern ROUND_LIST = PathPatternParser.defaultInstance.parse("/api/v1/rounds");
+
     private static final PathPattern GUEST_ISSUE = PathPatternParser.defaultInstance.parse("/api/v1/auth/guest");
 
     @Bean
@@ -35,7 +37,10 @@ public class RateLimitConfig {
                 "ip",
                 Ordered.HIGHEST_PRECEDENCE + 5,
                 properties.ip(),
-                exchange -> isQueuePoll(exchange) || isGuestIssue(exchange) || isLobbyHeartbeat(exchange)
+                exchange -> isQueuePoll(exchange)
+                                || isGuestIssue(exchange)
+                                || isLobbyHeartbeat(exchange)
+                                || isRoundList(exchange)
                         ? null
                         : ClientIp.resolve(exchange.getRequest(), properties.trustForwardedFor()),
                 limiter,
@@ -89,6 +94,28 @@ public class RateLimitConfig {
                 limiter,
                 problems,
                 meters);
+    }
+
+    /** 라운드 목록 전용 IP 한도. 키가 "ip:rounds:<IP>"라 일반 IP 버킷과 섞이지 않는다. */
+    @Bean
+    RateLimitFilter ipRoundsRateLimitFilter(
+            RateLimitProperties properties, TokenBucketLimiter limiter, ProblemWriter problems, MeterRegistry meters) {
+        return new RateLimitFilter(
+                "ip:rounds",
+                Ordered.HIGHEST_PRECEDENCE + 9,
+                properties.ipRounds(),
+                exchange -> isRoundList(exchange)
+                        ? ClientIp.resolve(exchange.getRequest(), properties.trustForwardedFor())
+                        : null,
+                limiter,
+                problems,
+                meters);
+    }
+
+    /** GET /api/v1/rounds. */
+    private static boolean isRoundList(ServerWebExchange exchange) {
+        return HttpMethod.GET.equals(exchange.getRequest().getMethod())
+                && ROUND_LIST.matches(exchange.getRequest().getPath().pathWithinApplication());
     }
 
     /** POST /api/v1/rounds/lobby/heartbeat. */

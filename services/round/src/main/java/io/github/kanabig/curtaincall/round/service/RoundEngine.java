@@ -11,6 +11,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.locks.ReentrantLock;
 import org.slf4j.Logger;
@@ -212,6 +213,12 @@ public class RoundEngine {
                 log.info("라운드 오픈 round={} session={}", id, current.sessionId());
             }
         }
+    }
+
+    /** 이 라운드의 봇 수가 정해졌으면 그 값. 대기실 동안과 이 프로세스가 모르는 라운드는 비어 있다. */
+    public OptionalInt fixedBots(long roundId) {
+        RoundRun run = runs.get(roundId);
+        return run != null && run.botLimitFixed ? OptionalInt.of(run.botLimit) : OptionalInt.empty();
     }
 
     /**
