@@ -4,6 +4,8 @@ import { api } from '../api'
 import { ApiError, errorMessage, onTokenChange, tokenStore } from '../api/client'
 import type { QueueEntry } from '../api/types'
 import { Modal } from '../components/Modal'
+import { clockOffset } from './lobby'
+import { NO_CLOCK, type RoundClock } from './releaseView'
 import { entryTokens } from '../entryToken'
 import { isTerminalQueueError, retryDelay } from '../queuePolling'
 import { useSessionTitle } from '../sessionInfo'
@@ -24,6 +26,7 @@ export default function QueuePage() {
   const [now, setNow] = useState(() => Date.now())
   const [confirm, setConfirm] = useState(false)
   const [initialAhead, setInitialAhead] = useState(0)
+  const [clock, setClock] = useState<RoundClock>(NO_CLOCK)
 
   // 재발급이 실패해 토큰이 지워지면 입구로 돌려보낸다
   useEffect(() => {
@@ -39,6 +42,36 @@ export default function QueuePage() {
     return () => clearInterval(t)
   }, [view.kind])
 
+  // 매진 중에는 라운드 구간이 끝나는 시각을 서버에서 받아 남은 시간과 결과 링크에 쓴다
+  const soldOutView = view.kind === 'soldOut' || (view.kind === 'queue' && view.entry.status === 'SOLD_OUT')
+  useEffect(() => {
+    if (!soldOutView || !signedIn) return
+    let stopped = false
+    let offset = 0
+    const beat = async () => {
+      try {
+        const r = await api.lobby.heartbeat((h) => {
+          offset = clockOffset(h, Date.now(), offset)
+        })
+        if (!stopped) setClock({ phase: r.phase, endsAt: r.phaseEndsAt ? Date.parse(r.phaseEndsAt) : null, offset })
+      } catch {
+        // 시계가 없어도 대기는 계속된다. 다음 주기에 다시 받는다
+      }
+    }
+    void beat()
+    const t = setInterval(() => void beat(), 5000)
+    return () => {
+      stopped = true
+      clearInterval(t)
+    }
+  }, [soldOutView, signedIn])
+
+  useEffect(() => {
+    if (!soldOutView) return
+    const t = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(t)
+  }, [soldOutView])
+
   useEffect(() => {
     if (!signedIn || attempt === 0) return
     if (entryTokens.get(sessionId)) {
@@ -49,6 +82,7 @@ export default function QueuePage() {
     let lastPollAfterMs: number | undefined
     let queued = false
     let reentered = false
+    let soldOutSeen = false
     let maxAhead = 0
     let timer: ReturnType<typeof setTimeout> | undefined
 
@@ -57,7 +91,9 @@ export default function QueuePage() {
       setError(null)
       if (entry.status === 'ADMITTED') {
         entryTokens.set(sessionId, entry.entryToken, entry.expiresAt)
-        navigate(seatPath(sessionId), { replace: true })
+        // 매진 대기 중 입장은 취소표다. 알림을 보여 주고 좌석 선택은 누르면 넘어간다
+        if (soldOutSeen) setView({ kind: 'released' })
+        else navigate(seatPath(sessionId), { replace: true })
       } else if (entry.status === 'EXPIRED') {
         if (queued || reentered) {
           setView({ kind: 'dropped' })
@@ -67,6 +103,7 @@ export default function QueuePage() {
         }
       } else {
         queued = true
+        if (entry.status === 'SOLD_OUT') soldOutSeen = true
         lastPollAfterMs = entry.pollAfterMs
         if (entry.ahead > maxAhead) {
           maxAhead = entry.ahead
@@ -154,6 +191,8 @@ export default function QueuePage() {
         initialAhead={initialAhead}
         now={now}
         title={session?.title}
+        clock={clock}
+        onTakeSeat={() => navigate(seatPath(sessionId), { replace: true, state: { released: true } })}
         onCancel={() => setConfirm(true)}
         onReenter={reenter}
       />

@@ -1,12 +1,13 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { MemoryRouter } from 'react-router-dom'
 import { describe, expect, it } from 'vitest'
+import type { RoundClock } from './releaseView'
 import QueueScreen, { type QueueViewState } from './QueueScreen'
 
-const render = (view: QueueViewState, error: string | null = null) =>
+const render = (view: QueueViewState, error: string | null = null, clock?: RoundClock) =>
   renderToStaticMarkup(
     <MemoryRouter>
-      <QueueScreen view={view} error={error} initialAhead={100} now={0} onCancel={() => undefined} onReenter={() => undefined} />
+      <QueueScreen view={view} error={error} initialAhead={100} now={0} clock={clock} onTakeSeat={() => undefined} onCancel={() => undefined} onReenter={() => undefined} />
     </MemoryRouter>,
   )
 
@@ -22,6 +23,21 @@ describe('연습 대기열 화면', () => {
     const out = render({ kind: 'queue', entry: { status: 'SOLD_OUT', position: 7, ahead: 6, pollAfterMs: 1000 } })
     expect(out).toContain('취소표')
     expect(out).toContain('7번째')
+  })
+  it('매진 대기 중에는 서버 기준 남은 시간을 보여 준다', () => {
+    const out = render({ kind: 'queue', entry: { status: 'SOLD_OUT', position: 7, ahead: 6, pollAfterMs: 1000 } }, null, { phase: 'SOLD_OUT', endsAt: 90_000, offset: 0 })
+    expect(out).toContain('취소표 구간까지 1:30')
+    expect(out).not.toContain('결과 보기')
+  })
+  it('결과 구간이면 결과 링크가 뜬다', () => {
+    const out = render({ kind: 'soldOut' }, null, { phase: 'RESULT', endsAt: null, offset: 0 })
+    expect(out).toContain('href="/practice/result"')
+    expect(out).toContain('/practice/lobby')
+  })
+  it('취소표 알림은 좌석 선택 버튼을 보여 준다', () => {
+    const out = render({ kind: 'released' })
+    expect(out).toContain('취소표가 나왔어요')
+    expect(out).toContain('좌석 고르러 가기')
   })
   it('입장 만료는 다시 들어가기와 대기실 링크를 보여 준다', () => {
     const out = render({ kind: 'expired' })
