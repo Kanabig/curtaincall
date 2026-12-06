@@ -31,8 +31,8 @@ describe('연습 대기열 화면', () => {
   })
   it('결과 구간이면 결과 링크가 뜬다', () => {
     const out = render({ kind: 'soldOut' }, null, { phase: 'RESULT', endsAt: null, offset: 0 })
-    expect(out).toContain('href="/practice/result"')
-    expect(out).toContain('/practice/lobby')
+    expect(out).toContain('href="/result"')
+    expect(out).toContain('/lobby')
   })
   it('취소표 알림은 좌석 선택 버튼을 보여 준다', () => {
     const out = render({ kind: 'released' })
@@ -43,14 +43,14 @@ describe('연습 대기열 화면', () => {
     const out = render({ kind: 'expired' })
     expect(out).toContain('입장 시간이 지났어요')
     expect(out).toContain('대기열 다시 들어가기')
-    expect(out).toContain('href="/practice/lobby"')
+    expect(out).toContain('href="/lobby"')
   })
   it('이탈·장애·종료 상태 문구에 예매처 표현이 없다', () => {
     for (const kind of ['dropped', 'unavailable', 'soldOut', 'suspended'] as const) {
       const out = render({ kind })
       expect(out).not.toContain('공연 정보')
       expect(out).not.toContain('다른 회차')
-      expect(out).toContain('/practice/lobby')
+      expect(out).toContain('/lobby')
     }
   })
   it('오류 메시지를 알린다', () => {

@@ -6,7 +6,6 @@ import type { UserInfo } from './api/types'
 interface AuthState {
   user: UserInfo | null
   loading: boolean
-  login: (email: string, password: string) => Promise<void>
   logout: () => Promise<void>
 }
 
@@ -36,10 +35,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const value: AuthState = {
     user,
     loading,
-    login: async (email, password) => {
-      await api.login({ email, password })
-      setUser(await api.me())
-    },
     logout: async () => {
       await api.logout()
       setUser(null)

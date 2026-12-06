@@ -46,7 +46,7 @@ export default function LobbyPage() {
     try {
       apply(await api.lobby.join())
     } catch (e) {
-      if (lobbyErrorKind(e) === 'unauthorized') nav('/practice', { replace: true })
+      if (lobbyErrorKind(e) === 'unauthorized') nav('/', { replace: true })
       else setFails((n) => n + 1)
     }
   }, [apply, nav])
@@ -56,7 +56,7 @@ export default function LobbyPage() {
       apply(await api.lobby.heartbeat())
     } catch (e) {
       if (needsRejoin(e)) await join()
-      else if (lobbyErrorKind(e) === 'unauthorized') nav('/practice', { replace: true })
+      else if (lobbyErrorKind(e) === 'unauthorized') nav('/', { replace: true })
       else setFails((n) => n + 1)
     }
   }, [apply, join, nav])
@@ -112,7 +112,7 @@ export default function LobbyPage() {
 
   function leave() {
     pausedRef.current = true
-    nav('/practice')
+    nav('/')
   }
 
   const rules = info?.rules
@@ -155,7 +155,7 @@ export default function LobbyPage() {
         ) : (
           <button className="btn btn-primary lobby-cta" disabled>{opening ? '오픈 중이에요' : '오픈 전이에요'}</button>
         )}
-        <Link to="/practice" onClick={leave}>나가기</Link>
+        <Link to="/" onClick={leave}>나가기</Link>
       </section>
       <aside className="lobby-side">
         <div className="card">

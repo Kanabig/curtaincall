@@ -213,7 +213,7 @@ export default function PracticeSeatPage() {
     }
   }
 
-  const back = '/practice/round'
+  const back = '/round'
   const entryLeft = remainingSeconds(entryTokens.get(sessionId)?.expiresAt ?? 0, now)
 
   if (!seats) return message ? <p role="alert" className="error">{message}</p> : <p>좌석 배치를 불러오는 중</p>
@@ -343,7 +343,7 @@ export default function PracticeSeatPage() {
                 <p className="sel-head"><strong>점유한 좌석 {hold.seatIds.length}석</strong> <span>점유 남은 시간 <strong className={isUrgent(remainingSeconds(Date.parse(hold.expiresAt), now), currentRules().holdSeconds) ? 'hold-urgent' : undefined}>{formatCountdown(remainingSeconds(Date.parse(hold.expiresAt), now))}</strong></span></p>
                 <div className="sel-actions">
                   <button type="button" className="btn" disabled={busy} onClick={() => void release()}>점유 해제</button>
-                  <Button variant="primary" disabled={busy} onClick={() => navigate(`/practice/sessions/${sessionId}/checkout`)}>결제하기</Button>
+                  <Button variant="primary" disabled={busy} onClick={() => navigate(`/sessions/${sessionId}/checkout`)}>결제하기</Button>
                 </div>
               </>
             ) : (

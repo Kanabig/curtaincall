@@ -17,7 +17,7 @@ describe('연습 사이트 주문 결과 화면', () => {
   it('모든 상태가 연습 사이트 경로로만 이동하고 예매처 문구가 없다', () => {
     for (const s of ALL) {
       const p = orderPanel(s, 7, '', null)
-      for (const to of [p.primary.to, p.secondary.to]) expect(to.startsWith('/practice')).toBe(true)
+      for (const to of [p.primary.to, p.secondary.to]) expect(to.startsWith('/')).toBe(true)
       expect(`${p.title}${p.desc}${p.primary.label}${p.secondary.label}`).not.toMatch(/예매|메일|공연 정보/)
     }
   })

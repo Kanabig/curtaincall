@@ -2,32 +2,6 @@ export type PerformanceState = 'UPCOMING' | 'ONGOING' | 'ENDED'
 export type SaleState = 'SCHEDULED' | 'ON_SALE' | 'SUSPENDED' | 'CLOSED'
 
 export type Category = 'CHILD' | 'VISIT' | 'LICENSE' | 'CREATIVE' | 'DAEHAKRO' | 'FESTIVAL'
-export type ListSaleState = Extract<SaleState, 'ON_SALE' | 'SCHEDULED'>
-export type PerformanceSort = 'START' | 'END' | 'RECENT'
-
-export interface PerformanceItem {
-  id: number
-  name: string
-  genre: string | null
-  area: string | null
-  state: PerformanceState
-  startDate: string
-  endDate: string
-  facilityName: string | null
-  poster: string | null
-  minPrice: number | null
-  categories: Category[]
-  saleState: ListSaleState | null
-  /** 판매 예정 회차 중 가장 이른 오픈 시각 */
-  nextSaleOpenAt: string | null
-}
-
-export interface Page<T> {
-  content: T[]
-  page: number
-  size: number
-  totalElements: number
-}
 
 export interface PriceItem {
   grade: string
@@ -101,69 +75,6 @@ export interface UserInfo {
   role: 'USER' | 'ADMIN' | 'GUEST'
 }
 
-export interface PerformanceFilter {
-  keyword?: string
-  region?: string[]
-  genre?: string[]
-  from?: string
-  to?: string
-  state?: PerformanceState | ''
-  maxPrice?: string
-  saleState?: ListSaleState[]
-  category?: Category[]
-  sort?: PerformanceSort
-  page?: number
-}
-
-export interface SessionBody {
-  startAt: string
-  saleOpenAt: string
-  prices: PriceItem[]
-  admissionPerSecond: number
-  maxActiveUsers: number
-}
-
-export interface AdminSession extends SessionBody {
-  sessionId: number
-  performanceId: number
-  venueId: string
-}
-
-export type CandidateReason = 'PERFORMANCE_NOT_SYNCED' | 'HALL_UNKNOWN' | 'HALL_NO_SEAT_SCALE' | 'HALL_SEAT_SCALE_TOO_LARGE'
-
-export interface Candidate {
-  kopisId: string
-  name: string
-  facilityName: string | null
-  genre: string | null
-  state: PerformanceState
-  startDate: string
-  endDate: string
-  registered: boolean
-  performanceId: number | null
-  registrable: boolean
-  reason: CandidateReason | null
-}
-
-export interface KopisRun {
-  id: number
-  status: 'RUNNING' | 'SUCCESS' | 'PARTIAL' | 'FAILED' | 'SKIPPED'
-  /** calls·listed·detailsFetched는 실행이 끝날 때 기록된다 */
-  calls: number
-  listed: number
-  detailsFetched: number
-  error: string | null
-}
-
-export interface KopisSyncStatus {
-  /** false면 fixture 모드라 호출 수를 세지 않는다 */
-  metered: boolean
-  dailyLimit: number
-  remaining: number
-  syncMaxCalls: number
-  lastRun: KopisRun | null
-}
-
 export type QueueEntry =
   | { status: 'WAITING'; position: number; ahead: number; etaSeconds: number; pollAfterMs: number }
   | { status: 'SOLD_OUT'; position: number; ahead: number; pollAfterMs: number }
@@ -231,11 +142,6 @@ export interface Reservation {
   amount: number
   status: ReservationStatus
   createdAt: string
-}
-
-export interface ReservationDetail extends Omit<Reservation, 'seatIds'> {
-  orderId: string
-  seats: { seatId: number; grade: string; price: number }[]
 }
 
 export interface ReservationPage {
