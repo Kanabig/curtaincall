@@ -500,6 +500,8 @@ s_refund-dlt-replay() {
       echo "정리 상태: $(echo "SELECT CONCAT(status, ' postponed=', cleanup_postponed) FROM reservation_db.session_stock WHERE session_id = 7" | sql)"; } | tee -a "$OUT/dlt-state.txt"
     [ "${stuck:-0}" -ge 1 ] || add "cleanup_stuck_sessions가 오르지 않음"
     [ "$warns" -ge 1 ] || add "정리 미룸 warn 로그 없음"
+    # 다른 사용자의 점유(TTL 5분)도 진행 중으로 본다. 환불 외의 이유로 정리가 기다리지 않게 만료시킨다
+    echo "UPDATE reservation_db.seat_inventory SET expires_at = UTC_TIMESTAMP(6) - INTERVAL 1 SECOND WHERE status = 'HELD'" | sql
     log "원인 해소(트리거 제거) 뒤 inspect와 replay"
     echo "$drop_trigger" | sql
     scripts/dlt-inspect.sh -p "$PROJECT" -f compose.yml reservation > "$OUT/inspect.txt" 2>&1 || add "dlt-inspect 실패"
