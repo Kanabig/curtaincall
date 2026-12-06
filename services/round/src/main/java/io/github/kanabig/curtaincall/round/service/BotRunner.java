@@ -23,8 +23,10 @@ class BotRunner implements Runnable {
 
     private static final Logger log = LoggerFactory.getLogger(BotRunner.class);
     private static final int MAX_SEATS_PER_HOLD = 4;
-    private static final int SOLD_OUT_LEAVE_AFTER = 3;
     private static final Duration PAYMENT_WAIT = Duration.ofSeconds(60);
+    private static final Duration CANCEL_WAIT = Duration.ofSeconds(15);
+    /** 취소 시점을 취소표 구간의 앞쪽 이 비율 안에 둔다. 풀린 좌석을 잡을 시간이 구간에 남는다. */
+    private static final double CANCEL_SPREAD = 0.6;
 
     private final int index;
     private final RoundRun run;
@@ -37,6 +39,8 @@ class BotRunner implements Runnable {
     private final long reactionMillis;
     /** 점유 만료 즈음에 결제를 시작하는 봇인지. */
     private final boolean latePayer;
+    /** 확정한 주문을 취소표 구간에 취소하는 봇인지. */
+    private final boolean canceller;
 
     BotRunner(
             int index,
@@ -56,6 +60,7 @@ class BotRunner implements Runnable {
         ThreadLocalRandom random = ThreadLocalRandom.current();
         this.reactionMillis = ReactionSampler.sample(properties.bot(), random);
         this.latePayer = random.nextDouble() < properties.bot().latePayRate();
+        this.canceller = random.nextDouble() < properties.bot().cancelRate();
         run.reactionMillis[index - 1] = reactionMillis;
     }
 
@@ -79,13 +84,17 @@ class BotRunner implements Runnable {
                 // 참가한 사용자 수만큼 봇을 덜어 냈다
                 return;
             }
+            List<Long> confirmed;
             try {
-                play(token);
+                confirmed = play(token);
             } finally {
                 // 입장 슬롯을 바로 돌려준다. 안 하면 queue가 활동 없는 입장자를 회수할 때까지(6분) 뒤 봇이 못 들어온다
                 if (!run.stopped) {
                     gateway.leaveQueue(token, run.sessionId);
                 }
+            }
+            if (confirmed != null && canceller) {
+                cancelWhenReleased(token, confirmed);
             }
         } catch (Stopped e) {
             // 연습이 중지됐다
@@ -127,15 +136,15 @@ class BotRunner implements Runnable {
         return true;
     }
 
-    private void play(String token) {
+    /** 점유하고 결제한다. 주문이 확정되면 그 좌석을, 아니면 null을 돌려준다. */
+    private List<Long> play(String token) {
         String entryToken = enterAndWait(token);
         if (entryToken == null) {
-            return;
+            return null;
         }
         List<Long> seatIds = null;
         String holdId = null;
         Instant holdExpiresAt = null;
-        int noSeat = 0;
         for (int attempt = 0; attempt < properties.bot().maxHoldAttempts(); attempt++) {
             Set<Long> unavailable = unavailableSeats(token);
             if (unavailable == null) {
@@ -144,18 +153,20 @@ class BotRunner implements Runnable {
             }
             List<Long> pick = pickSeats(unavailable);
             if (pick.isEmpty()) {
-                if (++noSeat >= properties.bot().noSeatLeaveAfter()) {
-                    return;
-                }
+                // 후보 좌석이 없으면 입장한 채로 기다린다. 점유가 풀리거나 취소로 좌석이 나오면 잡는다
+                // 시도 횟수는 쓰지 않고 엔진이 멈추거나 입장이 끝날 때까지 이어진다
+                attempt--;
                 sleep(interval());
                 continue;
             }
-            noSeat = 0;
             run.attempts.incrementAndGet();
             ApiResponse hold = gateway.hold(token, entryToken, run.sessionId, pick);
             run.throttled.addAndGet(hold.throttled());
             if (hold.status() == 201) {
                 run.succeeded.incrementAndGet();
+                if (run.soldOut()) {
+                    run.heldAfterSoldOut.incrementAndGet();
+                }
                 holdId = hold.text("holdId");
                 holdExpiresAt = parseInstant(hold.text("expiresAt"));
                 seatIds = pick;
@@ -168,15 +179,15 @@ class BotRunner implements Runnable {
             }
             // 4매 한도, 입장 토큰 만료 같은 경우는 더 시도하지 않는다
             log.debug("봇 {} 점유 중단: {} {}", index, hold.status(), hold.code());
-            return;
+            return null;
         }
         if (holdId == null) {
-            return;
+            return null;
         }
         sleep(interval());
         if (ThreadLocalRandom.current().nextDouble() < properties.bot().abandonRate()) {
             gateway.releaseHold(token, holdId);
-            return;
+            return null;
         }
         if (latePayer && holdExpiresAt != null) {
             // 점유가 끝날 즈음에 결제를 시작한다. 승인 중에 점유가 만료되면 다른 봇이 좌석을 가져갈 수 있다
@@ -187,7 +198,7 @@ class BotRunner implements Runnable {
             }
             run.latePayments.incrementAndGet();
         }
-        pay(token, entryToken, holdId);
+        return pay(token, entryToken, holdId);
     }
 
     private static Instant parseInstant(String text) {
@@ -198,7 +209,7 @@ class BotRunner implements Runnable {
         }
     }
 
-    private void pay(String token, String entryToken, String holdId) {
+    private List<Long> pay(String token, String entryToken, String holdId) {
         ApiResponse order = gateway.createOrder(token, entryToken, holdId);
         run.throttled.addAndGet(order.throttled());
         if (!order.ok()) {
@@ -206,7 +217,7 @@ class BotRunner implements Runnable {
             // 점유가 TTL(5분)까지 남아 다른 봇을 막지 않게 푼다
             gateway.releaseHold(token, holdId);
             run.failed.incrementAndGet();
-            return;
+            return null;
         }
         String orderId = order.text("orderId");
         ApiResponse payment = gateway.startPayment(
@@ -215,7 +226,7 @@ class BotRunner implements Runnable {
         if (!payment.ok()) {
             log.info("봇 {} 결제 시작 실패 {} {}", index, payment.status(), payment.code());
             run.failed.incrementAndGet();
-            return;
+            return null;
         }
         Instant deadline = clock.instant().plus(PAYMENT_WAIT);
         while (clock.instant().isBefore(deadline)) {
@@ -228,8 +239,9 @@ class BotRunner implements Runnable {
             String status = state.text("status");
             if ("CONFIRMED".equals(status)) {
                 run.confirmed.incrementAndGet();
-                run.recordConfirmed(seatIds(state.body()));
-                return;
+                List<Long> sold = seatIds(state.body());
+                run.recordConfirmed(sold);
+                return sold;
             }
             if ("FAILED".equals(status) || "EXPIRED".equals(status) || "REFUNDED".equals(status)) {
                 if ("REFUNDED".equals(status)) {
@@ -237,15 +249,71 @@ class BotRunner implements Runnable {
                 }
                 log.info("봇 {} 주문 실패 status={} failureCode={}", index, status, state.text("failureCode"));
                 run.failed.incrementAndGet();
-                return;
+                return null;
             }
         }
         run.failed.incrementAndGet();
+        return null;
+    }
+
+    /**
+     * 취소표 구간이 되면 구간 안의 무작위 시점에 확정한 예매를 취소한다. 환불이 끝나(CANCELLED) 좌석이 풀리면 매진 대기자가 입장한다. 구간이 시작되지 않은 채 라운드가 끝나면 봇이 멈춰
+     * 취소하지 않는다.
+     */
+    private void cancelWhenReleased(String token, List<Long> seatIds) {
+        while (!run.released) {
+            sleep(100);
+        }
+        long spread = (long) (properties.phases().release().toMillis() * CANCEL_SPREAD);
+        sleep(ThreadLocalRandom.current().nextLong(0, spread + 1));
+        String reservationId = findReservation(token, seatIds);
+        if (reservationId == null) {
+            log.info("봇 {} 취소할 예매를 찾지 못했다 seats={}", index, seatIds);
+            run.cancelFailed.incrementAndGet();
+            return;
+        }
+        // 좌석이 풀리면 다른 봇이 다시 확정할 수 있다. 초과 판매로 세지 않게 요청 전에 뺀다
+        run.recordCancelRequested(seatIds);
+        ApiResponse cancel = gateway.cancelReservation(token, reservationId);
+        if (!cancel.ok()) {
+            log.info("봇 {} 취소 거절 {} {}", index, cancel.status(), cancel.code());
+            run.recordConfirmed(seatIds);
+            run.cancelFailed.incrementAndGet();
+            return;
+        }
+        Instant deadline = clock.instant().plus(CANCEL_WAIT);
+        while (clock.instant().isBefore(deadline)) {
+            ApiResponse state = gateway.reservation(token, reservationId);
+            if (state.ok() && "CANCELLED".equals(state.text("status"))) {
+                run.cancelled.incrementAndGet();
+                return;
+            }
+            sleep(300);
+        }
+        log.info("봇 {} 취소가 끝나지 않았다 reservation={}", index, reservationId);
+        run.cancelFailed.incrementAndGet();
+    }
+
+    /** 확정한 좌석에 맞는 예매 ID. 예매가 만들어지기까지 잠깐 걸릴 수 있어 몇 번 본다. */
+    private String findReservation(String token, List<Long> seatIds) {
+        Set<Long> wanted = new HashSet<>(seatIds);
+        for (int attempt = 0; attempt < 5; attempt++) {
+            ApiResponse list = gateway.confirmedReservations(token);
+            if (list.ok()) {
+                for (JsonNode item : list.body().path("items")) {
+                    if (item.path("sessionId").asLong() == run.sessionId
+                            && new HashSet<>(seatIds(item)).equals(wanted)) {
+                        return item.path("reservationId").asString();
+                    }
+                }
+            }
+            sleep(500);
+        }
+        return null;
     }
 
     /** 대기열에 들어가 입장 토큰을 받는다. 매진이거나 입장하지 못하면 null. */
     private String enterAndWait(String token) {
-        int soldOut = 0;
         boolean counted = false;
         for (int reentry = 0; reentry < 3; reentry++) {
             ApiResponse enter = gateway.enterQueue(token, run.sessionId);
@@ -266,20 +334,18 @@ class BotRunner implements Runnable {
             String entry = waitForAdmission(token, enter);
             if (entry != null) {
                 run.admitted.incrementAndGet();
+                if (run.soldOut()) {
+                    run.admittedAfterSoldOut.incrementAndGet();
+                }
                 return entry;
-            }
-            soldOut++;
-            if (soldOut >= SOLD_OUT_LEAVE_AFTER) {
-                return null;
             }
         }
         return null;
     }
 
-    /** ADMITTED면 토큰, 만료면 null(다시 진입), 매진이 이어지면 null. */
+    /** ADMITTED면 토큰, 만료면 null(다시 진입). 매진이면 순번을 지키며 계속 기다린다(취소로 좌석이 풀리면 입장한다). */
     private String waitForAdmission(String token, ApiResponse first) {
         ApiResponse status = first;
-        int soldOutSeen = 0;
         while (true) {
             String state = status.text("status");
             if ("ADMITTED".equals(state)) {
@@ -287,9 +353,6 @@ class BotRunner implements Runnable {
             }
             if ("EXPIRED".equals(state)) {
                 return null;
-            }
-            if ("SOLD_OUT".equals(state) && ++soldOutSeen >= SOLD_OUT_LEAVE_AFTER) {
-                throw new Stopped();
             }
             long pollAfter = status.body() == null
                     ? 1000

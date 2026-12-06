@@ -48,6 +48,9 @@ class FakeGateway implements AutoCloseable {
     final AtomicInteger throttleLogins = new AtomicInteger();
 
     private volatile Instant openAt = Instant.MAX;
+    /** 한 번이라도 전석이 팔렸다. */
+    private volatile boolean everSoldOut;
+
     private final Object lock = new Object();
     private final Map<Long, String> heldBy = new HashMap<>();
     private final Set<Long> sold = new HashSet<>();
@@ -57,6 +60,14 @@ class FakeGateway implements AutoCloseable {
     final AtomicInteger doubleSold = new AtomicInteger();
     /** 대기열에 들어온 계정. 뛴 봇 수를 센다. */
     final Set<String> enteredUsers = ConcurrentHashMap.newKeySet();
+    /** 예매 ID → 확정한 좌석과 주인. 취소하면 CANCELLED로 바꾸고 좌석을 판매 가능으로 돌린다. */
+    private final Map<String, FakeReservation> reservations = new HashMap<>();
+    /** 취소로 풀린 좌석 수(누적). */
+    final AtomicInteger cancels = new AtomicInteger();
+    /** 매진 대기 중이던 계정이 취소로 풀린 뒤 입장 판정을 받은 횟수. */
+    final AtomicInteger admissionsAfterRelease = new AtomicInteger();
+
+    private record FakeReservation(String owner, List<Long> seatIds, String[] status) {}
 
     FakeGateway(int seatCount) throws IOException {
         this.seatCount = seatCount;
@@ -110,7 +121,13 @@ class FakeGateway implements AutoCloseable {
                 enteredUsers.add(String.valueOf(user));
                 enter(ex);
             } else if (path.endsWith("/entries/me")) {
-                send(ex, 200, Map.of("status", "ADMITTED", "entryToken", "entry-" + user, "expiresAt", "x"));
+                entryStatus(ex, user);
+            } else if (method.equals("GET") && path.equals("/api/v1/reservations")) {
+                listReservations(ex, user);
+            } else if (method.equals("GET") && path.startsWith("/api/v1/reservations/")) {
+                reservation(ex, path);
+            } else if (method.equals("POST") && path.matches("/api/v1/reservations/[^/]+/cancel")) {
+                cancel(ex, path, user);
             } else if (path.endsWith("/seat-status")) {
                 seatStatus(ex);
             } else if (method.equals("POST") && path.endsWith("/holds")) {
@@ -122,7 +139,7 @@ class FakeGateway implements AutoCloseable {
             } else if (method.equals("POST") && path.endsWith("/payment")) {
                 send(ex, 202, Map.of("status", "PAYMENT_REQUESTED"));
             } else if (method.equals("GET") && path.startsWith("/api/v1/orders/")) {
-                orderStatus(ex, path);
+                orderStatus(ex, path, user);
             } else {
                 send(ex, 404, problem("NOT_FOUND"));
             }
@@ -181,6 +198,8 @@ class FakeGateway implements AutoCloseable {
             sold.clear();
             holds.clear();
             orders.clear();
+            reservations.clear();
+            everSoldOut = false;
         }
         Map<String, Object> response = new HashMap<>();
         response.put("sessionId", SESSION_ID);
@@ -258,7 +277,7 @@ class FakeGateway implements AutoCloseable {
         send(ex, 201, Map.of("orderId", orderId, "amount", 1000, "status", "PENDING_PAYMENT"));
     }
 
-    private void orderStatus(HttpExchange ex, String path) throws IOException {
+    private void orderStatus(HttpExchange ex, String path, String user) throws IOException {
         String orderId = id(path);
         synchronized (lock) {
             List<Long> ids = holds.get(orders.get(orderId));
@@ -271,7 +290,79 @@ class FakeGateway implements AutoCloseable {
                     doubleSold.incrementAndGet();
                 }
             }
+            if (sold.size() >= seatCount) {
+                everSoldOut = true;
+            }
+            reservations.put(
+                    "r-" + orderId, new FakeReservation(user, new ArrayList<>(ids), new String[] {"CONFIRMED"}));
             send(ex, 200, Map.of("orderId", orderId, "status", "CONFIRMED", "seatIds", ids));
+        }
+    }
+
+    /** 전부 팔렸으면 대기자에게 매진을 알리고, 아니면 입장시킨다. 매진이 풀린 뒤 입장은 따로 센다. */
+    private void entryStatus(HttpExchange ex, String user) throws IOException {
+        boolean full;
+        synchronized (lock) {
+            full = sold.size() >= seatCount;
+        }
+        if (full) {
+            send(ex, 200, Map.of("status", "SOLD_OUT", "position", 1, "pollAfterMs", 200));
+            return;
+        }
+        if (everSoldOut) {
+            admissionsAfterRelease.incrementAndGet();
+        }
+        send(ex, 200, Map.of("status", "ADMITTED", "entryToken", "entry-" + user, "expiresAt", "x"));
+    }
+
+    private void listReservations(HttpExchange ex, String user) throws IOException {
+        List<Map<String, Object>> items = new ArrayList<>();
+        synchronized (lock) {
+            reservations.forEach((id, r) -> {
+                if (r.owner().equals(user) && r.status()[0].equals("CONFIRMED")) {
+                    items.add(Map.of(
+                            "reservationId",
+                            id,
+                            "sessionId",
+                            SESSION_ID,
+                            "seatIds",
+                            r.seatIds(),
+                            "status",
+                            r.status()[0]));
+                }
+            });
+        }
+        send(ex, 200, Map.of("items", items, "page", 0, "size", 50));
+    }
+
+    private void reservation(HttpExchange ex, String path) throws IOException {
+        synchronized (lock) {
+            FakeReservation r = reservations.get(id(path));
+            if (r == null) {
+                send(ex, 404, problem("RESERVATION_NOT_FOUND"));
+                return;
+            }
+            send(ex, 200, Map.of("reservationId", id(path), "status", r.status()[0]));
+        }
+    }
+
+    private void cancel(HttpExchange ex, String path, String user) throws IOException {
+        String reservationId = path.split("/")[4];
+        synchronized (lock) {
+            FakeReservation r = reservations.get(reservationId);
+            if (r == null || !r.owner().equals(user)) {
+                send(ex, 404, problem("RESERVATION_NOT_FOUND"));
+                return;
+            }
+            if (r.status()[0].equals("CONFIRMED")) {
+                r.status()[0] = "CANCELLED";
+                r.seatIds().forEach(id -> {
+                    sold.remove(id);
+                    heldBy.remove(id);
+                });
+                cancels.incrementAndGet();
+            }
+            send(ex, 202, Map.of("reservationId", reservationId, "status", "CANCEL_REQUESTED"));
         }
     }
 

@@ -18,7 +18,6 @@ public class BotSwarm {
 
     private static final Logger log = LoggerFactory.getLogger(BotSwarm.class);
     private static final long MONITOR_INTERVAL_MILLIS = 1000;
-    private static final long SOLD_OUT_GRACE_MILLIS = 10_000;
     private static final int FINAL_CHECKS = 3;
     private static final long FINAL_CHECK_INTERVAL_MILLIS = 600;
 
@@ -75,10 +74,8 @@ public class BotSwarm {
             Instant giveUp =
                     run.saleOpenAt.plus(phases.open()).plus(phases.soldOut()).plus(phases.release());
             while (run.finished.get() < run.bots && !run.stopped) {
-                long soldOutAt = run.soldOutAtMillis.get();
-                // 매진 뒤에는 남은 봇이 할 일이 없다. 잠깐 두었다가 닫는다
-                boolean soldOutLong = soldOutAt >= 0 && clock.millis() - soldOutAt > SOLD_OUT_GRACE_MILLIS;
-                if (soldOutLong || clock.instant().isAfter(giveUp)) {
+                // 매진 뒤에도 닫지 않는다. 취소표 구간에 취소 봇과 매진 대기 봇이 움직인다. 엔진이 결과 단계에서 멈춘다
+                if (clock.instant().isAfter(giveUp)) {
                     run.stopped = true;
                     bots.shutdownNow();
                     break;

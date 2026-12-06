@@ -123,12 +123,16 @@ public class RoundEngine {
             case WAITING -> tickWaiting(round);
             case OPEN -> tickOpen(round);
             case SOLD_OUT -> {
-                if (rounds.isDue(round.id())) {
-                    move(
-                            round,
-                            Phase.SOLD_OUT,
-                            Phase.RELEASE,
-                            millis(properties.phases().release()));
+                if (rounds.isDue(round.id())
+                        && move(
+                                round,
+                                Phase.SOLD_OUT,
+                                Phase.RELEASE,
+                                millis(properties.phases().release()))) {
+                    RoundRun run = runs.get(round.id());
+                    if (run != null) {
+                        run.released = true;
+                    }
                 }
             }
             case RELEASE -> {
@@ -289,11 +293,13 @@ public class RoundEngine {
         }
     }
 
-    private void move(Round round, Phase from, Phase to, long durationMillis) {
+    private boolean move(Round round, Phase from, Phase to, long durationMillis) {
         if (rounds.transition(round.id(), from, to, durationMillis)) {
             count(from, to);
             log.info("라운드 {} → {} round={}", from, to, round.id());
+            return true;
         }
+        return false;
     }
 
     /** 결과 단계로 옮기고, 옮긴 쪽이 봇과 판매를 멈춘다. */

@@ -131,6 +131,23 @@ public class GatewayClient {
         return send("GET", "/api/v1/orders/" + orderId, token, null, null);
     }
 
+    public ApiResponse confirmedReservations(String token) {
+        return send("GET", "/api/v1/reservations?status=CONFIRMED&size=50", token, null, null);
+    }
+
+    public ApiResponse reservation(String token, String reservationId) {
+        return send("GET", "/api/v1/reservations/" + reservationId, token, null, null);
+    }
+
+    public ApiResponse cancelReservation(String token, String reservationId) {
+        return send(
+                "POST",
+                "/api/v1/reservations/" + reservationId + "/cancel",
+                token,
+                Map.of("Idempotency-Key", UUID.randomUUID().toString()),
+                null);
+    }
+
     ApiResponse send(String method, String path, String token, Map<String, String> headers, Object body) {
         int throttled = 0;
         while (true) {

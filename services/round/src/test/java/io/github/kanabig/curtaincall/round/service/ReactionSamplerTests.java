@@ -16,7 +16,6 @@ class ReactionSamplerTests {
     private static final Bot BOT = new Bot(
             0.2,
             30,
-            10,
             8,
             Duration.ofMillis(600),
             0.7,
@@ -24,6 +23,7 @@ class ReactionSamplerTests {
             Duration.ofSeconds(4),
             0.15,
             Duration.ofSeconds(6),
+            0.3,
             "tok_approve");
 
     @Test

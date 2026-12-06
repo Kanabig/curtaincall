@@ -35,6 +35,14 @@ public class RoundRun {
     final AtomicInteger latePayments = new AtomicInteger();
     /** 결제 중 좌석을 잃어 환불로 끝난 주문 수. */
     final AtomicInteger refunded = new AtomicInteger();
+    /** 취소가 끝나(CANCELLED) 좌석이 풀린 주문 수. */
+    final AtomicInteger cancelled = new AtomicInteger();
+    /** 취소 요청이 거절되거나 끝나지 못한 수. */
+    final AtomicInteger cancelFailed = new AtomicInteger();
+    /** 매진 대기에서 풀려나 입장한 봇 수. */
+    final AtomicInteger admittedAfterSoldOut = new AtomicInteger();
+    /** 매진 뒤에 점유에 성공한 수(취소로 풀린 좌석). */
+    final AtomicInteger heldAfterSoldOut = new AtomicInteger();
     /** 봇이 확정한 좌석이 나온 횟수. 2 이상이면 초과 판매다. */
     final Map<Long, Integer> confirmedSeats = new ConcurrentHashMap<>();
 
@@ -44,6 +52,9 @@ public class RoundRun {
     volatile int botLimit;
     /** botLimit이 정해졌다. 봇은 오픈 뒤 이 값을 보고 뛸지 정한다. */
     volatile boolean botLimitFixed;
+
+    /** 취소표 구간이 시작됐다. 취소 봇은 이 값을 보고 움직인다. */
+    volatile boolean released;
 
     volatile boolean stopped;
     volatile boolean done;
@@ -99,6 +110,11 @@ public class RoundRun {
         seatIds.forEach(id -> confirmedSeats.merge(id, 1, Integer::sum));
     }
 
+    /** 취소를 요청하기 직전에 부른다. 좌석이 풀려 다시 팔려도 초과 판매로 세지 않게 먼저 뺀다. */
+    void recordCancelRequested(List<Long> seatIds) {
+        seatIds.forEach(id -> confirmedSeats.computeIfPresent(id, (key, count) -> count > 1 ? count - 1 : null));
+    }
+
     boolean soldOut() {
         return soldOutAtMillis.get() >= 0;
     }
@@ -108,7 +124,7 @@ public class RoundRun {
     }
 
     String summary() {
-        return "round=%d session=%d bots=%d limit=%d entered=%d admitted=%d finished=%d attempts=%d succeeded=%d conflicts=%d confirmed=%d failed=%d latePay=%d refunded=%d soldOut=%s duplicates=%d reaction=%s"
+        return "round=%d session=%d bots=%d limit=%d entered=%d admitted=%d finished=%d attempts=%d succeeded=%d conflicts=%d confirmed=%d failed=%d latePay=%d refunded=%d cancelled=%d cancelFailed=%d reentered=%d heldAfterSoldOut=%d soldOut=%s duplicates=%d reaction=%s"
                 .formatted(
                         roundId,
                         sessionId,
@@ -124,6 +140,10 @@ public class RoundRun {
                         failed.get(),
                         latePayments.get(),
                         refunded.get(),
+                        cancelled.get(),
+                        cancelFailed.get(),
+                        admittedAfterSoldOut.get(),
+                        heldAfterSoldOut.get(),
                         soldOut(),
                         duplicateSeats(),
                         reactionProfile());

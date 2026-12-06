@@ -29,7 +29,6 @@ class GatewayClientTests {
                 new RoundProperties.Bot(
                         0.2,
                         30,
-                        10,
                         8,
                         java.time.Duration.ofMillis(600),
                         0.7,
@@ -37,6 +36,7 @@ class GatewayClientTests {
                         java.time.Duration.ofSeconds(4),
                         0.15,
                         java.time.Duration.ofSeconds(6),
+                        0.3,
                         "tok_approve"),
                 null,
                 new RoundProperties.Result("http://reservation:8084", "http://queue:8083", null, 100, 5));
