@@ -105,9 +105,17 @@ public class SessionCleanupRepository {
     /** 정리를 마친 회차를 DELETED로 바꾼다. 행은 마커로 남아 뒤늦은 Created·Updated가 재고를 되살리지 못하게 한다. */
     public boolean finish(long sessionId) {
         return jdbc.update(
-                        "UPDATE session_stock SET status = 'DELETED' WHERE session_id = ? AND status = 'DELETING'",
+                        "UPDATE session_stock SET status = 'DELETED', deleted_at = NOW(6)"
+                                + " WHERE session_id = ? AND status = 'DELETING'",
                         sessionId)
                 == 1;
+    }
+
+    /** {@code olderThan} 전에 마커가 된 DELETED 행을 최대 {@code limit}개 지운다. */
+    public int deleteMarkers(Instant olderThan, int limit) {
+        return jdbc.update(
+                "DELETE FROM session_stock WHERE status = 'DELETED' AND deleted_at < ? LIMIT " + limit,
+                Timestamp.from(olderThan));
     }
 
     /** 만든 지 {@code olderThan}이 지난 멱등 키를 최대 {@code limit}개 지운다. */

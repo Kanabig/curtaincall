@@ -20,13 +20,15 @@ import org.springframework.stereotype.Service;
  * 정리 뒤에도 남는다.
  *
  * <p>실행 시점은 두 가지다. 라운드가 끝날 때 {@link RoundEnded}를 받아 바로 한 번 돌리고(주 경로), 주기 실행은 놓친 것을 거두는 안전망이다(재시작, 삭제 호출 실패, 집계 유예가 지나서야
- * 지울 수 있게 된 라운드). 시간 조건은 두지 않는다. 지우는 대상은 최근 {@code keep}개 밖의 오래된 회차라 진행 중인 라운드의 회차와 겹치지 않고, 삭제는 멱등이며(404도 성공) 실패하면 표시하지 않아 다시
+ * 지울 수 있게 된 라운드). 시간 조건은 두지 않는다. 지우는 대상은 끝난 라운드 중 최근 {@code keep}개 밖의 오래된 회차라 진행 중인 라운드의 회차와 겹치지 않고, 라운드가 끝나는 순간 밀려나는 라운드가 생기므로 종료 시점 실행이 바로 일을 한다.
+ * 회차를 지운 라운드 행도 결과 보존 개수({@code round.result.retain}) 밖으로 밀려나면 같이 지운다. 행을 남겨 두면 장시간 운영에서 라운드 수만큼 늘기만 한다. 삭제는 멱등이며(404도 성공), 실패하면 표시하지 않아 다시
  * 시도한다. 삭제는 gateway를 동기 호출하므로 {@link RoundConfig}의 전용 스레드 하나에서만 돌려 라운드 tick과 스레드를 나누지 않는다.
  */
 @Service
 public class RoundCleaner {
 
     private static final Logger log = LoggerFactory.getLogger(RoundCleaner.class);
+    private static final int ROW_CHUNK = 1000;
 
     private final RoundProperties properties;
     private final CleanupProperties cleanup;
@@ -47,8 +49,12 @@ public class RoundCleaner {
                     "round.cleanup.collect-grace는 결과 집계 기간(%s) 이상이어야 한다".formatted(RoundRepository.COLLECT_WINDOW));
         }
         if (cleanup.keep() < 1) {
-            // 진행 중인 라운드도 최근 라운드로 센다. 0이면 진행 중인 라운드의 회차까지 지울 수 있다
+            // 방금 끝난 라운드의 회차는 결과 화면이 닫히기 전까지 남긴다
             throw new IllegalArgumentException("round.cleanup.keep은 1 이상이어야 한다");
+        }
+        if (properties.result().retain() < cleanup.keep()) {
+            // 라운드 행을 먼저 지우면 아직 남긴 회차를 정리 대상으로 찾을 수 없다
+            throw new IllegalArgumentException("round.result.retain은 round.cleanup.keep 이상이어야 한다");
         }
         this.properties = properties;
         this.cleanup = cleanup;
@@ -78,7 +84,7 @@ public class RoundCleaner {
         }
     }
 
-    /** 이번에 회차를 지운 라운드 수. */
+    /** 이번에 회차를 지운 라운드 수. 오래된 라운드 행도 함께 지운다. */
     public int cleanOnce() {
         if (!properties.enabled() || !cleanup.enabled()) {
             return 0;
@@ -95,6 +101,14 @@ public class RoundCleaner {
                 log.info("끝난 라운드의 회차를 지웠다 round={} session={}", round.id(), round.sessionId());
             }
         }
+        pruneRows();
         return done;
+    }
+
+    private void pruneRows() {
+        int deleted;
+        do {
+            deleted = rounds.deleteOld(properties.result().retain(), ROW_CHUNK);
+        } while (deleted == ROW_CHUNK);
     }
 }

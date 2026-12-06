@@ -54,6 +54,7 @@ public class SessionCleanupService {
             }
         }
         purgeIdempotencyKeys();
+        purgeMarkers();
         return done;
     }
 
@@ -107,6 +108,18 @@ public class SessionCleanupService {
             } while (deleted == properties.chunkSize());
         } catch (RuntimeException e) {
             log.warn("멱등 키 정리에 실패했다", e);
+        }
+    }
+
+    private void purgeMarkers() {
+        try {
+            Instant before = clock.instant().minus(properties.markerRetention());
+            int deleted;
+            do {
+                deleted = repository.deleteMarkers(before, properties.chunkSize());
+            } while (deleted == properties.chunkSize());
+        } catch (RuntimeException e) {
+            log.warn("삭제 마커 정리에 실패했다", e);
         }
     }
 }

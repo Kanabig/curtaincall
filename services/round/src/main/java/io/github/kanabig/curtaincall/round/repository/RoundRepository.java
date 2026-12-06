@@ -172,14 +172,16 @@ public class RoundRepository {
     }
 
     /**
-     * 회차를 지울 끝난 라운드. 최근 {@code keep}개 라운드는 제외하고, 결과를 모았거나 더 모을 수 없는 것(실패, 시도 소진, 끝난 지 {@code graceMillis} 경과)만 오래된 순으로 고른다.
+     * 회차를 지울 끝난 라운드. 회차가 있는 끝난 라운드 중 최근 {@code keep}개는 제외하고, 결과를 모았거나 더 모을 수 없는 것(실패, 시도 소진, 끝난 지 {@code graceMillis}
+     * 경과)만 오래된 순으로 고른다. 진행 중인 라운드는 세지 않는다. 세면 다음 대기실이 열려야 오래된 라운드가 밀려나 라운드가 끝난 시점에는 새로 생기는 대상이 없다. 끝난 라운드만 세면 라운드가
+     * 끝나는 순간 {@code keep}개 밖으로 밀려나는 라운드가 생긴다. 진행 중인 라운드의 회차는 {@code phase = 'ENDED'} 조건이 지킨다.
      */
     public List<Round> findCleanable(int keep, int maxAttempts, long graceMillis, int limit) {
         return jdbc.query(
                 "SELECT " + COLUMNS + " FROM round r WHERE phase = 'ENDED' AND session_id IS NOT NULL"
                         + " AND session_cleaned_at IS NULL"
-                        + " AND id NOT IN (SELECT id FROM (SELECT id FROM round WHERE session_id IS NOT NULL"
-                        + "   ORDER BY id DESC LIMIT ?) latest)"
+                        + " AND id NOT IN (SELECT id FROM (SELECT id FROM round WHERE phase = 'ENDED'"
+                        + "   AND session_id IS NOT NULL ORDER BY id DESC LIMIT ?) latest)"
                         + " AND (EXISTS (SELECT 1 FROM round_summary s WHERE s.round_id = r.id)"
                         + "   OR outcome = 'FAILED' OR collect_attempts >= ?"
                         + "   OR ended_at < TIMESTAMPADD(MICROSECOND, ?, CURRENT_TIMESTAMP(6)))"
@@ -188,6 +190,23 @@ public class RoundRepository {
                 keep,
                 maxAttempts,
                 -graceMillis * 1000,
+                limit);
+    }
+
+    /**
+     * 오래된 라운드 행을 지운다. 최근 {@code retain}개 라운드(진행 중 포함)보다 오래됐고, 끝났고, 회차가 없거나 이미 지운 것만 대상이다. 회차 정리와 결과 집계가 아직 읽을 행은 남는다. 최대
+     * {@code limit}개를 지우고 지운 수를 돌려준다.
+     */
+    public int deleteOld(int retain, int limit) {
+        List<Long> cutoff =
+                jdbc.queryForList("SELECT id FROM round ORDER BY id DESC LIMIT 1 OFFSET ?", Long.class, retain);
+        if (cutoff.isEmpty()) {
+            return 0;
+        }
+        return jdbc.update(
+                "DELETE FROM round WHERE id <= ? AND phase = 'ENDED'"
+                        + " AND (session_id IS NULL OR session_cleaned_at IS NOT NULL) ORDER BY id LIMIT ?",
+                cutoff.get(0),
                 limit);
     }
 

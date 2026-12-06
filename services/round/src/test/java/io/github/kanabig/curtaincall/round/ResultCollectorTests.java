@@ -72,6 +72,7 @@ class ResultCollectorTests {
         registry.add("round.result.queue-url", INTERNALS::url);
         registry.add("round.result.collect-delay", () -> "0s");
         registry.add("round.result.retain", () -> "3");
+        registry.add("round.cleanup.keep", () -> "3");
         registry.add("round.result.max-attempts", () -> "2");
     }
 

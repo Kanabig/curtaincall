@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
 
 import io.github.kanabig.curtaincall.round.config.CleanupProperties;
+import io.github.kanabig.curtaincall.round.config.RoundProperties;
 import io.github.kanabig.curtaincall.round.domain.Phase;
 import io.github.kanabig.curtaincall.round.repository.RoundRepository;
 import io.github.kanabig.curtaincall.round.service.RoundCleaner;
@@ -52,6 +53,7 @@ class RoundCleanerTests {
         registry.add("round.admin-email", () -> FakeGateway.ADMIN_EMAIL);
         registry.add("round.admin-password", () -> FakeGateway.ADMIN_PASSWORD);
         registry.add("round.cleanup.keep", () -> "2");
+        registry.add("round.result.retain", () -> "10");
         registry.add("round.cleanup.interval", () -> "1h");
     }
 
@@ -65,6 +67,9 @@ class RoundCleanerTests {
 
     @Autowired
     RoundRepository rounds;
+
+    @Autowired
+    RoundProperties roundProperties;
 
     @Autowired
     JdbcTemplate jdbc;
@@ -111,6 +116,21 @@ class RoundCleanerTests {
         return id;
     }
 
+    /** 회차를 만들지 못하고 끝난 라운드(FAILED). */
+    private long failedRoundWithoutSession() {
+        jdbc.update("UPDATE round SET active_slot = NULL WHERE active_slot = 1");
+        long id = rounds.createWaiting(30_000).orElseThrow().id();
+        jdbc.update(
+                "UPDATE round SET phase = 'ENDED', active_slot = NULL, outcome = 'FAILED',"
+                        + " ended_at = CURRENT_TIMESTAMP(6) WHERE id = ?",
+                id);
+        return id;
+    }
+
+    private boolean exists(long id) {
+        return jdbc.queryForObject("SELECT COUNT(*) FROM round WHERE id = ?", Integer.class, id) == 1;
+    }
+
     private boolean cleaned(long id) {
         return jdbc.queryForObject("SELECT session_cleaned_at IS NOT NULL FROM round WHERE id = ?", Boolean.class, id);
     }
@@ -121,6 +141,15 @@ class RoundCleanerTests {
         CleanupProperties tooShort = new CleanupProperties(true, 5, Duration.ofSeconds(30), 3, Duration.ofMinutes(30));
 
         assertThatThrownBy(() -> new RoundCleaner(null, tooShort, null, null, null))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    @DisplayName("결과 보존 개수가 남길 회차 수보다 작으면 기동 시 거절한다(남긴 회차를 찾을 라운드 행이 먼저 사라진다)")
+    void rejectsRetainBelowKeep() {
+        CleanupProperties wide = new CleanupProperties(true, 11, Duration.ofSeconds(30), 3, Duration.ofHours(1));
+
+        assertThatThrownBy(() -> new RoundCleaner(roundProperties, wide, null, null, null))
                 .isInstanceOf(IllegalArgumentException.class);
     }
 
@@ -190,19 +219,19 @@ class RoundCleanerTests {
     }
 
     @Test
-    @DisplayName("대기실이 짧아 오픈이 코앞이어도 정리는 돈다. 최근 라운드 회차는 건드리지 않는다")
+    @DisplayName("대기실이 짧아 오픈이 코앞이어도 정리는 돈다. 끝난 라운드 중 최근 것과 진행 중인 라운드의 회차는 건드리지 않는다")
     void cleansDuringShortWaiting() {
         long old = endedRound(401, true, "HOUR, -3");
-        long old2 = endedRound(402, true, "HOUR, -2");
+        long recent = endedRound(402, true, "HOUR, -2");
         endedRound(403, true, "HOUR, -1");
         long active = rounds.createWaiting(1_000).orElseThrow().id();
         rounds.attachSession(active, 404);
 
-        assertThat(cleaner.cleanOnce()).as("오픈까지 1초").isEqualTo(2);
+        assertThat(cleaner.cleanOnce()).as("오픈까지 1초").isEqualTo(1);
 
         assertThat(cleaned(old)).isTrue();
-        assertThat(cleaned(old2)).isTrue();
-        assertThat(GATEWAY.deletedSessions).containsExactly(401L, 402L);
+        assertThat(cleaned(recent)).isFalse();
+        assertThat(GATEWAY.deletedSessions).containsExactly(401L);
     }
 
     @Test
@@ -215,9 +244,9 @@ class RoundCleanerTests {
         rounds.attachSession(active, 414);
         assertThat(rounds.transition(active, Phase.WAITING, Phase.OPEN, 60_000)).isTrue();
 
-        assertThat(cleaner.cleanOnce()).as("오픈 단계").isEqualTo(2);
+        assertThat(cleaner.cleanOnce()).as("오픈 단계").isEqualTo(1);
 
-        assertThat(GATEWAY.deletedSessions).containsExactly(411L, 412L).doesNotContain(414L);
+        assertThat(GATEWAY.deletedSessions).containsExactly(411L).doesNotContain(414L);
     }
 
     @Test
@@ -232,6 +261,76 @@ class RoundCleanerTests {
         await().atMost(Duration.ofSeconds(5))
                 .untilAsserted(() -> assertThat(cleaned(r1)).isTrue());
         assertThat(GATEWAY.deletedSessions).containsExactly(501L);
+    }
+
+    @Test
+    @DisplayName("진행 중인 라운드는 남길 개수에 세지 않는다. 다음 대기실이 열려도 대상이 늘지 않고, 라운드가 끝나는 순간 대상이 생겨 종료 이벤트가 바로 정리한다")
+    void targetAppearsWhenRoundEnds() {
+        long r1 = endedRound(701, true, "HOUR, -3");
+        endedRound(702, true, "HOUR, -2");
+        long active = rounds.createWaiting(30_000).orElseThrow().id();
+        rounds.attachSession(active, 703);
+
+        assertThat(cleaner.cleanOnce()).as("다음 라운드가 대기실을 열었다").isZero();
+        assertThat(cleaned(r1)).isFalse();
+
+        jdbc.update(
+                "UPDATE round SET phase = 'ENDED', active_slot = NULL, outcome = 'COMPLETED',"
+                        + " ended_at = CURRENT_TIMESTAMP(6) WHERE id = ?",
+                active);
+        jdbc.update(
+                "INSERT INTO round_summary (round_id, session_id, outcome, sale_open_at, user_count, bot_count,"
+                        + " confirmed_count, refunded_count, cancelled_count, missed_count, reaction_json,"
+                        + " top_json) VALUES (?, 703, 'COMPLETED', NOW(6), 1, 1, 1, 0, 0, 0, '{}', '[]')",
+                active);
+        events.publishEvent(new RoundEnded(active));
+
+        await().atMost(Duration.ofSeconds(5))
+                .untilAsserted(() -> assertThat(cleaned(r1)).isTrue());
+        assertThat(GATEWAY.deletedSessions).containsExactly(701L);
+    }
+
+    @Test
+    @DisplayName("보존 개수 밖의 오래된 라운드 행은 지운다. 회차를 아직 못 지운 라운드와 최근 라운드는 남긴다")
+    void prunesOldRoundRows() {
+        long failed = failedRoundWithoutSession();
+        long stuck = endedRound(801, false, "MINUTE, -10");
+        long r3 = endedRound(802, true, "HOUR, -6");
+        long r4 = endedRound(803, true, "HOUR, -5");
+        long r5 = endedRound(804, true, "HOUR, -4");
+        long r6 = endedRound(805, true, "HOUR, -3");
+        long r7 = endedRound(806, true, "HOUR, -2");
+
+        // 801은 결과 집계를 기다리는 중이라 회차를 못 지운다. 802~804는 최근 2개(keep) 밖이라 회차를 지운다
+        assertThat(cleaner.cleanOnce()).isEqualTo(3);
+        assertThat(rounds.deleteOld(3, 1000)).isEqualTo(3);
+
+        assertThat(cleaned(stuck)).isFalse();
+        assertThat(exists(failed)).as("회차 없이 끝난 오래된 라운드").isFalse();
+        assertThat(exists(stuck)).as("회차를 아직 못 지운 오래된 라운드").isTrue();
+        assertThat(exists(r3)).as("회차를 지운 오래된 라운드").isFalse();
+        assertThat(exists(r4)).as("보존 개수 밖, 회차를 지움").isFalse();
+        assertThat(exists(r5)).as("보존 개수 안(최근 3개)").isTrue();
+        assertThat(exists(r6)).isTrue();
+        assertThat(exists(r7)).isTrue();
+    }
+
+    @Test
+    @DisplayName("정리를 돌리면 결과 보존 개수(10)를 넘은 오래된 라운드 행도 함께 지운다")
+    void cleanOncePrunesRows() {
+        long[] ids = new long[12];
+        for (int i = 0; i < ids.length; i++) {
+            ids[i] = endedRound(900 + i, true, "HOUR, -" + (20 - i));
+        }
+
+        // keep 2 밖의 오래된 3개(batch)가 회차를 지운 뒤, 최근 10개 밖인 2개의 행이 사라진다
+        assertThat(cleaner.cleanOnce()).isEqualTo(3);
+
+        assertThat(exists(ids[0])).isFalse();
+        assertThat(exists(ids[1])).isFalse();
+        assertThat(exists(ids[2])).as("회차는 지웠지만 최근 10개 안").isTrue();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM round", Integer.class))
+                .isEqualTo(10);
     }
 
     @Test
