@@ -24,3 +24,4 @@
 .lobby-rules div { display: flex; justify-content: space-between; }
 .lobby-rules dt { color: var(--muted); }
 .lobby-rules dd { margin: 0; }
+.hold-urgent { color: #b91c1c; }

@@ -96,9 +96,9 @@ export interface TokenResponse {
 
 export interface UserInfo {
   id: number
-  email: string
+  email: string | null
   name: string
-  role: 'USER' | 'ADMIN'
+  role: 'USER' | 'ADMIN' | 'GUEST'
 }
 
 export interface PerformanceFilter {
