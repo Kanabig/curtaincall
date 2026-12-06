@@ -15,7 +15,6 @@ class ReactionSamplerTests {
     private static final Bot BOT = new Bot(
             0.2,
             30,
-            10,
             8,
             Duration.ofMillis(600),
             0.7,

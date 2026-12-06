@@ -29,7 +29,6 @@ class GatewayClientTests {
                 new RoundProperties.Bot(
                         0.2,
                         30,
-                        10,
                         8,
                         java.time.Duration.ofMillis(600),
                         0.7,

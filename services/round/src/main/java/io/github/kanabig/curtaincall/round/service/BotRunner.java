@@ -145,7 +145,6 @@ class BotRunner implements Runnable {
         List<Long> seatIds = null;
         String holdId = null;
         Instant holdExpiresAt = null;
-        int noSeat = 0;
         for (int attempt = 0; attempt < properties.bot().maxHoldAttempts(); attempt++) {
             Set<Long> unavailable = unavailableSeats(token);
             if (unavailable == null) {
@@ -154,19 +153,12 @@ class BotRunner implements Runnable {
             }
             List<Long> pick = pickSeats(unavailable);
             if (pick.isEmpty()) {
-                if (run.soldOut()) {
-                    // 매진이면 입장한 채로 풀린 좌석을 기다린다. 취소표 구간에 취소로 나오는 좌석을 노린다. 엔진이 멈추거나 입장이 끝날 때까지
-                    attempt--;
-                    sleep(interval());
-                    continue;
-                }
-                if (++noSeat >= properties.bot().noSeatLeaveAfter()) {
-                    return null;
-                }
+                // 후보 좌석이 없으면 입장한 채로 기다린다. 다른 사람의 점유가 풀리거나 취소표 구간에 취소로 좌석이 나오면 잡는다. 시도 횟수는 쓰지 않고, 엔진이 멈추거나 입장이 끝날 때까지
+                // 이어진다
+                attempt--;
                 sleep(interval());
                 continue;
             }
-            noSeat = 0;
             run.attempts.incrementAndGet();
             ApiResponse hold = gateway.hold(token, entryToken, run.sessionId, pick);
             run.throttled.addAndGet(hold.throttled());
