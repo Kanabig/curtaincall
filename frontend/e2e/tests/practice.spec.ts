@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { admit, guestToken, seatMap, seatStatus, sleep, tryHold, type SeatRow } from './api'
+import { admit, guestToken, seatMap, seatStatus, setPgDelay, sleep, tryHold, type SeatRow } from './api'
 
 // 라운드 엔진이 고정 주기로 돌고 있는 compose 위에서 돌린다(대기실 → 오픈 → 매진 → 취소표 → 결과).
 // 봇이 0명이면 라운드가 오픈 직후 끝나 사람이 들어갈 시간이 없다. 취소 봇(30%)이 하나도 없으면 봇이 일찍 끝나 오픈 구간이 짧아지므로 10명으로 둔다. 확정·환불 시험은 봇이 적은 스택(ROUND_BOTS=10, 기본)에서,
@@ -7,6 +7,9 @@ import { admit, guestToken, seatMap, seatStatus, sleep, tryHold, type SeatRow } 
 const WITH_BOTS = process.env.E2E_BOTS === '1'
 const CELL = 14
 const ROUND_WAIT = 240_000
+// 환불 시험용. 점유 TTL(기본 20초)보다 긴 승인 지연을 가짜 PG에 건다
+const HOLD_TTL_MS = Number(process.env.E2E_HOLD_TTL_MS ?? 20_000)
+const PG_DELAY_MS = Number(process.env.E2E_PG_DELAY_MS ?? HOLD_TTL_MS + 8_000)
 
 test.describe.configure({ mode: 'serial' })
 test.beforeEach(({}, info) => {
@@ -125,22 +128,23 @@ test('결제 승인 중 점유가 끝나 다른 참가자가 좌석을 가져가
   const seats = await seatMap(sessionId)
   const target = await holdFree(page, sessionId, seats, 30_000)
   await openCheckout(page)
-  // 승인 지연(수 초)보다 점유 잔여가 짧을 때 결제를 시작한다. 결제 시작 최소 잔여보다는 길어야 한다
-  const timer = page.getByRole('timer', { name: '좌석 점유 남은 시간' })
-  await expect(timer).toHaveText(/0:03$/, { timeout: 30_000 })
-  // 가져가는 쪽은 경쟁 참가자일 수도, 봇일 수도 있다. 누가 가져가든 환불로 이어져야 한다
-  const rivalLoop = (async () => {
-    const deadline = Date.now() + 20_000
-    while (Date.now() < deadline) {
-      if (await tryHold(rival, sessionId, rivalEntry, target.seatId)) return
-      await sleep(200)
-    }
-  })()
-  // 클릭 동작 대기로 잔여 시간이 줄지 않게 DOM 클릭을 바로 보낸다
-  await page.getByRole('button', { name: '결제하기' }).evaluate((el: HTMLElement) => el.click())
-  await rivalLoop
-  await expect(page.getByRole('heading', { name: /좌석을 잃어 환불/ })).toBeVisible({ timeout: 60_000 })
-  await expect(page.getByRole('heading', { name: '좌석을 잃어 환불됐어요' })).toBeVisible({ timeout: 60_000 })
+  // 승인이 점유 TTL보다 오래 걸리게 해, 결제를 시작한 뒤 승인 중에 점유가 끝나게 한다. 시험이 끝나면 되돌린다
+  await setPgDelay(PG_DELAY_MS)
+  try {
+    // 가져가는 쪽은 경쟁 참가자일 수도, 봇일 수도 있다. 누가 가져가든 환불로 이어져야 한다
+    const rivalLoop = (async () => {
+      const deadline = Date.now() + HOLD_TTL_MS + 20_000
+      while (Date.now() < deadline) {
+        if (await tryHold(rival, sessionId, rivalEntry, target.seatId)) return
+        await sleep(200)
+      }
+    })()
+    await page.getByRole('button', { name: '결제하기' }).click()
+    await expect(page.getByRole('heading', { name: '좌석을 잃어 환불됐어요' })).toBeVisible({ timeout: 120_000 })
+    await rivalLoop
+  } finally {
+    await setPgDelay(null)
+  }
 
   await expectResult(page, '결제 중 좌석을 놓쳤어요')
 })

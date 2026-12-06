@@ -73,6 +73,8 @@ jobs:
           id=$(curl -fsS -H "Authorization: Bearer $token" -H 'Content-Type: application/json' -d '{"kopisId":"PF305720"}' http://localhost:8080/api/v1/admin/performances | jq -r .id)
           echo "ROUND_PERFORMANCE_ID=$id" >> .env
           echo "ROUND_BOTS=10" >> .env
+          # 환불 시험은 승인 지연을 점유 TTL(20초)보다 길게 걸어 둔다. 승인 응답 재전송이 끼지 않게 응답 대기를 늘린다
+          echo "ROUND_RESPONSE_TIMEOUT=90s" >> .env
 
       # 봇이 적은 라운드(0명이면 오픈 직후 끝난다): 입구부터 결과까지, 좌석 소실 환불
       - name: E2E (봇 적음)

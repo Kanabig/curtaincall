@@ -48,3 +48,18 @@ export async function tryHold(token: string, sessionId: number | string, entryTo
   const r = await call('POST', `/sessions/${sessionId}/holds`, token, { seatIds: [seatId] }, { 'X-Entry-Token': entryToken })
   return r.status === 201 || r.status === 200
 }
+
+const pgBase = process.env.MOCK_PG_URL ?? 'http://localhost:8090'
+
+/** 가짜 PG의 승인 지연을 바꾼다. null이면 설정을 기본값으로 되돌린다. */
+export async function setPgDelay(ms: number | null): Promise<void> {
+  const res =
+    ms === null
+      ? await fetch(`${pgBase}/pg/admin/faults`, { method: 'DELETE' })
+      : await fetch(`${pgBase}/pg/admin/faults`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ delayMs: ms, failureRate: 0, timeoutRate: 0, dropResponseRate: 0 }),
+        })
+  if (!res.ok) throw new Error(`가짜 PG 설정 실패: ${res.status} (MOCK_PG_URL=${pgBase})`)
+}
