@@ -154,6 +154,12 @@ class BotRunner implements Runnable {
             }
             List<Long> pick = pickSeats(unavailable);
             if (pick.isEmpty()) {
+                if (run.soldOut()) {
+                    // 매진이면 입장한 채로 풀린 좌석을 기다린다. 취소표 구간에 취소로 나오는 좌석을 노린다. 엔진이 멈출 때까지
+                    attempt--;
+                    sleep(interval());
+                    continue;
+                }
                 if (++noSeat >= properties.bot().noSeatLeaveAfter()) {
                     return null;
                 }
@@ -270,6 +276,7 @@ class BotRunner implements Runnable {
         sleep(ThreadLocalRandom.current().nextLong(0, spread + 1));
         String reservationId = findReservation(token, seatIds);
         if (reservationId == null) {
+            log.info("봇 {} 취소할 예매를 찾지 못했다 seats={}", index, seatIds);
             run.cancelFailed.incrementAndGet();
             return;
         }
@@ -291,6 +298,7 @@ class BotRunner implements Runnable {
             }
             sleep(300);
         }
+        log.info("봇 {} 취소가 끝나지 않았다 reservation={}", index, reservationId);
         run.cancelFailed.incrementAndGet();
     }
 
