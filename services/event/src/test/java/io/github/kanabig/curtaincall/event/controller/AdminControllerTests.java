@@ -380,7 +380,7 @@ class AdminControllerTests extends EventIntegrationTest {
     }
 
     @Test
-    @DisplayName("오픈 전에는 삭제되고 SessionDeleted가 쌓이며, 오픈 시각 정각부터는 409 SESSION_ALREADY_OPENED다")
+    @DisplayName("오픈 전에도 뒤에도 삭제되고 SessionDeleted가 쌓인다. 없는 회차는 404다")
     void deleteBeforeAndAfterOpen() {
         long early = createSession(OPEN);
         long late = createSession(OPEN);
@@ -393,13 +393,19 @@ class AdminControllerTests extends EventIntegrationTest {
                 .isZero();
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM session_price WHERE session_id = ?", Integer.class, early))
                 .isZero();
-        assertThat(outboxTypes()).containsExactly("SessionCreated", "SessionCreated", "SessionDeleted");
 
-        clock.set(OPEN);
-        ResponseEntity<JsonNode> opened = admin(HttpMethod.DELETE, "/api/v1/admin/sessions/" + late, null);
-        assertThat(opened.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
-        assertThat(opened.getBody().get("code").asText()).isEqualTo("SESSION_ALREADY_OPENED");
-        assertThat(outboxTypes()).hasSize(3);
+        clock.set(OPEN.plusSeconds(60));
+        assertThat(admin(HttpMethod.DELETE, "/api/v1/admin/sessions/" + late, null)
+                        .getStatusCode())
+                .isEqualTo(HttpStatus.NO_CONTENT);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM session WHERE id = ?", Integer.class, late))
+                .isZero();
+        assertThat(outboxTypes())
+                .containsExactly("SessionCreated", "SessionCreated", "SessionDeleted", "SessionDeleted");
+
+        assertThat(admin(HttpMethod.DELETE, "/api/v1/admin/sessions/" + late, null)
+                        .getStatusCode())
+                .isEqualTo(HttpStatus.NOT_FOUND);
     }
 
     @Test

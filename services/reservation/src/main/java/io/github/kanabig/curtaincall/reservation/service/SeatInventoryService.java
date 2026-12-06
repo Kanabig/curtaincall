@@ -3,6 +3,7 @@ package io.github.kanabig.curtaincall.reservation.service;
 import io.github.kanabig.curtaincall.common.web.error.BusinessException;
 import io.github.kanabig.curtaincall.reservation.client.EventClient;
 import io.github.kanabig.curtaincall.reservation.client.SeatMapEntry;
+import io.github.kanabig.curtaincall.reservation.config.CleanupProperties;
 import io.github.kanabig.curtaincall.reservation.config.SeatInventoryProperties;
 import io.github.kanabig.curtaincall.reservation.entity.NewSeat;
 import io.github.kanabig.curtaincall.reservation.entity.PendingStock;
@@ -35,6 +36,7 @@ public class SeatInventoryService {
     private final EventClient eventClient;
     private final SeatInventoryRepository repository;
     private final SeatInventoryProperties properties;
+    private final CleanupProperties cleanup;
     private final TransactionTemplate tx;
     private final Clock clock;
 
@@ -42,10 +44,12 @@ public class SeatInventoryService {
             EventClient eventClient,
             SeatInventoryRepository repository,
             SeatInventoryProperties properties,
+            CleanupProperties cleanup,
             TransactionTemplate tx) {
         this.eventClient = eventClient;
         this.repository = repository;
         this.properties = properties;
+        this.cleanup = cleanup;
         this.tx = tx;
         this.clock = Clock.systemUTC();
     }
@@ -60,9 +64,12 @@ public class SeatInventoryService {
         repository.insertPending(sessionId, clock.instant(), startAt);
     }
 
-    /** 회차 삭제 이벤트. 아직 재고가 없는 회차는 이후에도 재고를 만들지 않는다. */
+    /**
+     * 회차 삭제 이벤트. 아직 재고가 없는 회차는 이후에도 재고를 만들지 않는다. 재고가 있는 회차는 새 점유를 막고, {@code settle} 뒤부터 {@link SessionCleanupService}가 정리한다.
+     */
     public void markDeleted(long sessionId) {
-        repository.markDeleted(sessionId, clock.instant());
+        Instant now = clock.instant();
+        repository.markDeleted(sessionId, now, now.plus(cleanup.settle()));
     }
 
     /**

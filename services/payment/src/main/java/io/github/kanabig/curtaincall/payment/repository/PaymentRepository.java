@@ -8,12 +8,22 @@ import java.util.List;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 public interface PaymentRepository extends JpaRepository<Payment, String> {
 
     Optional<Payment> findByOrderId(String orderId);
+
+    /** 종결 상태이고 {@code before} 전에 마지막으로 바뀐 결제를 최대 {@code limit}건 지운다. 환불·거래 조회 대상 상태는 건드리지 않는다. */
+    @Modifying
+    @Query(value = """
+                    DELETE FROM payment
+                    WHERE status IN ('APPROVED', 'FAILED', 'CANCELLED') AND updated_at < :before
+                    LIMIT :limit
+                    """, nativeQuery = true)
+    int deleteTerminalBefore(@Param("before") Instant before, @Param("limit") int limit);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select p from Payment p where p.paymentId = :paymentId")

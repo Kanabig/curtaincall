@@ -26,8 +26,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * ADM-2, ADM-3. 회차 등록·수정·삭제·중지. 변경과 이벤트(Outbox)는 같은 트랜잭션이다. 오픈 시각 판단은 회차 행을 잠근 뒤 하므로, 삭제와 오픈이 겹쳐도 한쪽만
- * 이긴다.
+ * ADM-2, ADM-3. 회차 등록·수정·삭제·중지. 변경과 이벤트(Outbox)는 같은 트랜잭션이다. 삭제는 오픈 뒤에도 할 수 있다(끝난 회차 정리). 재고·주문 정리는 SessionDeleted를 받은
+ * reservation이 한다.
  */
 @Service
 public class SessionAdminService {
@@ -141,10 +141,7 @@ public class SessionAdminService {
 
     @Transactional
     public void delete(long id) {
-        SaleSession current = lock(id);
-        if (!clock.instant().isBefore(current.saleOpenAt())) {
-            throw new BusinessException(EventErrorCode.SESSION_ALREADY_OPENED);
-        }
+        lock(id);
         sessions.delete(id);
         seatMaps.evictAfterCommit(id);
         outbox.append(EventTopicsConfig.SESSION_TOPIC, String.valueOf(id), DELETED, Map.of("sessionId", id));

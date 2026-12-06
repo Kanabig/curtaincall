@@ -7,6 +7,7 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
@@ -26,6 +27,9 @@ public class RoundRepository {
 
     private static final String COLUMNS =
             "id, phase, phase_ends_at, sale_open_at, session_id, outcome, sold_out_at, reaction_profile";
+    /** 끝난 라운드의 결과를 모으는 기간. 회차 정리의 {@code collectGrace}는 이보다 짧을 수 없다. */
+    public static final Duration COLLECT_WINDOW = Duration.ofHours(1);
+
     private static final RowMapper<Round> MAPPER = RoundRepository::map;
 
     private final JdbcTemplate jdbc;
@@ -158,12 +162,40 @@ public class RoundRepository {
         return jdbc.query(
                 "SELECT " + COLUMNS + " FROM round r WHERE phase IN ('RESULT', 'ENDED') AND session_id IS NOT NULL"
                         + " AND collect_attempts < ? AND outcome IS NOT NULL AND outcome <> 'FAILED'"
-                        + " AND (phase = 'RESULT' OR ended_at > TIMESTAMPADD(HOUR, -1, CURRENT_TIMESTAMP(6)))"
+                        + " AND (phase = 'RESULT' OR ended_at > TIMESTAMPADD(SECOND, ?, CURRENT_TIMESTAMP(6)))"
                         + " AND NOT EXISTS (SELECT 1 FROM round_summary s WHERE s.round_id = r.id)"
                         + " ORDER BY id LIMIT ?",
                 MAPPER,
                 maxAttempts,
+                -COLLECT_WINDOW.toSeconds(),
                 limit);
+    }
+
+    /**
+     * 회차를 지울 끝난 라운드. 최근 {@code keep}개 라운드는 제외하고, 결과를 모았거나 더 모을 수 없는 것(실패, 시도 소진, 끝난 지 {@code graceMillis} 경과)만 오래된 순으로 고른다.
+     */
+    public List<Round> findCleanable(int keep, int maxAttempts, long graceMillis, int limit) {
+        return jdbc.query(
+                "SELECT " + COLUMNS + " FROM round r WHERE phase = 'ENDED' AND session_id IS NOT NULL"
+                        + " AND session_cleaned_at IS NULL"
+                        + " AND id NOT IN (SELECT id FROM (SELECT id FROM round WHERE session_id IS NOT NULL"
+                        + "   ORDER BY id DESC LIMIT ?) latest)"
+                        + " AND (EXISTS (SELECT 1 FROM round_summary s WHERE s.round_id = r.id)"
+                        + "   OR outcome = 'FAILED' OR collect_attempts >= ?"
+                        + "   OR ended_at < TIMESTAMPADD(MICROSECOND, ?, CURRENT_TIMESTAMP(6)))"
+                        + " ORDER BY id LIMIT ?",
+                MAPPER,
+                keep,
+                maxAttempts,
+                -graceMillis * 1000,
+                limit);
+    }
+
+    public boolean markSessionCleaned(long id) {
+        return jdbc.update(
+                        "UPDATE round SET session_cleaned_at = CURRENT_TIMESTAMP(6) WHERE id = ? AND session_cleaned_at IS NULL",
+                        id)
+                == 1;
     }
 
     /** 봇 반응 분포는 메모리의 라운드 집계에만 있으므로 결과 단계로 넘어갈 때 행에 남긴다. */

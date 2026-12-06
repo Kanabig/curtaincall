@@ -19,7 +19,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import tools.jackson.databind.JsonNode;
 
-/** 라운드 회차 생성·중지와 좌석 맵 조회. 관리자 계정으로 gateway의 관리 경로를 부른다. */
+/** 라운드 회차 생성·중지·삭제와 좌석 맵 조회. 관리자 계정으로 gateway의 관리 경로를 부른다. */
 @Service
 public class RoundSessions {
 
@@ -73,6 +73,22 @@ public class RoundSessions {
         if (!response.ok() && response.status() != 404) {
             log.warn("라운드 회차 {} 중지 실패: {} {}", sessionId, response.status(), response.code());
         }
+    }
+
+    /**
+     * 회차를 지운다. 오픈 뒤에도 지워지고, 이미 없는 회차(404)도 지운 것으로 본다. 응답을 못 받았거나 거절되면 false라 다음 주기에 다시 한다.
+     */
+    public boolean delete(long sessionId) {
+        ApiResponse response = gateway.deleteSession(adminToken(), sessionId);
+        if (response.status() == 401) {
+            adminTokenExpiresAt = Instant.EPOCH;
+            response = gateway.deleteSession(adminToken(), sessionId);
+        }
+        if (response.ok() || response.status() == 404) {
+            return true;
+        }
+        log.warn("라운드 회차 {} 삭제 실패: {} {}", sessionId, response.status(), response.code());
+        return false;
     }
 
     /** 회차의 좌석. 구역은 처음 나온 순서가 앞쪽이다. */

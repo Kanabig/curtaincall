@@ -34,6 +34,8 @@ else
   status = 'DELETED'
   redis.call('HSET', KEYS[1], 'status', status, 'ver', ver)
   redis.call('DEL', KEYS[3], KEYS[4], KEYS[5], KEYS[6], KEYS[7], KEYS[8])
+  -- conf는 늦게 온 설정 이벤트를 막는 표식이다. 끝난 라운드마다 하나씩 쌓이지 않게 7일 뒤 만료시킨다
+  redis.call('PEXPIRE', KEYS[1], 604800000)
 end
 if status == 'ON_SALE' then
   redis.call('SADD', KEYS[2], ARGV[1])

@@ -39,14 +39,17 @@ public class SeatInventoryRepository {
 
     /**
      * 삭제된 회차로 표시한다. 재고를 아직 만들지 않은(PENDING) 회차는 만들지 않도록 DELETED로 바꾸고, 행이 없으면 DELETED 행을 남겨 뒤늦게 온 Created·Updated가
-     * 재고를 만들지 못하게 한다. 이미 재고가 만들어진 회차는 그대로 둔다(예매 이력과 점유가 남아 있다).
+     * 재고를 만들지 못하게 한다. 재고가 있는(READY) 회차는 DELETING으로 바꿔 새 점유를 막고, {@code cleanAt}부터 정리 대상이 된다. MySQL은 ON DUPLICATE KEY UPDATE의 대입을
+     * 왼쪽부터 적용하므로 next_attempt_at을 status보다 먼저 둬서 바뀌기 전 status로 판단한다.
      */
-    public void markDeleted(long sessionId, Instant now) {
+    public void markDeleted(long sessionId, Instant now, Instant cleanAt) {
         jdbc.update(
                 "INSERT INTO session_stock (session_id, status, next_attempt_at) VALUES (?, 'DELETED', ?)"
-                        + " ON DUPLICATE KEY UPDATE status = IF(status = 'PENDING', 'DELETED', status)",
+                        + " ON DUPLICATE KEY UPDATE next_attempt_at = IF(status = 'READY', ?, next_attempt_at),"
+                        + " status = IF(status = 'PENDING', 'DELETED', IF(status = 'READY', 'DELETING', status))",
                 sessionId,
-                Timestamp.from(now));
+                Timestamp.from(now),
+                Timestamp.from(cleanAt));
     }
 
     /** 회차 시작 시각을 바꾼다. 아직 등록되지 않은 회차면 아무것도 하지 않는다. */
