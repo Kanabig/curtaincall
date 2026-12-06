@@ -95,10 +95,13 @@ public record PaymentProperties(
 
     /**
      * 결제 기록 보존. 종결 상태(APPROVED, FAILED, CANCELLED)이고 마지막 변경이 {@code after} 전인 행만 지운다. 거래 조회·환불 대상(REQUESTED, UNKNOWN, CANCELLING,
-     * CANCEL_FAILED)은 나이와 상관없이 남긴다. outbox와 processed_event는 outbox 모듈이 따로 정리한다.
+     * CANCEL_FAILED)은 나이와 상관없이 남긴다.
+     *
+     * <p>기본은 꺼 둔다. 승인된 결제는 공연 전날까지 사용자가 취소할 수 있고, 환불은 결제 행이 있어야 진행되므로 보존 기간 뒤에 시작하는 공연의 예매는 환불할 수 없게 된다. 회차가 곧 지워지는 라운드 시연에서만 켠다.
+     * outbox(발행 뒤 1일)와 processed_event(7일)는 outbox 모듈이 이 설정과 무관하게 정리한다.
      */
     public record Retention(
-            @DefaultValue("true") boolean enabled,
+            @DefaultValue("false") boolean enabled,
             @DefaultValue("7d") Duration after,
             @DefaultValue("1000") int chunkSize,
             @DefaultValue("10m") Duration interval) {}

@@ -9,7 +9,7 @@ import org.springframework.stereotype.Component;
 
 /** [RND-8] 보존 기간이 지난 종결 결제를 주기적으로 지운다. */
 @Component
-@ConditionalOnProperty(prefix = "payment.retention", name = "enabled", havingValue = "true", matchIfMissing = true)
+@ConditionalOnProperty(prefix = "payment.retention", name = "enabled", havingValue = "true")
 public class PaymentRetentionScheduler {
 
     private static final Logger log = LoggerFactory.getLogger(PaymentRetentionScheduler.class);

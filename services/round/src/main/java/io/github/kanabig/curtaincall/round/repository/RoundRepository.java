@@ -26,6 +26,9 @@ public class RoundRepository {
 
     private static final String COLUMNS =
             "id, phase, phase_ends_at, sale_open_at, session_id, outcome, sold_out_at, reaction_profile";
+    /** 끝난 라운드의 결과를 모으는 기간. 회차 정리의 {@code collectGrace}는 이보다 짧을 수 없다. */
+    public static final java.time.Duration COLLECT_WINDOW = java.time.Duration.ofHours(1);
+
     private static final RowMapper<Round> MAPPER = RoundRepository::map;
 
     private final JdbcTemplate jdbc;
@@ -158,11 +161,12 @@ public class RoundRepository {
         return jdbc.query(
                 "SELECT " + COLUMNS + " FROM round r WHERE phase IN ('RESULT', 'ENDED') AND session_id IS NOT NULL"
                         + " AND collect_attempts < ? AND outcome IS NOT NULL AND outcome <> 'FAILED'"
-                        + " AND (phase = 'RESULT' OR ended_at > TIMESTAMPADD(HOUR, -1, CURRENT_TIMESTAMP(6)))"
+                        + " AND (phase = 'RESULT' OR ended_at > TIMESTAMPADD(SECOND, ?, CURRENT_TIMESTAMP(6)))"
                         + " AND NOT EXISTS (SELECT 1 FROM round_summary s WHERE s.round_id = r.id)"
                         + " ORDER BY id LIMIT ?",
                 MAPPER,
                 maxAttempts,
+                -COLLECT_WINDOW.toSeconds(),
                 limit);
     }
 

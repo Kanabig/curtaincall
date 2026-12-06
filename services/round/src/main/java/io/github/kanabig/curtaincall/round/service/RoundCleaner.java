@@ -30,6 +30,11 @@ public class RoundCleaner {
 
     public RoundCleaner(
             RoundProperties properties, CleanupProperties cleanup, RoundRepository rounds, RoundSessions sessions) {
+        if (cleanup.collectGrace().compareTo(RoundRepository.COLLECT_WINDOW) < 0) {
+            // 집계 기간 안에 회차를 지우면 아직 모으지 못한 결과의 원본이 사라진다
+            throw new IllegalArgumentException(
+                    "round.cleanup.collect-grace는 결과 집계 기간(%s) 이상이어야 한다".formatted(RoundRepository.COLLECT_WINDOW));
+        }
         this.properties = properties;
         this.cleanup = cleanup;
         this.rounds = rounds;

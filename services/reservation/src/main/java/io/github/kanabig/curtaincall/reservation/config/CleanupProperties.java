@@ -15,7 +15,7 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  */
 @ConfigurationProperties("curtaincall.cleanup")
 public record CleanupProperties(
-        @DefaultValue("30s") Duration settle,
+        @DefaultValue("5s") Duration settle,
         @DefaultValue("30s") Duration retryDelay,
         @DefaultValue("1000") int chunkSize,
         @DefaultValue("20ms") Duration chunkPause,

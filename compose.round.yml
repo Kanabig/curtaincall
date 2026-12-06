@@ -25,6 +25,12 @@ services:
       # 점유 연장은 끈다. 결제 중 좌석은 1인 한도로만 보호하고 점유는 만료된다
       CURTAINCALL_ORDER_PAYMENT_HOLD_EXTENSION: ${ROUND_PAYMENT_HOLD_EXTENSION:-0s}
 
+  payment:
+    environment:
+      # 회차가 곧 지워지는 시연에서만 결제 기록을 보존 기간 뒤 지운다(기본은 끔: 공연 전날까지 환불해야 해서 결제 행이 있어야 한다)
+      PAYMENT_RETENTION_ENABLED: ${ROUND_PAYMENT_RETENTION_ENABLED:-true}
+      PAYMENT_RETENTION_AFTER: ${ROUND_PAYMENT_RETENTION_AFTER:-7d}
+
   mock-pg:
     environment:
       # 정상 범위의 승인 지연. 이 동안 점유가 만료되면 좌석 소실과 환불을 겪는다

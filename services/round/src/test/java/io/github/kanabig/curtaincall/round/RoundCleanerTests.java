@@ -1,12 +1,15 @@
 package io.github.kanabig.curtaincall.round;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import io.github.kanabig.curtaincall.round.config.CleanupProperties;
 import io.github.kanabig.curtaincall.round.domain.Phase;
 import io.github.kanabig.curtaincall.round.repository.RoundRepository;
 import io.github.kanabig.curtaincall.round.service.RoundCleaner;
 import io.github.kanabig.curtaincall.testsupport.TestContainersConfig;
 import java.io.IOException;
+import java.time.Duration;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -98,6 +101,16 @@ class RoundCleanerTests {
 
     private boolean cleaned(long id) {
         return jdbc.queryForObject("SELECT session_cleaned_at IS NOT NULL FROM round WHERE id = ?", Boolean.class, id);
+    }
+
+    @Test
+    @DisplayName("집계 유예가 결과 집계 기간보다 짧으면 기동 시 거절한다")
+    void rejectsGraceShorterThanCollectWindow() {
+        CleanupProperties tooShort = new CleanupProperties(
+                true, 5, Duration.ofSeconds(30), 3, Duration.ofSeconds(10), Duration.ofMinutes(30));
+
+        assertThatThrownBy(() -> new RoundCleaner(null, tooShort, null, null))
+                .isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test
