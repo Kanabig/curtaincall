@@ -18,7 +18,7 @@ permissions:
 jobs:
   e2e:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
       - uses: docker/setup-buildx-action@v4
@@ -34,9 +34,11 @@ jobs:
         uses: docker/bake-action@v7
         with:
           source: .
-          files: compose.yml
+          files: |
+            compose.yml
+            compose.demo.yml
           load: true
-          targets: gateway,frontend,user,event,queue,reservation,payment,mock-pg
+          targets: gateway,frontend,user,event,queue,reservation,payment,mock-pg,round
           set: |
             gateway.cache-from=type=gha,scope=e2e-gateway
             gateway.cache-to=type=gha,scope=e2e-gateway,mode=max
@@ -54,12 +56,31 @@ jobs:
             payment.cache-to=type=gha,scope=e2e-payment,mode=max
             mock-pg.cache-from=type=gha,scope=e2e-mock-pg
             mock-pg.cache-to=type=gha,scope=e2e-mock-pg,mode=max
+            round.cache-from=type=gha,scope=e2e-round
+            round.cache-to=type=gha,scope=e2e-round,mode=max
 
+      # 라운드 엔진(compose.demo.yml)과 1~2분 라운드 시간 프로필(compose.round.yml)을 얹는다.
+      # 공연을 등록해야 round가 시작하므로 먼저 띄워 공연 ID를 .env에 넣고 round를 다시 띄운다
       - name: Up
-        run: docker compose up -d --no-build --wait --wait-timeout 300 mysql redis kafka gateway frontend user event queue reservation payment mock-pg
+        run: |
+          echo "COMPOSE_FILE=compose.yml:compose.demo.yml:compose.round.yml" >> "$GITHUB_ENV"
+          export COMPOSE_FILE=compose.yml:compose.demo.yml:compose.round.yml
+          # round 프로필의 event는 ./demo/kopis의 샘플 응답을 읽는다
+          mkdir -p demo && cp -r services/event/src/main/resources/kopis/fixture demo/kopis
+          docker compose up -d --no-build --wait --wait-timeout 300 mysql redis kafka gateway frontend user event queue reservation payment mock-pg
+          set -a; . ./.env; set +a
+          token=$(curl -fsS -H 'Content-Type: application/json' -d "{\"email\":\"$ADMIN_EMAIL\",\"password\":\"$ADMIN_PASSWORD\"}" http://localhost:8080/api/v1/auth/login | jq -r .accessToken)
+          id=$(curl -fsS -H "Authorization: Bearer $token" -H 'Content-Type: application/json' -d '{"kopisId":"PF305720"}' http://localhost:8080/api/v1/admin/performances | jq -r .id)
+          echo "ROUND_PERFORMANCE_ID=$id" >> .env
+          echo "ROUND_BOTS=10" >> .env
+          # 환불 시험은 승인 지연을 점유 TTL(20초)보다 길게 걸어 둔다. 승인 응답 재전송이 끼지 않게 응답 대기를 늘린다
+          echo "ROUND_RESPONSE_TIMEOUT=90s" >> .env
 
-      - name: E2E
-        run: frontend/e2e/run.sh
+      # 봇이 적은 라운드(0명이면 오픈 직후 끝난다): 입구부터 결과까지, 좌석 소실 환불
+      - name: E2E (봇 적음)
+        run: |
+          docker compose up -d --no-build --wait --wait-timeout 120 round
+          frontend/e2e/run.sh
         env:
           CI: 'true'
 
