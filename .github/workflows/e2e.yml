@@ -36,7 +36,7 @@ jobs:
           source: .
           files: compose.yml
           load: true
-          targets: gateway,frontend,user,event,queue,reservation,payment,mock-pg
+          targets: gateway,frontend,user,event,queue,reservation,payment,mock-pg,round
           set: |
             gateway.cache-from=type=gha,scope=e2e-gateway
             gateway.cache-to=type=gha,scope=e2e-gateway,mode=max
@@ -54,14 +54,39 @@ jobs:
             payment.cache-to=type=gha,scope=e2e-payment,mode=max
             mock-pg.cache-from=type=gha,scope=e2e-mock-pg
             mock-pg.cache-to=type=gha,scope=e2e-mock-pg,mode=max
+            round.cache-from=type=gha,scope=e2e-round
+            round.cache-to=type=gha,scope=e2e-round,mode=max
 
+      # 라운드 엔진(compose.demo.yml)과 1~2분 라운드 시간 프로필(compose.round.yml)을 얹는다.
+      # 공연을 등록해야 round가 시작하므로 먼저 띄워 공연 ID를 .env에 넣고 round를 다시 띄운다
       - name: Up
-        run: docker compose up -d --no-build --wait --wait-timeout 300 mysql redis kafka gateway frontend user event queue reservation payment mock-pg
+        run: |
+          echo "COMPOSE_FILE=compose.yml:compose.demo.yml:compose.round.yml" >> "$GITHUB_ENV"
+          export COMPOSE_FILE=compose.yml:compose.demo.yml:compose.round.yml
+          docker compose up -d --no-build --wait --wait-timeout 300 mysql redis kafka gateway frontend user event queue reservation payment mock-pg
+          set -a; . ./.env; set +a
+          token=$(curl -fsS -H 'Content-Type: application/json' -d "{\"email\":\"$ADMIN_EMAIL\",\"password\":\"$ADMIN_PASSWORD\"}" http://localhost:8080/api/v1/auth/login | jq -r .accessToken)
+          id=$(curl -fsS -H "Authorization: Bearer $token" -H 'Content-Type: application/json' -d '{"kopisId":"PF305720"}' http://localhost:8080/api/v1/admin/performances | jq -r .id)
+          echo "ROUND_PERFORMANCE_ID=$id" >> .env
+          echo "ROUND_BOTS=0" >> .env
 
-      - name: E2E
-        run: frontend/e2e/run.sh
+      # 봇 없는 라운드: 입구부터 결과까지, 좌석 소실 환불
+      - name: E2E (봇 없음)
+        run: |
+          docker compose up -d --no-build --wait --wait-timeout 120 round
+          frontend/e2e/run.sh
         env:
           CI: 'true'
+
+      # 봇이 있는 라운드: 매진 뒤 취소표
+      - name: E2E (봇 있음)
+        run: |
+          sed -i 's/^ROUND_BOTS=.*/ROUND_BOTS=50/' .env
+          docker compose up -d --no-build --wait --wait-timeout 120 round
+          frontend/e2e/run.sh
+        env:
+          CI: 'true'
+          E2E_BOTS: '1'
 
       - name: Compose logs
         if: ${{ failure() }}
