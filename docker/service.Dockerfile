@@ -17,6 +17,11 @@ RUN n=0; until ./gradlew ":services:${SERVICE}:bootJar" --no-daemon --console=pl
 
 FROM eclipse-temurin:21-jre-noble
 ARG SERVICE
+# base 이미지의 glibc(libc6, libc-bin, locales)에 수정판이 나왔는데 base가 아직 갱신되지 않아 Trivy 스캔이 실패한다.
+# 해당 패키지만 올린다(전체 upgrade는 이미지 내용이 빌드 시점마다 달라져 하지 않는다). base가 수정판을 포함하면 이 RUN을 뺀다
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends --only-upgrade libc6 libc-bin locales \
+    && rm -rf /var/lib/apt/lists/*
 RUN useradd --system --uid 10001 app
 USER app
 WORKDIR /app
