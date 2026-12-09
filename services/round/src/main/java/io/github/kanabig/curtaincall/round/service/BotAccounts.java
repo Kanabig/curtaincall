@@ -26,6 +26,7 @@ import org.springframework.stereotype.Service;
 public class BotAccounts {
 
     private static final Logger log = LoggerFactory.getLogger(BotAccounts.class);
+    private static final String INTERRUPTED = "INTERRUPTED";
     private static final String DOMAIN = "@practice.local";
     /** 만료 직전 토큰을 쓰지 않도록 남겨 두는 여유. */
     private static final long REFRESH_MARGIN_SECONDS = 120;
@@ -97,7 +98,7 @@ public class BotAccounts {
     private Account prepare(int n) {
         String email = "bot-" + n + DOMAIN;
         Account account = loginOrSignUp(email, n);
-        if (account == null) {
+        if (account == null && !Thread.currentThread().isInterrupted()) {
             // 같은 이메일이 다른 비밀번호로 이미 있다
             account = loginOrSignUp("bot-" + n + "-" + hmac("key-id").substring(0, 8) + DOMAIN, n);
         }
@@ -107,10 +108,19 @@ public class BotAccounts {
     private Account loginOrSignUp(String email, int n) {
         String password = passwordFor(email);
         ApiResponse login = gateway.login(email, password);
+        if (login.is(INTERRUPTED)) {
+            return stopped(email);
+        }
         if (login.status() == 401 && login.is("INVALID_CREDENTIALS")) {
             ApiResponse signUp = gateway.signUp(email, password, "봇 " + n);
+            if (signUp.is(INTERRUPTED)) {
+                return stopped(email);
+            }
             if (signUp.status() == 201 || signUp.status() == 409 && signUp.is("EMAIL_DUPLICATED")) {
                 login = gateway.login(email, password);
+                if (login.is(INTERRUPTED)) {
+                    return stopped(email);
+                }
             } else {
                 log.warn("봇 가입 실패 {}: {} {}", email, signUp.status(), signUp.code());
                 return null;
@@ -124,6 +134,12 @@ public class BotAccounts {
         }
         long expiresIn = login.body().path("expiresIn").asLong(1800);
         return new Account(login.text("accessToken"), clock.instant().plusSeconds(expiresIn));
+    }
+
+    /** 라운드 종료로 스레드가 인터럽트돼 호출이 끊겼다. 로그인이 실패한 것이 아니므로 WARN으로 남기지 않는다. 인터럽트 플래그는 GatewayClient가 이미 되돌려 놓았다. */
+    private Account stopped(String email) {
+        log.debug("봇 로그인 중단 {} (종료 중)", email);
+        return null;
     }
 
     private String passwordFor(String email) {
