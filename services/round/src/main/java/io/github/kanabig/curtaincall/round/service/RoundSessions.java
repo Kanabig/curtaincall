@@ -109,6 +109,7 @@ public class RoundSessions {
         }
         if (response.status() == 409 && "SESSION_NOT_CLOSED".equals(response.code())) {
             // 닫기 확인을 기다리는 중이거나 닫기 호출이 실패했던 회차다. 닫기는 멱등이라 다시 부르고 다음 주기에 지운다
+            log.info("라운드 회차 {}의 닫기가 끝나지 않아 다시 닫고 다음 주기에 지운다", sessionId);
             suspend(sessionId);
             return false;
         }
