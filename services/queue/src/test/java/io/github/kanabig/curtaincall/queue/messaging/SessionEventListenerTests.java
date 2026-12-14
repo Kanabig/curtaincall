@@ -168,6 +168,18 @@ class SessionEventListenerTests extends QueueIntegrationTest {
     }
 
     @Test
+    @DisplayName("SessionClosed도 닫기로 읽는다. compaction 뒤에는 SessionClosing 대신 이것만 남을 수 있다")
+    void closedIsClose() {
+        String closed = envelope(
+                "SessionClosed",
+                sessionId,
+                "2026-11-15T10:00:00.000+09:00",
+                "{\"sessionId\":" + sessionId + ",\"closingVersion\":1}");
+
+        assertThat(listener.parse(closed).type()).isEqualTo(Type.CLOSE);
+    }
+
+    @Test
     @DisplayName("봉투를 읽을 수 없거나 설정 값이 잘못된 이벤트는 재시도 없는 예외로 처리한다")
     void invalidEventsAreNotRetryable() {
         assertThatThrownBy(() -> listener.parse("not json")).isInstanceOf(InvalidSessionEventException.class);

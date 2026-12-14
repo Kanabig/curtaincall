@@ -65,7 +65,7 @@ public class SessionEventListener {
             return switch (type) {
                 case "SessionCreated", "SessionUpdated" ->
                     suspendedStatus(payload) ? close(sessionId, version, payload) : upsert(sessionId, version, payload);
-                case "SessionSuspended", "SessionClosing" -> close(sessionId, version, payload);
+                case "SessionSuspended", "SessionClosing", "SessionClosed" -> close(sessionId, version, payload);
                 case "SessionDeleted" -> new SessionConf(sessionId, Type.DELETE, version, 0, 0, 0);
                 default -> null;
             };
@@ -82,7 +82,7 @@ public class SessionEventListener {
     }
 
     /**
-     * 판매 중지와 닫기는 대기열에서 같은 처리다. 중지 이벤트는 전체 값을 싣는다. compaction으로 이 레코드만 남은 회차에서도 conf를 만들 수 있게 값을 함께 넘기고, 값이 없는 옛 이벤트는 0으로 둔다(이미 conf가 있으면
+     * 판매 중지와 닫기는 대기열에서 같은 처리다. compaction으로 SessionClosed가 앞선 SessionClosing을 대체할 수 있어 같이 읽는다. 이 이벤트들은 전체 값을 싣는다. compaction으로 이 레코드만 남은 회차에서도 conf를 만들 수 있게 값을 함께 넘기고, 값이 없는 옛 이벤트는 0으로 둔다(이미 conf가 있으면
      * 값은 쓰지 않는다).
      */
     private static SessionConf close(long sessionId, long version, JsonNode payload) {

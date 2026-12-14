@@ -1,5 +1,6 @@
 package io.github.kanabig.curtaincall.event.dto;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import io.github.kanabig.curtaincall.event.entity.SaleSession;
 import java.time.Instant;
 import java.time.OffsetDateTime;
@@ -8,7 +9,7 @@ import java.time.format.DateTimeFormatter;
 import java.util.List;
 
 /**
- * SessionCreated·SessionUpdated·SessionSuspended payload. 부분 변경이 아니라 바뀐 뒤 전체 값이고 좌석 목록은 없다. compaction으로 마지막 레코드만 남아도 판매 중지를 알 수 있게 판매 상태를 항상 싣는다. 시각은 오프셋을 포함한 ISO-8601 문자열이다(소비자가
+ * SessionCreated·SessionUpdated·SessionClosing·SessionClosed payload. 부분 변경이 아니라 바뀐 뒤 전체 값이고 좌석 목록은 없다. compaction으로 마지막 레코드만 남아도 닫힌 것을 알 수 있게 판매 상태를 항상 싣는다. 닫은 회차의 상태는 SUSPENDED이고 closingVersion은 닫은 회차에만 싣는다. 시각은 오프셋을 포함한 ISO-8601 문자열이다(소비자가
  * {@code OffsetDateTime.parse}로 읽는다).
  */
 public record SessionPayload(
@@ -20,7 +21,8 @@ public record SessionPayload(
         List<PriceItem> prices,
         int admissionPerSecond,
         int maxActiveUsers,
-        SaleState status) {
+        SaleState status,
+        @JsonInclude(JsonInclude.Include.NON_NULL) Integer closingVersion) {
 
     public record PriceItem(String grade, int price) {}
 
@@ -36,7 +38,8 @@ public record SessionPayload(
                         .toList(),
                 s.admissionPerSecond(),
                 s.maxActiveUsers(),
-                SaleState.of(s.suspended(), s.saleOpenAt(), s.startAt(), now));
+                SaleState.of(s.closed(), s.saleOpenAt(), s.startAt(), now),
+                s.closingVersion() == 0 ? null : s.closingVersion());
     }
 
     private static String format(Instant instant, ZoneId zone) {

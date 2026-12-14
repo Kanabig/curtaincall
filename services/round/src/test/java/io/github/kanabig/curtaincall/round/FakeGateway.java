@@ -123,7 +123,12 @@ class FakeGateway implements AutoCloseable {
                 if (deleteStatus < 300 || deleteStatus == 404) {
                     deletedSessions.add(Long.parseLong(path.substring(path.lastIndexOf('/') + 1)));
                 }
-                send(ex, deleteStatus, deleteStatus < 300 ? null : problem("SESSION_NOT_FOUND"));
+                send(
+                        ex,
+                        deleteStatus,
+                        deleteStatus < 300
+                                ? null
+                                : problem(deleteStatus == 409 ? "SESSION_NOT_CLOSED" : "SESSION_NOT_FOUND"));
             } else if (path.endsWith("/seat-map")) {
                 seatMap(ex);
             } else if (method.equals("POST") && path.endsWith("/entries")) {

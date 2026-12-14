@@ -1,16 +1,26 @@
 package io.github.kanabig.curtaincall.event.controller;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 
 import io.github.kanabig.curtaincall.event.EventIntegrationTest;
+import io.github.kanabig.curtaincall.testsupport.EventContract;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
+import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -28,6 +38,7 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.kafka.core.KafkaTemplate;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
@@ -98,6 +109,9 @@ class AdminControllerTests extends EventIntegrationTest {
 
     @Autowired
     ObjectMapper mapper;
+
+    @Autowired
+    KafkaTemplate<String, String> kafka;
 
     long performanceId;
 
@@ -363,61 +377,186 @@ class AdminControllerTests extends EventIntegrationTest {
                 .isEqualTo(HttpStatus.NOT_FOUND);
     }
 
-    @Test
-    @DisplayName("오픈 전에도 뒤에도 삭제되고 SessionDeleted가 쌓인다. 없는 회차는 404다")
-    void deleteBeforeAndAfterOpen() {
-        long early = createSession(OPEN);
-        long late = createSession(OPEN);
+    ResponseEntity<JsonNode> close(long id) {
+        return admin(HttpMethod.POST, "/api/v1/admin/sessions/" + id + "/close", null);
+    }
 
-        clock.set(OPEN.minusMillis(1));
-        assertThat(admin(HttpMethod.DELETE, "/api/v1/admin/sessions/" + early, null)
-                        .getStatusCode())
-                .isEqualTo(HttpStatus.NO_CONTENT);
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM session WHERE id = ?", Integer.class, early))
-                .isZero();
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM session_price WHERE session_id = ?", Integer.class, early))
-                .isZero();
+    ResponseEntity<JsonNode> delete(long id) {
+        return admin(HttpMethod.DELETE, "/api/v1/admin/sessions/" + id, null);
+    }
 
-        clock.set(OPEN.plusSeconds(60));
-        assertThat(admin(HttpMethod.DELETE, "/api/v1/admin/sessions/" + late, null)
-                        .getStatusCode())
-                .isEqualTo(HttpStatus.NO_CONTENT);
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM session WHERE id = ?", Integer.class, late))
-                .isZero();
-        assertThat(outboxTypes())
-                .containsExactly("SessionCreated", "SessionCreated", "SessionDeleted", "SessionDeleted");
+    String lifecycle(long id) {
+        return jdbc.queryForObject("SELECT lifecycle FROM session WHERE id = ?", String.class, id);
+    }
 
-        assertThat(admin(HttpMethod.DELETE, "/api/v1/admin/sessions/" + late, null)
-                        .getStatusCode())
-                .isEqualTo(HttpStatus.NOT_FOUND);
+    /** reservation이 보내는 메시지와 같은 골든에서 eventId, 회차, 닫기 버전만 바꾼다. */
+    void sendSettled(String eventId, long sessionId, int closingVersion) throws Exception {
+        // eventId를 마지막에 바꾼다. 먼저 바꾸면 UUID 안의 "101"까지 회차 번호로 바뀔 수 있다
+        String message = EventContract.golden("SessionSettled")
+                .replace("101", String.valueOf(sessionId))
+                .replace("\"closingVersion\":1", "\"closingVersion\":" + closingVersion)
+                .replace(EventContract.EVENT_ID, eventId);
+        kafka.send("reservation.session", String.valueOf(sessionId), message).get();
+    }
+
+    void awaitConsumed(String eventId) {
+        await().atMost(Duration.ofSeconds(20))
+                .untilAsserted(() -> assertThat(jdbc.queryForObject(
+                                "SELECT COUNT(*) FROM processed_event WHERE event_id = ?", Integer.class, eventId))
+                        .isEqualTo(1));
     }
 
     @Test
-    @DisplayName("판매 중지는 SessionSuspended를 한 번만 쌓는다")
-    void suspendIsIdempotent() throws Exception {
+    @DisplayName("닫기를 두 번 불러도 SessionClosing은 한 건이고, 닫은 회차는 수정할 수 없다")
+    void closeIsIdempotent() throws Exception {
         long id = createSession(OPEN);
         clock.set(OPEN.plusSeconds(60));
+
+        ResponseEntity<JsonNode> first = close(id);
+        assertThat(first.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(close(id).getStatusCode()).isEqualTo(HttpStatus.OK);
+
+        assertThat(outboxTypes()).containsExactly("SessionCreated", "SessionClosing");
+        assertThat(lifecycle(id)).isEqualTo("CLOSING");
+        // compaction으로 이 레코드만 남아도 소비자가 상태를 만들 수 있게 전체 값을 싣는다
+        JsonNode payload = lastOutboxPayload();
+        assertThat(payload.get("closingVersion").asInt()).isEqualTo(1);
+        assertThat(payload.get("status").asText()).isEqualTo("SUSPENDED");
+        assertThat(payload.hasNonNull("saleOpenAt")).isTrue();
+        assertThat(payload.get("prices")).hasSize(4);
+
+        ResponseEntity<JsonNode> update =
+                admin(HttpMethod.PATCH, "/api/v1/admin/sessions/" + id, Map.of("admissionPerSecond", 80));
+        assertThat(update.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+        assertThat(update.getBody().get("code").asText()).isEqualTo("SESSION_NOT_ON_SALE");
+        assertThat(close(999999).getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+    }
+
+    @Test
+    @DisplayName("전환 기간의 suspend는 close와 같다")
+    void suspendClosesSession() {
+        long id = createSession(OPEN);
         String path = "/api/v1/admin/sessions/" + id + "/suspend";
 
         assertThat(admin(HttpMethod.POST, path, null).getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
         assertThat(admin(HttpMethod.POST, path, null).getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
 
-        assertThat(outboxTypes()).containsExactly("SessionCreated", "SessionSuspended");
-        // compaction으로 이 레코드만 남아도 소비자가 상태를 만들 수 있게 전체 값을 싣는다
-        JsonNode payload = lastOutboxPayload();
-        assertThat(payload.get("sessionId").asLong()).isEqualTo(id);
-        assertThat(payload.hasNonNull("saleOpenAt")).isTrue();
-        assertThat(payload.hasNonNull("admissionPerSecond")).isTrue();
-        assertThat(payload.hasNonNull("maxActiveUsers")).isTrue();
-        assertThat(payload.get("status").asText()).isEqualTo("SUSPENDED");
+        assertThat(outboxTypes()).containsExactly("SessionCreated", "SessionClosing");
+    }
 
-        // 중지 뒤의 수정 이벤트가 compaction으로 중지 이벤트를 대체해도 중지 상태가 남는다
-        admin(HttpMethod.PATCH, "/api/v1/admin/sessions/" + id, Map.of("admissionPerSecond", 80));
-        assertThat(outboxTypes()).containsExactly("SessionCreated", "SessionSuspended", "SessionUpdated");
-        assertThat(lastOutboxPayload().get("status").asText()).isEqualTo("SUSPENDED");
-        assertThat(admin(HttpMethod.POST, "/api/v1/admin/sessions/999/suspend", null)
+    @Test
+    @DisplayName("버전이 다른 확인과 같은 확인의 재전달은 전이를 일으키지 않는다")
+    void settleMovesToClosedOnce() throws Exception {
+        long id = createSession(OPEN);
+        String early = UUID.randomUUID().toString();
+        sendSettled(early, id, 1);
+        awaitConsumed(early);
+        assertThat(lifecycle(id)).isEqualTo("ON_SALE");
+
+        close(id);
+        String stale = UUID.randomUUID().toString();
+        sendSettled(stale, id, 2);
+        awaitConsumed(stale);
+        assertThat(lifecycle(id)).isEqualTo("CLOSING");
+
+        String valid = UUID.randomUUID().toString();
+        sendSettled(valid, id, 1);
+        awaitConsumed(valid);
+        assertThat(lifecycle(id)).isEqualTo("CLOSED");
+
+        sendSettled(valid, id, 1);
+        String again = UUID.randomUUID().toString();
+        sendSettled(again, id, 1);
+        awaitConsumed(again);
+        assertThat(outboxTypes()).containsExactly("SessionCreated", "SessionClosing", "SessionClosed");
+    }
+
+    @Test
+    @DisplayName("ON_SALE·CLOSING 삭제는 409, CLOSED 삭제는 SessionDeleted를 쌓고 이후 조회되지 않는다")
+    void deleteOnlyWhenClosed() throws Exception {
+        long id = createSession(OPEN);
+        ResponseEntity<JsonNode> onSale = delete(id);
+        assertThat(onSale.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+        assertThat(onSale.getBody().get("code").asText()).isEqualTo("SESSION_NOT_CLOSED");
+        close(id);
+        assertThat(delete(id).getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+
+        String ack = UUID.randomUUID().toString();
+        sendSettled(ack, id, 1);
+        awaitConsumed(ack);
+        assertThat(delete(id).getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
+
+        assertThat(outboxTypes())
+                .containsExactly("SessionCreated", "SessionClosing", "SessionClosed", "SessionDeleted");
+        assertThat(call(null, HttpMethod.GET, "/api/v1/sessions/" + id, null).getStatusCode())
+                .isEqualTo(HttpStatus.NOT_FOUND);
+        assertThat(call(null, HttpMethod.GET, "/api/v1/performances/" + performanceId, null)
+                        .getBody()
+                        .get("sessions"))
+                .isEmpty();
+        assertThat(delete(id).getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+        assertThat(close(id).getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+    }
+
+    ResponseEntity<JsonNode> createWithKey(String key, Object body) {
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.APPLICATION_JSON);
+        headers.set("X-User-Role", "ADMIN");
+        headers.set("Idempotency-Key", key);
+        return rest.exchange(
+                "/api/v1/admin/performances/" + performanceId + "/sessions",
+                HttpMethod.POST,
+                new HttpEntity<>(body, headers),
+                JsonNode.class);
+    }
+
+    @Test
+    @DisplayName("같은 키·같은 본문은 처음 회차를 돌려주고 SessionCreated는 한 건이다. 본문이 다르면 409다")
+    void createWithIdempotencyKey() {
+        String key = UUID.randomUUID().toString();
+        ResponseEntity<JsonNode> first = createWithKey(key, sessionBody(OPEN));
+        assertThat(first.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+        long id = first.getBody().get("sessionId").asLong();
+
+        // 오픈 시각이 지난 뒤의 재요청도 값 검증에 걸리지 않는다
+        clock.set(OPEN.plusSeconds(1));
+        ResponseEntity<JsonNode> again = createWithKey(key, sessionBody(OPEN));
+        assertThat(again.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(again.getBody().get("sessionId").asLong()).isEqualTo(id);
+
+        ResponseEntity<JsonNode> other = createWithKey(key, sessionBody(OPEN.plusSeconds(60)));
+        assertThat(other.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+        assertThat(other.getBody().get("code").asText()).isEqualTo("IDEMPOTENCY_KEY_REUSED");
+        assertThat(outboxTypes()).containsExactly("SessionCreated");
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM session", Integer.class))
+                .isEqualTo(1);
+
+        ResponseEntity<JsonNode> found = admin(HttpMethod.GET, "/api/v1/admin/sessions?clientKey=" + key, null);
+        assertThat(found.getBody().get("sessionId").asLong()).isEqualTo(id);
+        assertThat(admin(HttpMethod.GET, "/api/v1/admin/sessions?clientKey=" + UUID.randomUUID(), null)
                         .getStatusCode())
                 .isEqualTo(HttpStatus.NOT_FOUND);
+        assertThat(createWithKey("not-a-uuid", sessionBody(OPEN)).getStatusCode())
+                .isEqualTo(HttpStatus.BAD_REQUEST);
+    }
+
+    @Test
+    @DisplayName("같은 키 요청이 동시에 와도 회차는 하나다")
+    void concurrentCreateWithSameKey() throws Exception {
+        String key = UUID.randomUUID().toString();
+        try (ExecutorService pool = Executors.newFixedThreadPool(8)) {
+            List<Callable<Long>> calls = Collections.nCopies(8, () -> {
+                ResponseEntity<JsonNode> response = createWithKey(key, sessionBody(OPEN));
+                assertThat(response.getStatusCode()).isIn(HttpStatus.CREATED, HttpStatus.OK);
+                return response.getBody().get("sessionId").asLong();
+            });
+            Set<Long> ids = new HashSet<>();
+            for (Future<Long> result : pool.invokeAll(calls)) {
+                ids.add(result.get());
+            }
+            assertThat(ids).hasSize(1);
+        }
+        assertThat(outboxTypes()).containsExactly("SessionCreated");
     }
 
     @Test

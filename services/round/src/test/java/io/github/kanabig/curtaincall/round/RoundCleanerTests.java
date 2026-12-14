@@ -219,6 +219,24 @@ class RoundCleanerTests {
     }
 
     @Test
+    @DisplayName("닫기가 끝나지 않아 삭제가 409면 닫기를 다시 부르고 다음 주기에 지운다")
+    void reclosesWhenNotClosed() {
+        long r1 = endedRound(311, true, "HOUR, -3");
+        endedRound(312, true, "HOUR, -2");
+        endedRound(313, true, "HOUR, -1");
+        int before = GATEWAY.suspends.get();
+
+        GATEWAY.deleteStatus = 409;
+        assertThat(cleaner.cleanOnce()).isZero();
+        assertThat(cleaned(r1)).isFalse();
+        assertThat(GATEWAY.suspends.get()).isEqualTo(before + 1);
+
+        GATEWAY.deleteStatus = 204;
+        assertThat(cleaner.cleanOnce()).isEqualTo(1);
+        assertThat(cleaned(r1)).isTrue();
+    }
+
+    @Test
     @DisplayName("대기실이 짧아 오픈이 코앞이어도 정리는 돈다. 끝난 라운드 중 최근 것과 진행 중인 라운드의 회차는 건드리지 않는다")
     void cleansDuringShortWaiting() {
         long old = endedRound(401, true, "HOUR, -3");
