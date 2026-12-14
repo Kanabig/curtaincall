@@ -64,10 +64,8 @@ public class SessionEventListener {
             long sessionId = sessionId(root, payload);
             return switch (type) {
                 case "SessionCreated", "SessionUpdated" ->
-                    suspendedStatus(payload)
-                            ? suspend(sessionId, version, payload)
-                            : upsert(sessionId, version, payload);
-                case "SessionSuspended" -> suspend(sessionId, version, payload);
+                    suspendedStatus(payload) ? close(sessionId, version, payload) : upsert(sessionId, version, payload);
+                case "SessionSuspended", "SessionClosing" -> close(sessionId, version, payload);
                 case "SessionDeleted" -> new SessionConf(sessionId, Type.DELETE, version, 0, 0, 0);
                 default -> null;
             };
@@ -84,31 +82,26 @@ public class SessionEventListener {
     }
 
     /**
-     * 중지 이벤트도 전체 값을 싣는다. compaction으로 이 레코드만 남은 회차에서도 conf를 만들 수 있게 값을 함께 넘기고, 값이 없는 옛 이벤트는 0으로 둔다(이미 conf가 있으면
+     * 판매 중지와 닫기는 대기열에서 같은 처리다. 중지 이벤트는 전체 값을 싣는다. compaction으로 이 레코드만 남은 회차에서도 conf를 만들 수 있게 값을 함께 넘기고, 값이 없는 옛 이벤트는 0으로 둔다(이미 conf가 있으면
      * 값은 쓰지 않는다).
      */
-    private static SessionConf suspend(long sessionId, long version, JsonNode payload) {
+    private static SessionConf close(long sessionId, long version, JsonNode payload) {
         if (payload == null
                 || !payload.hasNonNull("saleOpenAt")
                 || !payload.hasNonNull("admissionPerSecond")
                 || !payload.hasNonNull("maxActiveUsers")) {
-            return new SessionConf(sessionId, Type.SUSPEND, version, 0, 0, 0);
+            return new SessionConf(sessionId, Type.CLOSE, version, 0, 0, 0);
         }
         SessionConf full;
         try {
             full = upsert(sessionId, version, payload);
         } catch (InvalidSessionEventException | DateTimeParseException e) {
-            // 판매 중지는 값보다 중요하다. 값이 잘못돼도 중지는 적용하고 conf 채우기만 건너뛴다
-            log.warn("중지 이벤트의 전체 값을 읽지 못해 값 없이 중지만 적용한다: sessionId={}", sessionId, e);
-            return new SessionConf(sessionId, Type.SUSPEND, version, 0, 0, 0);
+            // 닫기는 값보다 중요하다. 값이 잘못돼도 닫기는 적용하고 conf 채우기만 건너뛴다
+            log.warn("중지·닫기 이벤트의 전체 값을 읽지 못해 값 없이 닫기만 적용한다: sessionId={}", sessionId, e);
+            return new SessionConf(sessionId, Type.CLOSE, version, 0, 0, 0);
         }
         return new SessionConf(
-                sessionId,
-                Type.SUSPEND,
-                version,
-                full.saleOpenAtMs(),
-                full.admissionPerSecond(),
-                full.maxActiveUsers());
+                sessionId, Type.CLOSE, version, full.saleOpenAtMs(), full.admissionPerSecond(), full.maxActiveUsers());
     }
 
     private static SessionConf upsert(long sessionId, long version, JsonNode payload) {

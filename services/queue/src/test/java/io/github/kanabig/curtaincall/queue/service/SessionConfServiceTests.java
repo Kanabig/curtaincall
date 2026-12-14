@@ -66,23 +66,23 @@ class SessionConfServiceTests extends QueueIntegrationTest {
     @DisplayName("중지하면 판매 중 집합에서 빠지고 이후 SessionUpdated는 무시해 다시 열지 않는다")
     void suspendIsTerminal() {
         service.apply(upsert(1000, 1_800_000_000_000L, 50, 300));
-        service.apply(new SessionConf(sessionId, Type.SUSPEND, 2000, 0, 0, 0));
+        service.apply(new SessionConf(sessionId, Type.CLOSE, 2000, 0, 0, 0));
 
-        assertThat(conf()).containsEntry("status", "SUSPENDED");
+        assertThat(conf()).containsEntry("status", "CLOSING");
         assertThat(open()).isFalse();
 
         service.apply(upsert(3000, 1_800_000_000_000L, 70, 300));
-        assertThat(conf()).containsEntry("status", "SUSPENDED").containsEntry("admissionPerSecond", "50");
+        assertThat(conf()).containsEntry("status", "CLOSING").containsEntry("admissionPerSecond", "50");
         assertThat(open()).isFalse();
     }
 
     @Test
     @DisplayName("중지 이벤트보다 오래된 SessionCreated가 뒤늦게 와도 중지 상태가 유지된다")
     void lateCreatedAfterSuspend() {
-        service.apply(new SessionConf(sessionId, Type.SUSPEND, 2000, 0, 0, 0));
+        service.apply(new SessionConf(sessionId, Type.CLOSE, 2000, 0, 0, 0));
         service.apply(upsert(1000, 1_800_000_000_000L, 50, 300));
 
-        assertThat(conf()).containsEntry("status", "SUSPENDED");
+        assertThat(conf()).containsEntry("status", "CLOSING");
         assertThat(open()).isFalse();
     }
 
@@ -91,9 +91,9 @@ class SessionConfServiceTests extends QueueIntegrationTest {
     void suspendAppliedEvenIfOlderThanUpdate() {
         service.apply(upsert(1000, 1_800_000_000_000L, 50, 300));
         service.apply(upsert(101_000, 1_800_000_000_000L, 70, 300));
-        service.apply(new SessionConf(sessionId, Type.SUSPEND, 100_000, 0, 0, 0));
+        service.apply(new SessionConf(sessionId, Type.CLOSE, 100_000, 0, 0, 0));
 
-        assertThat(conf()).containsEntry("status", "SUSPENDED").containsEntry("ver", "101000");
+        assertThat(conf()).containsEntry("status", "CLOSING").containsEntry("ver", "101000");
         assertThat(open()).isFalse();
     }
 
@@ -132,9 +132,9 @@ class SessionConfServiceTests extends QueueIntegrationTest {
     @Test
     @DisplayName("[NFR-11] Redis를 잃은 뒤 마지막 이벤트인 중지·삭제만 재소비돼도 회차를 열지 않고, 이후 늦은 설정 이벤트도 되살리지 못한다")
     void terminalEventOnEmptyRedisKeepsSessionClosed() {
-        service.apply(new SessionConf(sessionId, Type.SUSPEND, 2000, 0, 0, 0));
+        service.apply(new SessionConf(sessionId, Type.CLOSE, 2000, 0, 0, 0));
 
-        assertThat(conf()).containsEntry("status", "SUSPENDED");
+        assertThat(conf()).containsEntry("status", "CLOSING");
         assertThat(open()).isFalse();
         service.apply(upsert(1500, 1_800_000_000_000L, 50, 300));
         assertThat(open()).isFalse();
