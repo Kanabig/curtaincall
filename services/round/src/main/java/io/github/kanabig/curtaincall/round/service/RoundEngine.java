@@ -258,7 +258,13 @@ public class RoundEngine {
             return false;
         }
         if (!rounds.attachSession(id, sessionId)) {
-            sessions.close(sessionId);
+            // 같은 키의 요청은 같은 회차를 돌려받는다. 다른 쪽이 이미 붙인 회차는 닫지 않는다
+            boolean attached = rounds.find(id)
+                    .filter(r -> Long.valueOf(sessionId).equals(r.sessionId()))
+                    .isPresent();
+            if (!attached) {
+                sessions.close(sessionId);
+            }
             return false;
         }
         startBots(rounds.find(id).orElse(round));
