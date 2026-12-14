@@ -38,7 +38,22 @@ public class LayoutTemplateBuilder {
                         ? generator.generate(template.seats(), null)
                         : rectangles(template.sections()));
         specs.sort(Comparator.comparingInt(SeatSpec::y).thenComparingInt(SeatSpec::x));
+        rejectOverlaps(template, specs);
         return assign(template, specs);
+    }
+
+    /** 열 이름·번호는 층 안에서, 좌표는 배치 전체에서 겹치면 안 된다(hall_seat의 UNIQUE 제약). 저장하다 실패하기 전에 거절한다. */
+    private static void rejectOverlaps(Template template, List<SeatSpec> specs) {
+        Set<String> positions = new HashSet<>();
+        Set<String> points = new HashSet<>();
+        for (SeatSpec s : specs) {
+            if (!positions.add(s.floor() + "/" + s.row() + "/" + s.number())) {
+                throw invalid(template, "좌석이 겹친다: " + s.floor() + "층 " + s.row() + "열 " + s.number() + "번");
+            }
+            if (!points.add(s.x() + "," + s.y())) {
+                throw invalid(template, "좌표가 겹친다: x=" + s.x() + " y=" + s.y());
+            }
+        }
     }
 
     private static List<SeatSpec> rectangles(List<Section> sections) {

@@ -86,4 +86,21 @@ class LayoutTemplateBuilderTests {
         assertThatThrownBy(() -> builder.build(rectangle(4, 10, new Grade("A", 500), new Grade("A", 1000))))
                 .isInstanceOf(IllegalStateException.class);
     }
+
+    @Test
+    @DisplayName("구역끼리 열 이름·번호나 좌표가 겹치면 만들지 않는다")
+    void overlappingSections() {
+        Section front = new Section(1, "A", 2, 2, "R", 1, 1);
+
+        assertThatThrownBy(() -> builder.build(sections(front, new Section(1, "B", 2, 2, "R", 4, 1))))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("좌석이 겹친다");
+        assertThatThrownBy(() -> builder.build(sections(front, new Section(1, "B", 2, 2, "S", 2, 1))))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("좌표가 겹친다");
+    }
+
+    static Template sections(Section... sections) {
+        return new Template("T@1", null, List.of(sections), List.of(new Grade("전석", 1000)));
+    }
 }
