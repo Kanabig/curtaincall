@@ -23,6 +23,14 @@ public final class SessionRequests {
             @Min(1) int admissionPerSecond,
             @Min(1) int maxActiveUsers) {}
 
+    public record TemplateCreateRequest(
+            @NotBlank @Size(max = 30) String layoutKey,
+            @NotNull OffsetDateTime startAt,
+            @NotNull OffsetDateTime saleOpenAt,
+            @NotEmpty List<@Valid PriceRequest> prices,
+            @Min(1) int admissionPerSecond,
+            @Min(1) int maxActiveUsers) {}
+
     /** 보낸 필드만 바꾼다. */
     public record UpdateRequest(
             OffsetDateTime startAt,

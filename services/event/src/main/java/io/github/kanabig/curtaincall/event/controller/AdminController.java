@@ -4,6 +4,7 @@ import io.github.kanabig.curtaincall.event.config.KopisProperties;
 import io.github.kanabig.curtaincall.event.dto.SessionPayload;
 import io.github.kanabig.curtaincall.event.dto.SessionRequests.CreateRequest;
 import io.github.kanabig.curtaincall.event.dto.SessionRequests.RegisterPerformanceRequest;
+import io.github.kanabig.curtaincall.event.dto.SessionRequests.TemplateCreateRequest;
 import io.github.kanabig.curtaincall.event.dto.SessionRequests.UpdateRequest;
 import io.github.kanabig.curtaincall.event.entity.SaleSession;
 import io.github.kanabig.curtaincall.event.service.KopisAdminService;
@@ -64,7 +65,18 @@ public class AdminController {
             @PathVariable long id,
             @Valid @RequestBody CreateRequest request,
             @RequestHeader(name = "Idempotency-Key", required = false) String idempotencyKey) {
-        Creation creation = sessions.create(id, request, idempotencyKey);
+        return created(sessions.create(id, request, idempotencyKey));
+    }
+
+    /** 좌석 템플릿 회차. 새로 만들면 201, 같은 생성 키로 이미 만들었으면 200. */
+    @PostMapping("/api/v1/admin/sessions")
+    public ResponseEntity<SessionPayload> createTemplateSession(
+            @Valid @RequestBody TemplateCreateRequest request,
+            @RequestHeader(name = "Idempotency-Key", required = false) String idempotencyKey) {
+        return created(sessions.create(request, idempotencyKey));
+    }
+
+    private ResponseEntity<SessionPayload> created(Creation creation) {
         return ResponseEntity.status(creation.created() ? HttpStatus.CREATED : HttpStatus.OK)
                 .body(toPayload(creation.session()));
     }

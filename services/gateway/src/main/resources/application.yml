@@ -20,7 +20,7 @@ spring:
             - id: event
               uri: ${EVENT_SERVICE_URL:http://event:8082}
               predicates:
-                - Path=/api/v1/performances/**,/api/v1/sessions/{id},/api/v1/sessions/{id}/seat-map,/api/v1/admin/**
+                - Path=/api/v1/performances/**,/api/v1/sessions/{id},/api/v1/sessions/{id}/seat-map,/api/v1/layouts/{key},/api/v1/admin/**
             - id: queue
               uri: ${QUEUE_SERVICE_URL:http://queue:8083}
               predicates:

@@ -61,6 +61,21 @@ public class HallSeatRepository {
                 });
     }
 
+    /** 템플릿 좌석을 층·구역·등급으로 센다. 좌석 ID 순(무대 앞에서 뒤)이다. 템플릿이 아니면(없거나 등급 없는 공연장 배치) 비어 있다. */
+    public List<SectionCount> countTemplateSections(String layoutKey) {
+        return jdbc.query(
+                "SELECT layout_key, floor, section, grade, COUNT(*) AS seats FROM hall_seat"
+                        + " WHERE layout_key = ? AND grade IS NOT NULL GROUP BY layout_key, floor, section, grade"
+                        + " ORDER BY MIN(seat_id)",
+                (rs, i) -> new SectionCount(
+                        rs.getString("layout_key"),
+                        rs.getInt("floor"),
+                        rs.getString("section"),
+                        rs.getString("grade"),
+                        rs.getInt("seats")),
+                layoutKey);
+    }
+
     public boolean hasLayout(String layoutKey) {
         Integer found =
                 jdbc.queryForObject("SELECT COUNT(*) FROM hall_layout WHERE layout_key = ?", Integer.class, layoutKey);
@@ -108,6 +123,8 @@ public class HallSeatRepository {
 
     /** grade는 템플릿 좌석에만 있다. 공연장 배치는 null이다. */
     public record SeatRow(long seatId, SeatSpec spec, String grade) {}
+
+    public record SectionCount(String layoutKey, int floor, String section, String grade, int seats) {}
 
     public record HallScale(Integer seatScale, Integer disabledSeatScale) {}
 }

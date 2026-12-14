@@ -3,11 +3,14 @@ package io.github.kanabig.curtaincall.event.entity;
 import java.time.Instant;
 import java.util.List;
 
-/** 판매 회차. 이벤트에 싣는 값은 모두 여기 있다. */
+/**
+ * 판매 회차. 이벤트에 싣는 값은 모두 여기 있다. 좌석 템플릿으로 만든 회차는 layoutKey만, 공연 회차는 performanceId·venueId만 있다.
+ */
 public record SaleSession(
         long id,
-        long performanceId,
+        Long performanceId,
         String venueId,
+        String layoutKey,
         Instant startAt,
         Instant saleOpenAt,
         List<Price> prices,
@@ -22,6 +25,11 @@ public record SaleSession(
         CLOSING,
         CLOSED,
         DELETED
+    }
+
+    /** 좌석을 읽을 배치. 공연 회차는 공연장 배치(키가 공연장 ID)를 쓴다. */
+    public String seatLayoutKey() {
+        return layoutKey != null ? layoutKey : venueId;
     }
 
     public boolean closed() {

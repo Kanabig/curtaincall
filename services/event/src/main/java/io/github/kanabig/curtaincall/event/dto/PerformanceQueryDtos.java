@@ -1,5 +1,6 @@
 package io.github.kanabig.curtaincall.event.dto;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import java.time.LocalDate;
 import java.util.List;
 import tools.jackson.databind.JsonNode;
@@ -56,7 +57,7 @@ public final class PerformanceQueryDtos {
 
     public record SessionDetail(
             long id,
-            long performanceId,
+            @JsonInclude(JsonInclude.Include.NON_NULL) Long performanceId,
             String startAt,
             String saleOpenAt,
             SaleState saleState,
