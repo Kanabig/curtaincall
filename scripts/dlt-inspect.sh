@@ -38,7 +38,7 @@ for svc in "${SERVICES[@]}"; do
         echo "== $svc"
         found=0
         for topic in $QUEUE_DLT_TOPICS; do
-            entries=$(kafka_read "$topic")
+            entries=$(kafka_read "$topic") || exit 1
             [ -z "$entries" ] || entries=$(head -n "$LIMIT" <<< "$entries")
             [ -n "$entries" ] || continue
             found=1

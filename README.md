@@ -71,7 +71,7 @@ docker compose -p demo -f compose.yml -f compose.demo.yml down -v   # 되돌리�
 
 끝난 라운드의 회차 정리는 진행 중인 주문이 있으면 미룬다. 결제·환불 메시지가 재시도(1s, 2s, 4s)에 실패해 `{토픽}.DLT`로 가면 주문이 중간 상태에 머물러 정리가 계속 미뤄진다. 미룬 횟수가 `curtaincall.cleanup.postpone-warn-threshold`(기본 10)를 넘으면 reservation이 warn 로그를 남기고, 그런 회차 수가 `cleanup.stuck.sessions`로 노출된다.
 
-1. 확인: `scripts/dlt-inspect.sh [-p 프로젝트]`. 서비스별 DLT의 원래 토픽, 키(주문 id 또는 회차 id), 실패 원인을 보여 준다. queue는 위치·키·값만 보여 주고 실패 원인은 queue 로그에서 본다.
+1. 확인: `scripts/dlt-inspect.sh [-p 프로젝트]`. 서비스별 DLT의 원래 토픽, 키(주문 id 또는 회차 id), 실패 원인을 보여 준다. queue는 위치·키·eventType·값만 보여 주고 실패 원인은 queue 로그에서 본다.
 2. 원인 조치: 실패 원인(DB 오류, 의존 서비스 장애 등)을 먼저 해소한다. 역직렬화 실패처럼 메시지 자체가 잘못된 것은 다시 넣어도 같은 DLT로 돌아온다.
 3. 재처리: `scripts/dlt-replay.sh [-p 프로젝트] [-n 건수 | -o 파티션:오프셋,...] <서비스> <DLT 토픽>`. 대상 목록을 보여 주고 확인을 받은 뒤 원래 토픽으로 다시 넣는다. 원래 키·값과 업무 헤더를 유지하고 DLT 기록용 헤더만 뗀다(queue는 키·값만 넣는다).
 

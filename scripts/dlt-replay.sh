@@ -38,7 +38,7 @@ confirm() {
 if [ "$svc" = queue ]; then
     . "$(dirname "$0")/dlt-kafka-lib.sh"
     case " $QUEUE_DLT_TOPICS " in *" $topic "*) ;; *) echo "queue의 DLT가 아니다: $topic ($QUEUE_DLT_TOPICS)" >&2; exit 2 ;; esac
-    entries=$(kafka_read "$topic")
+    entries=$(kafka_read "$topic") || exit 1
     if [ -n "$OFFSETS" ]; then
         selected=$(awk -F "$SEP" -v o=",$OFFSETS," 'index(o, "," $1 ":" $2 ",")' <<< "$entries")
     else
