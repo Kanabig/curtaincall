@@ -1,13 +1,15 @@
 # 모든 서비스가 같은 Dockerfile을 쓴다: docker build -f docker/service.Dockerfile --build-arg SERVICE=user .
-FROM eclipse-temurin:21-jdk-noble AS build
+FROM eclipse-temurin:21-jdk-noble AS plugins
 WORKDIR /workspace
 COPY gradlew settings.gradle build.gradle gradle.properties ./
 COPY gradle gradle
 COPY build-logic build-logic
-# 빌드 플러그인 의존성만 먼저 받는 레이어. build-logic이 바뀌지 않으면 이미지 캐시(type=gha)로 재사용한다
+# 빌드 플러그인 의존성만 받는 단계. 서비스와 무관해서 CI는 이 단계를 한 번만 만들어 모든 이미지 job이 캐시로 공유한다
 # Maven Central가 병렬 job의 요청을 429로 거절하는 경우가 있어 간격을 늘려 다섯 번까지 시도한다
 RUN n=0; until ./gradlew :build-logic:compileJava --no-daemon --console=plain; do \
       n=$((n+1)); [ "$n" -ge 5 ] && exit 1; sleep $((n*30)); done
+
+FROM plugins AS build
 COPY libs libs
 COPY services services
 ARG SERVICE
