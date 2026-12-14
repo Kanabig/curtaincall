@@ -3,8 +3,10 @@ package io.github.kanabig.curtaincall.event.service;
 import io.github.kanabig.curtaincall.event.dto.SeatSpec;
 import io.github.kanabig.curtaincall.event.repository.HallSeatRepository;
 import io.github.kanabig.curtaincall.event.repository.HallSeatRepository.HallScale;
+import io.github.kanabig.curtaincall.event.repository.HallSeatRepository.SeatRow;
 import java.time.Clock;
 import java.util.List;
+import java.util.stream.IntStream;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -45,7 +47,12 @@ public class HallLayoutService {
             // 동시에 만든 쪽이 먼저 커밋했다. 그쪽 배치를 쓴다.
             return Result.created(Outcome.EXISTING, seats.findSeatsLatest(mt13id));
         }
-        seats.insertSeats(mt13id, generated);
+        // 생성기는 y 다음 x 순서로 내므로 그 순서가 좌석 ID다. 등급은 회차 가격표로 정하므로 저장하지 않는다
+        seats.insertSeats(
+                mt13id,
+                IntStream.range(0, generated.size())
+                        .mapToObj(i -> new SeatRow(i + 1L, generated.get(i), null))
+                        .toList());
         return Result.created(Outcome.CREATED, generated);
     }
 

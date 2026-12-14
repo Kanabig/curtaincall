@@ -3,12 +3,12 @@
 -- event_db가 비어 있을 때(compose down -v 직후) 한 번 실행한다.
 SET SESSION cte_max_recursion_depth = 20000;
 
-DELETE FROM hall_seat WHERE mt13id = 'FC000680-09';
-DELETE FROM hall_layout WHERE mt13id = 'FC000680-09';
+DELETE FROM hall_seat WHERE layout_key = 'FC000680-09';
+DELETE FROM hall_layout WHERE layout_key = 'FC000680-09';
 
-INSERT INTO hall_layout (mt13id, seat_count, generated_at) VALUES ('FC000680-09', 10000, NOW(6));
+INSERT INTO hall_layout (layout_key, seat_count, generated_at) VALUES ('FC000680-09', 10000, NOW(6));
 
-INSERT INTO hall_seat (seat_id, mt13id, floor, section, row_label, seat_no, x, y, depth, wheelchair)
+INSERT INTO hall_seat (seat_id, layout_key, floor, section, row_label, seat_no, x, y, depth, wheelchair)
 WITH RECURSIVE n (i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 10000)
 SELECT i, 'FC000680-09', 1, 'A', CONCAT('R', FLOOR((i - 1) / 100) + 1), ((i - 1) MOD 100) + 1,
        ((i - 1) MOD 100) + 1, FLOOR((i - 1) / 100) + 1, FLOOR((i - 1) / 10), FALSE
