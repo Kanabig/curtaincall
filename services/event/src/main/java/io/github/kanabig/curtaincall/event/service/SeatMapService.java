@@ -136,7 +136,7 @@ public class SeatMapService {
                 true);
         Map<String, Integer> priceByGrade =
                 session.prices().stream().collect(Collectors.toMap(Price::grade, Price::price));
-        List<SeatRow> rows = seats.findSeatRows(session.venueId());
+        List<SeatRow> rows = seats.findSeatRows(session.seatLayoutKey());
         List<SeatMapEntry> entries = new ArrayList<>(rows.size());
         for (SeatRow row : rows) {
             var spec = row.spec();

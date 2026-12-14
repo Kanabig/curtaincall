@@ -225,6 +225,7 @@ class GatewayAuthTests {
                 .exchange()
                 .expectStatus()
                 .isOk();
+        client.get().uri("/api/v1/layouts/SMALL@1").exchange().expectStatus().isOk();
         client.get().uri("/api/v1/rounds").exchange().expectStatus().isOk();
     }
 
@@ -252,6 +253,7 @@ class GatewayAuthTests {
         client.post().uri("/api/v1/sessions/5").exchange().expectStatus().isUnauthorized();
         client.get().uri("/api/v1/performances").exchange().expectStatus().isUnauthorized();
         client.get().uri("/api/v1/reservations").exchange().expectStatus().isUnauthorized();
+        client.post().uri("/api/v1/layouts/SMALL@1").exchange().expectStatus().isUnauthorized();
         assertThat(RECEIVED).isEmpty();
     }
 

@@ -66,7 +66,7 @@ class SeatMapServiceTests {
 
     static SaleSession session(List<Price> prices) {
         return new SaleSession(
-                1, 1, "H-01", Instant.now(), Instant.now(), prices, 50, 500, SaleSession.Lifecycle.ON_SALE, 0);
+                1, 1L, "H-01", null, Instant.now(), Instant.now(), prices, 50, 500, SaleSession.Lifecycle.ON_SALE, 0);
     }
 
     static List<SeatRow> rows() {
