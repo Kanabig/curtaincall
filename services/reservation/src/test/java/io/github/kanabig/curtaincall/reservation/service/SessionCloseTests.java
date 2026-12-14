@@ -182,6 +182,7 @@ class SessionCloseTests extends OrderIntegrationTest {
         close(3L);
         assertThat(settle.settleDue()).isEqualTo(1);
         close(null);
+        close(2L);
 
         assertThat(sessionStatus()).isEqualTo("CLOSED");
         assertThat(settled()).hasSize(1);

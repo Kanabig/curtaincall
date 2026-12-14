@@ -33,15 +33,17 @@ public class SessionCloseRepository {
 
     /**
      * 닫힌 회차로 표시한다. 재고를 만들기 전(PENDING)이면 표시만 하고, 재고가 만들어질 때 CLOSING이 된다. 버전 없이 닫아 CLOSED가 된 회차에 버전이 있는 닫기가 오면 완료를 다시
-     * 알려야 하므로 CLOSING으로 되돌린다. MySQL은 대입을 왼쪽부터 적용하므로 status를 closing_version보다 먼저 둔다.
+     * 알려야 하므로 CLOSING으로 되돌린다. closing_version은 늘어나기만 한다. MySQL은 대입을 왼쪽부터 적용하므로 status를 closing_version보다 먼저 둔다.
      */
     public void close(long sessionId, Long closingVersion, Instant now) {
         jdbc.update(
                 "UPDATE session_stock SET suspended = TRUE, closing_at = COALESCE(closing_at, ?),"
                         + " status = IF(status = 'READY' OR (status = 'CLOSED' AND ? IS NOT NULL"
-                        + " AND NOT (closing_version <=> ?)), 'CLOSING', status),"
-                        + " closing_version = COALESCE(?, closing_version) WHERE session_id = ?",
+                        + " AND (closing_version IS NULL OR closing_version < ?)), 'CLOSING', status),"
+                        + " closing_version = GREATEST(COALESCE(closing_version, ?), COALESCE(?, closing_version))"
+                        + " WHERE session_id = ?",
                 Timestamp.from(now),
+                closingVersion,
                 closingVersion,
                 closingVersion,
                 closingVersion,
