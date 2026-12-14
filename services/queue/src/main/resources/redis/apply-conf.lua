@@ -44,7 +44,9 @@ else
   status = 'DELETED'
   redis.call('HSET', KEYS[1], 'status', status, 'ver', ver)
   redis.call('DEL', KEYS[3], KEYS[4], KEYS[5], KEYS[6], KEYS[7], KEYS[8])
-  -- conf는 늦게 온 설정 이벤트를 막는 표식이다. 끝난 라운드마다 하나씩 쌓이지 않게 7일 뒤 만료시킨다
+  -- conf는 늦게 온 설정 이벤트를 막는 표식이다. 끝난 라운드마다 하나씩 쌓이지 않게 7일 뒤 만료시킨다.
+  -- 7일보다 줄이지 않는다. DLT 메시지(토픽 보존 기본 7일)는 원 토픽 끝에 다시 넣으므로, 표식이 먼저 만료되면 삭제 전의
+  -- Created·Updated가 삭제된 회차를 ON_SALE로 되살린다. 줄여도 아끼는 것은 회차당 1키다. event.session은 compaction만 써서 상관없다
   redis.call('PEXPIRE', KEYS[1], 604800000)
 end
 if status == 'ON_SALE' then

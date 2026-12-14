@@ -63,7 +63,7 @@ base="http://localhost:$port/actuator/dlt/$topic"
 
 entries=$(compose exec -T "$svc" curl -fsS "$base?limit=1000")
 if [ -n "$OFFSETS" ]; then
-    selected=$(echo "$entries" | jq -c --arg o ",$OFFSETS," '[.[] | select($o | contains(",\(.partition):\(.offset),"))]')
+    selected=$(echo "$entries" | jq -c --arg o ",$OFFSETS," '[.[] | select("\(.partition):\(.offset)" as $id | $o | contains(",\($id),"))]')
 else
     selected=$(echo "$entries" | jq -c --argjson n "$LIMIT" '.[0:$n]')
 fi
