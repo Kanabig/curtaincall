@@ -2,12 +2,19 @@ package io.github.kanabig.curtaincall.reservation.messaging;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.verifyNoInteractions;
 
 import io.github.kanabig.curtaincall.reservation.InventoryIntegrationTest;
+import io.github.kanabig.curtaincall.reservation.service.SeatInventoryService;
+import io.github.kanabig.curtaincall.reservation.service.SessionCleanupService;
 import java.time.Duration;
+import java.util.Map;
 import java.util.UUID;
+import org.apache.kafka.clients.admin.Admin;
 import org.apache.kafka.clients.admin.NewTopic;
+import org.apache.kafka.clients.consumer.OffsetAndMetadata;
+import org.apache.kafka.common.TopicPartition;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -15,8 +22,11 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
+import org.springframework.kafka.config.KafkaListenerEndpointRegistry;
 import org.springframework.kafka.config.TopicBuilder;
+import org.springframework.kafka.core.KafkaAdmin;
 import org.springframework.kafka.core.KafkaTemplate;
+import org.springframework.kafka.listener.MessageListenerContainer;
 
 /** [EVT-9] 회차 이벤트 소비는 PENDING·DELETED 상태 행만 남기고 event를 부르지 않는다. */
 @SpringBootTest(
@@ -24,6 +34,7 @@ import org.springframework.kafka.core.KafkaTemplate;
             "spring.kafka.listener.auto-startup=true",
             "curtaincall.inventory.scheduler.enabled=false",
             "curtaincall.order.scheduler.enabled=false",
+            "curtaincall.cleanup.scheduler.enabled=false",
             "curtaincall.outbox.relay.auto-start=false"
         })
 @Import(SessionEventListenerTests.Topics.class)
@@ -31,6 +42,18 @@ class SessionEventListenerTests extends InventoryIntegrationTest {
 
     @Autowired
     KafkaTemplate<String, String> kafkaTemplate;
+
+    @Autowired
+    KafkaListenerEndpointRegistry listeners;
+
+    @Autowired
+    KafkaAdmin kafkaAdmin;
+
+    @Autowired
+    SeatInventoryService inventory;
+
+    @Autowired
+    SessionCleanupService cleanup;
 
     @TestConfiguration(proxyBeanMethods = false)
     static class Topics {
@@ -225,6 +248,66 @@ class SessionEventListenerTests extends InventoryIntegrationTest {
         assertThat(suspendedOf(471L)).isTrue();
         assertThat(jdbc.queryForObject("SELECT closing_version FROM session_stock WHERE session_id = 471", Long.class))
                 .isNull();
+    }
+
+    @Test
+    @DisplayName("오프셋을 처음으로 되돌려 다시 읽어도 삭제된 회차의 재고는 되살아나지 않는다")
+    void offsetResetDoesNotReviveDeletedSession() throws Exception {
+        long sessionId = 481L;
+        doReturn(seatMap(5)).when(eventClient).fetchSeatMap(sessionId);
+        String createdId = UUID.randomUUID().toString();
+        kafkaTemplate
+                .send("event.session", "481", sessionCreated(createdId, sessionId))
+                .get();
+        awaitMarker(491L);
+        inventory.processPending();
+        assertThat(inventoryCount(sessionId)).isEqualTo(5);
+        kafkaTemplate.send("event.session", "481", sessionUpdated(sessionId)).get();
+        kafkaTemplate.send("event.session", "481", sessionDeleted(sessionId)).get();
+        awaitMarker(492L);
+        cleanup.cleanDue();
+        assertThat(statusOf(sessionId)).isEqualTo("DELETED");
+        assertThat(inventoryCount(sessionId)).isZero();
+
+        // Created의 처리 기록만 보존 기간이 지나고 SessionDeleted의 기록은 남은 상태. 삭제는 다시 적용되지 않아 마커만이 막는다
+        assertThat(jdbc.update("DELETE FROM processed_event WHERE event_id = ?", createdId))
+                .isEqualTo(1);
+        replayFromBeginning(493L);
+        // 처리 기록이 다시 생겼으면 실제로 다시 읽은 것이다
+        assertThat(jdbc.queryForObject(
+                        "SELECT COUNT(*) FROM processed_event WHERE event_id = ?", Integer.class, createdId))
+                .isEqualTo(1);
+        assertStillDeleted(sessionId);
+
+        // 처리 기록이 모두 지난 상태. 전부 다시 적용해도 같다
+        jdbc.update("DELETE FROM processed_event");
+        replayFromBeginning(494L);
+        assertStillDeleted(sessionId);
+    }
+
+    private void assertStillDeleted(long sessionId) {
+        inventory.processPending();
+        cleanup.cleanDue();
+        assertThat(statusOf(sessionId)).isEqualTo("DELETED");
+        assertThat(inventoryCount(sessionId)).isZero();
+    }
+
+    /** reservation 컨슈머 그룹의 event.session 오프셋을 처음으로 되돌리고 끝까지 다시 읽게 한다. */
+    private void replayFromBeginning(long markerId) throws Exception {
+        listeners.getListenerContainers().forEach(MessageListenerContainer::stop);
+        try (Admin admin = Admin.create(kafkaAdmin.getConfigurationProperties())) {
+            TopicPartition partition = new TopicPartition("event.session", 0);
+            // 컨슈머가 그룹을 떠난 직후에는 오프셋 변경이 거절될 수 있다
+            await().atMost(Duration.ofSeconds(20))
+                    .ignoreExceptions()
+                    .untilAsserted(() -> admin.alterConsumerGroupOffsets(
+                                    "reservation", Map.of(partition, new OffsetAndMetadata(0)))
+                            .all()
+                            .get());
+        } finally {
+            listeners.getListenerContainers().forEach(MessageListenerContainer::start);
+        }
+        awaitMarker(markerId);
     }
 
     private static String withStatus(String envelope, String status) {

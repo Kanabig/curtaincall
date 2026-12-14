@@ -66,12 +66,6 @@ class SessionEventContractTest {
     }
 
     @Test
-    @DisplayName("SessionSuspended")
-    void suspended() {
-        EventContract.assertMatches("SessionSuspended", write("SessionSuspended", payload(SaleState.SUSPENDED)));
-    }
-
-    @Test
     @DisplayName("SessionClosing")
     void closing() {
         EventContract.assertMatches("SessionClosing", write("SessionClosing", closedPayload()));

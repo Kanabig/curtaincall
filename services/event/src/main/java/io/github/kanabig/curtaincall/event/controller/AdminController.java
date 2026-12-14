@@ -91,13 +91,6 @@ public class AdminController {
         sessions.delete(id);
     }
 
-    @PostMapping("/api/v1/admin/sessions/{id}/suspend")
-    @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void suspendSession(@PathVariable long id) {
-        // close로 옮기기 전의 호출자를 위해 남긴다. 동작은 close와 같다
-        sessions.close(id);
-    }
-
     @PostMapping("/api/v1/admin/kopis/sync")
     @ResponseStatus(HttpStatus.ACCEPTED)
     public Map<String, Long> syncKopis() {

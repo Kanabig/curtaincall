@@ -7,7 +7,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Future;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 
@@ -59,7 +58,6 @@ public class RoundRun {
     volatile boolean stopped;
     volatile boolean done;
     volatile Future<?> task;
-    final AtomicBoolean suspended = new AtomicBoolean();
 
     RoundRun(long roundId, long sessionId, Instant saleOpenAt, int bots) {
         this.roundId = roundId;

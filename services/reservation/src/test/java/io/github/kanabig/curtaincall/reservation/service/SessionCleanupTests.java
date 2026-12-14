@@ -12,6 +12,7 @@ import io.github.kanabig.curtaincall.common.web.metrics.MetricNames;
 import io.github.kanabig.curtaincall.outbox.message.EventEnvelope;
 import io.github.kanabig.curtaincall.reservation.InventoryIntegrationTest;
 import io.github.kanabig.curtaincall.reservation.entity.OrderStatus;
+import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.sql.Timestamp;
@@ -28,7 +29,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.transaction.support.TransactionTemplate;
 
-/** [RND-8] 삭제된 회차의 정리. 스케줄러는 끄고 직접 호출한다. settle은 0이라 삭제 이벤트 직후 정리 대상이 된다. */
+/** [RND-8] 삭제된 회차의 정리. 스케줄러는 끄고 직접 호출한다. settle 기본값이 0이라 삭제 이벤트 직후 정리 대상이 된다. */
 @SpringBootTest(
         properties = {
             "spring.kafka.listener.auto-startup=false",
@@ -36,7 +37,6 @@ import org.springframework.transaction.support.TransactionTemplate;
             "curtaincall.order.scheduler.enabled=false",
             "curtaincall.cleanup.scheduler.enabled=false",
             "curtaincall.outbox.relay.auto-start=false",
-            "curtaincall.cleanup.settle=0s",
             "curtaincall.cleanup.chunk-size=7",
             "curtaincall.cleanup.postpone-warn-threshold=2",
             "curtaincall.cleanup.chunk-pause=1ms"
@@ -134,12 +134,15 @@ class SessionCleanupTests extends InventoryIntegrationTest {
     }
 
     @Test
-    @DisplayName("기준 횟수를 넘게 미룬 회차는 지표에 잡히고, 정리가 끝나면 빠진다")
+    @DisplayName("진행 중인 일이 남아 있으면 매번 경고와 위반 지표를 남기고, 기준 횟수를 넘으면 정체 지표에 잡힌다")
     void countsStuckSessions() {
         readySession(30L, 10);
         insertOrder("o-30", 30L, 301L, OrderStatus.REFUNDING);
         inventory.markDeleted(30L);
         Gauge stuck = meters.get(MetricNames.CLEANUP_STUCK_SESSIONS).gauge();
+        Counter violations =
+                meters.get(MetricNames.CLEANUP_INVARIANT_VIOLATIONS).counter();
+        double before = violations.count();
         ListAppender<ILoggingEvent> logs = captureLogs();
 
         for (int i = 0; i < 2; i++) {
@@ -147,16 +150,17 @@ class SessionCleanupTests extends InventoryIntegrationTest {
             cleanup.cleanDue();
         }
         assertThat(stuck.value()).isZero();
-        assertThat(logs.list).noneMatch(e -> e.getLevel() == Level.WARN);
 
         jdbc.update("UPDATE session_stock SET next_attempt_at = NOW(6) WHERE session_id = 30");
         cleanup.cleanDue();
         assertThat(stuck.value()).isEqualTo(1.0);
+        assertThat(violations.count() - before).isEqualTo(3.0);
         assertThat(logs.list)
                 .filteredOn(e -> e.getLevel() == Level.WARN)
-                .singleElement()
-                .satisfies(e ->
-                        assertThat(e.getFormattedMessage()).contains("3번 미뤘다").contains("sessionId=30"));
+                .hasSize(3)
+                .last()
+                .satisfies(
+                        e -> assertThat(e.getFormattedMessage()).contains("3번째").contains("sessionId=30"));
 
         jdbc.update("UPDATE orders SET status = 'REFUNDED' WHERE order_id = 'o-30'");
         jdbc.update("UPDATE session_stock SET next_attempt_at = NOW(6) WHERE session_id = 30");

@@ -69,7 +69,7 @@ public class SeatInventoryService {
     }
 
     /**
-     * 회차 삭제 이벤트. 아직 재고가 없는 회차는 이후에도 재고를 만들지 않는다. 재고가 있는 회차는 새 점유를 막고, {@code settle} 뒤부터 {@link SessionCleanupService}가 정리한다.
+     * 회차 삭제 이벤트. 아직 재고가 없는 회차는 이후에도 재고를 만들지 않는다. 재고가 있는 회차는 새 점유를 막고, {@link SessionCleanupService}가 정리한다.
      */
     public void markDeleted(long sessionId) {
         Instant now = clock.instant();

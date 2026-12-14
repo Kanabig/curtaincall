@@ -21,6 +21,8 @@ public final class MetricNames {
     /** 진행 중 주문 때문에 정리를 기준 횟수보다 많이 미룬 회차 수. Gauge. reservation이 등록한다. */
     public static final String CLEANUP_STUCK_SESSIONS = "cleanup.stuck.sessions";
 
+    public static final String CLEANUP_INVARIANT_VIOLATIONS = "cleanup.invariant.violations";
+
     /** 닫힌 회차가 진행 중인 일을 끝내지 못한 채 기준 시간을 넘긴 수. Gauge. reservation이 등록한다. */
     public static final String SESSION_CLOSING_STALLED = "session.closing.stalled";
 

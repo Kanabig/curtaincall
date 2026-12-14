@@ -433,18 +433,6 @@ class AdminControllerTests extends EventIntegrationTest {
     }
 
     @Test
-    @DisplayName("전환 기간의 suspend는 close와 같다")
-    void suspendClosesSession() {
-        long id = createSession(OPEN);
-        String path = "/api/v1/admin/sessions/" + id + "/suspend";
-
-        assertThat(admin(HttpMethod.POST, path, null).getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
-        assertThat(admin(HttpMethod.POST, path, null).getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
-
-        assertThat(outboxTypes()).containsExactly("SessionCreated", "SessionClosing");
-    }
-
-    @Test
     @DisplayName("버전이 다른 확인과 같은 확인의 재전달은 전이를 일으키지 않는다")
     void settleMovesToClosedOnce() throws Exception {
         long id = createSession(OPEN);
