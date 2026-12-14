@@ -30,7 +30,7 @@ public class RoundCleaner {
 
     private static final Logger log = LoggerFactory.getLogger(RoundCleaner.class);
     private static final int ROW_CHUNK = 1000;
-    /** 오픈 직전에 받은 생성 요청이 event에서 커밋될 때까지의 여유. gateway 요청 제한 시간과 같다. */
+    /** 오픈 직전에 받은 생성 요청이 event에서 커밋될 때까지의 여유. GatewayClient의 요청 제한 시간과 같다. */
     private static final Duration CREATE_MARGIN = Duration.ofSeconds(10);
 
     private final RoundProperties properties;
