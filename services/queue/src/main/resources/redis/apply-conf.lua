@@ -39,6 +39,7 @@ elseif kind == 'CLOSE' then
   redis.call('DEL', KEYS[3], KEYS[4], KEYS[6], KEYS[7])
   -- 삭제 이벤트가 오지 않거나 conf가 만료된 뒤 닫기를 다시 처리해도 키가 영구히 남지 않게 한다
   redis.call('PEXPIRE', KEYS[1], 604800000)
+  redis.call('PEXPIRE', KEYS[5], 604800000)
 else
   status = 'DELETED'
   redis.call('HSET', KEYS[1], 'status', status, 'ver', ver)

@@ -1,7 +1,9 @@
 package io.github.kanabig.curtaincall.queue.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import io.github.kanabig.curtaincall.common.web.error.BusinessException;
 import io.github.kanabig.curtaincall.queue.QueueIntegrationTest;
 import io.github.kanabig.curtaincall.queue.config.DltProperties;
 import io.github.kanabig.curtaincall.queue.repository.SessionConf;
@@ -20,6 +22,9 @@ class SessionCloseTests extends QueueIntegrationTest {
     @Autowired
     private DltProperties dlt;
 
+    @Autowired
+    private QueueService queueService;
+
     @Test
     @DisplayName("[QUE-1] 닫으면 대기열·입장 슬롯·활동 기록이 사라지고 결과 기록은 남으며, 다시 적용해도 같다")
     void closeRemovesQueueKeys() {
@@ -34,12 +39,35 @@ class SessionCloseTests extends QueueIntegrationTest {
             assertThat(redis.hasKey(key("active"))).isFalse();
             assertThat(redis.hasKey(key("activity"))).isFalse();
             assertThat(redis.hasKey(key("log"))).isTrue();
-            assertThat(redis.hasKey(key("seq"))).isTrue();
+            assertThat(redis.getExpire(key("seq"), TimeUnit.SECONDS)).isPositive();
             assertThat(redis.opsForHash().get(key("conf"), "status")).isEqualTo("CLOSING");
             assertThat(redis.opsForSet().isMember("q:open", String.valueOf(sessionId)))
                     .isFalse();
             assertThat(redis.getExpire(key("conf"), TimeUnit.SECONDS)).isPositive();
         }
+    }
+
+    @Test
+    @DisplayName("[QUE-1] 이전 버전이 남긴 SUSPENDED conf는 설정 이벤트를 거절하고 닫기를 받는다")
+    void legacySuspendedConfIsClosed() {
+        putConf(-1000, 10);
+        redis.opsForHash().put(key("conf"), "status", "SUSPENDED");
+
+        service.apply(new SessionConf(sessionId, Type.UPSERT, 2000, 0, 10, 300));
+        assertThat(redis.opsForHash().get(key("conf"), "status")).isEqualTo("SUSPENDED");
+
+        service.apply(close(3000));
+        assertThat(redis.opsForHash().get(key("conf"), "status")).isEqualTo("CLOSING");
+    }
+
+    @Test
+    @DisplayName("[QUE-1] 닫힌 회차는 진입을 거절하고 대기열을 다시 만들지 않는다")
+    void enterAfterCloseIsRejected() {
+        putConf(-1000, 10);
+        service.apply(close(2000));
+
+        assertThatThrownBy(() -> queueService.enter(sessionId, 1L)).isInstanceOf(BusinessException.class);
+        assertThat(redis.hasKey(key("waiting"))).isFalse();
     }
 
     @Test
