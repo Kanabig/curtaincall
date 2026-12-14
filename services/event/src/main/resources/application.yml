@@ -59,6 +59,19 @@ curtaincall:
       # reservation.session은 queue도 읽는다. 이 토픽만 DLT 이름에 서비스를 붙인다
       dlt-topics:
         "[reservation.session]": reservation.session.event.DLT
+  layout:
+    # 한 번 쓴 버전의 정의는 바꾸지 않는다. 바꾸면 기동이 실패하므로 키의 버전을 올려 새로 만든다
+    templates:
+      - key: SMALL@1
+        seats: 70
+        grades:
+          - { name: 1층석, up-to-depth: 1000 }
+      # 부하 측정용 1만 석
+      - key: PERF10K@1
+        sections:
+          - { floor: 1, name: A, rows: 100, seats-per-row: 100, row-prefix: R }
+        grades:
+          - { name: 전석, up-to-depth: 1000 }
   topics:
     session: event.session
     reservation-session: reservation.session

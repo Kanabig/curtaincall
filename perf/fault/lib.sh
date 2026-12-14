@@ -68,7 +68,7 @@ make_session() {
     [ "$(last_code)" = 201 ] && echo "$sid" || echo "make_session 실패($(last_code)): $body" >&2
 }
 
-# 회차의 실제 좌석 ID를 reservation 재고에서 읽는다(hall_seat.seat_id는 자동 증가라 1부터라고 가정하지 않는다). 재고 생성은 비동기라 최대 90초 기다린다
+# 회차의 실제 좌석 ID를 reservation 재고에서 읽는다(좌석 ID가 1부터라고 가정하지 않는다). 재고 생성은 비동기라 최대 90초 기다린다
 seat_ids() { # seat_ids 회차 개수 → 좌석 ID를 공백으로 구분해 출력
     local ids="" i
     for i in $(seq 1 45); do

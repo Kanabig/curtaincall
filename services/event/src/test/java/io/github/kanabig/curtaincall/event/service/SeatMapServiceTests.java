@@ -9,6 +9,9 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import io.github.kanabig.curtaincall.common.web.error.BusinessException;
+import io.github.kanabig.curtaincall.event.config.LayoutProperties.Grade;
+import io.github.kanabig.curtaincall.event.config.LayoutProperties.Section;
+import io.github.kanabig.curtaincall.event.config.LayoutProperties.Template;
 import io.github.kanabig.curtaincall.event.dto.SeatSpec;
 import io.github.kanabig.curtaincall.event.entity.SaleSession;
 import io.github.kanabig.curtaincall.event.entity.SaleSession.Price;
@@ -58,21 +61,16 @@ class SeatMapServiceTests {
     }
 
     static SaleSession session() {
+        return session(List.of(new Price("VIP", 150000)));
+    }
+
+    static SaleSession session(List<Price> prices) {
         return new SaleSession(
-                1,
-                1,
-                "H-01",
-                Instant.now(),
-                Instant.now(),
-                List.of(new Price("VIP", 150000)),
-                50,
-                500,
-                SaleSession.Lifecycle.ON_SALE,
-                0);
+                1, 1, "H-01", Instant.now(), Instant.now(), prices, 50, 500, SaleSession.Lifecycle.ON_SALE, 0);
     }
 
     static List<SeatRow> rows() {
-        return List.of(new SeatRow(1, new SeatSpec(1, "A", "1", 1, 0, 0, 0, false)));
+        return List.of(new SeatRow(1, new SeatSpec(1, "A", "1", 1, 0, 0, 0, false), null));
     }
 
     List<Future<Body>> callConcurrently(int n, long sessionId) throws Exception {
@@ -203,5 +201,25 @@ class SeatMapServiceTests {
             service.get(id);
         }
         verify(sessions, times(SeatMapService.MAX_ENTRIES + 1)).find(anyLong());
+    }
+
+    @Test
+    @DisplayName("템플릿 좌석은 저장한 등급을 쓴다. 등급 가격이 같아도 앞줄이 첫 등급이다")
+    void templateGradeWithSamePrice() {
+        var template = new Template(
+                "T@1",
+                null,
+                List.of(new Section(1, "A", 2, 2, "R", 1, 1)),
+                List.of(new Grade("VIP", 500), new Grade("A", 1000)));
+        when(sessions.find(1L))
+                .thenReturn(Optional.of(session(List.of(new Price("A", 10000), new Price("VIP", 10000)))));
+        when(seats.findSeatRows("H-01"))
+                .thenReturn(new LayoutTemplateBuilder(new SeatLayoutGenerator()).build(template));
+
+        var entries = JsonMapper.builder().build().readTree(service.get(1L).json());
+
+        assertThat(entries.get(0).get("grade").asString()).isEqualTo("VIP");
+        assertThat(entries.get(3).get("grade").asString()).isEqualTo("A");
+        assertThat(entries.get(0).get("price").asInt()).isEqualTo(10000);
     }
 }

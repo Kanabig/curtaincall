@@ -222,7 +222,7 @@ class AdminControllerTests extends EventIntegrationTest {
         assertThat(register("PF2").getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
         assertThat(register("PF2").getBody().get("code").asText()).isEqualTo("PERFORMANCE_NOT_SYNCED");
         assertThat(register("NOPE").getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM hall_seat WHERE mt13id = 'H-01'", Integer.class))
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM hall_seat WHERE layout_key = 'H-01'", Integer.class))
                 .isEqualTo(100);
     }
 

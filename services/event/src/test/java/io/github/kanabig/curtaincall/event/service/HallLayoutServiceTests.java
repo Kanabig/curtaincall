@@ -36,7 +36,7 @@ class HallLayoutServiceTests extends EventIntegrationTest {
     }
 
     private int count(String table, String mt13id) {
-        return jdbc.queryForObject("SELECT COUNT(*) FROM " + table + " WHERE mt13id = ?", Integer.class, mt13id);
+        return jdbc.queryForObject("SELECT COUNT(*) FROM " + table + " WHERE layout_key = ?", Integer.class, mt13id);
     }
 
     @Test
