@@ -2,7 +2,8 @@ name: Images
 
 on:
   push:
-    branches: [main]
+    # dev push는 PR이 읽을 base 브랜치 캐시를 만드는 deps job만 실행한다
+    branches: [dev, main]
   pull_request:
     branches: [dev, main]
     paths:
@@ -27,7 +28,23 @@ env:
   TRIVY_EXIT_CODE: '1'
 
 jobs:
+  # 이미지 job이 동시에 같은 의존성을 받지 않도록 먼저 한 번만 받아 캐시에 올린다
+  deps:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: docker/service.Dockerfile
+          target: deps
+          cache-from: type=gha,scope=gradle-deps
+          cache-to: type=gha,scope=gradle-deps,mode=max
+
   image:
+    if: github.ref != 'refs/heads/dev'
+    needs: deps
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -57,7 +74,9 @@ jobs:
           no-cache-filters: runtime
           load: true
           tags: scan/${{ matrix.name }}:ci
-          cache-from: type=gha,scope=${{ matrix.name }}
+          cache-from: |
+            type=gha,scope=gradle-deps
+            type=gha,scope=${{ matrix.name }}
           cache-to: type=gha,scope=${{ matrix.name }},mode=max
 
       # 수정판이 있는 HIGH 이상을 보고한다. TRIVY_EXIT_CODE=1이면 해당 항목이 있을 때 실패한다
@@ -88,7 +107,7 @@ jobs:
 
   publish:
     # main push에서만 실행하고, packages 쓰기 권한도 이 잡에만 준다
-    if: github.event_name == 'push'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: image
     runs-on: ubuntu-latest
     permissions:
@@ -128,4 +147,6 @@ jobs:
           tags: |
             ${{ env.REGISTRY }}/${{ matrix.name }}:${{ github.sha }}
             ${{ env.REGISTRY }}/${{ matrix.name }}:latest
-          cache-from: type=gha,scope=${{ matrix.name }}
+          cache-from: |
+            type=gha,scope=gradle-deps
+            type=gha,scope=${{ matrix.name }}
