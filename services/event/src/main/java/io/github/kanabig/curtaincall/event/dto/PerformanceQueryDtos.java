@@ -9,36 +9,6 @@ public final class PerformanceQueryDtos {
 
     private PerformanceQueryDtos() {}
 
-    /** 목록 조건. null이거나 빈 항목은 걸지 않는다. 목록 값은 항목 안에서 OR, 항목끼리는 AND다. */
-    public record Filter(
-            List<String> regions,
-            List<String> genres,
-            LocalDate from,
-            LocalDate to,
-            PerformanceState state,
-            List<SaleStateFilter> saleStates,
-            List<Category> categories,
-            Integer maxPrice,
-            String keyword,
-            PerformanceSort sort) {}
-
-    public record PerformanceItem(
-            long id,
-            String name,
-            String genre,
-            String area,
-            PerformanceState state,
-            LocalDate startDate,
-            LocalDate endDate,
-            String facilityName,
-            String poster,
-            Integer minPrice,
-            List<Category> categories,
-            SaleStateFilter saleState,
-            String nextSaleOpenAt) {}
-
-    public record PerformancePage(List<PerformanceItem> content, int page, int size, long totalElements) {}
-
     public record PriceItem(String grade, int price) {}
 
     public record SessionItem(

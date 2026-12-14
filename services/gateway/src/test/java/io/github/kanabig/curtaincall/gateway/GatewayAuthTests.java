@@ -218,11 +218,6 @@ class GatewayAuthTests {
         client.post().uri("/api/v1/auth/refresh").exchange().expectStatus().isOk();
         client.post().uri("/api/v1/auth/logout").exchange().expectStatus().isOk();
         client.post().uri("/api/v1/auth/guest").exchange().expectStatus().isOk();
-        client.get()
-                .uri("/api/v1/performances?genre=MUSICAL")
-                .exchange()
-                .expectStatus()
-                .isOk();
         client.get().uri("/api/v1/performances/3").exchange().expectStatus().isOk();
         client.get().uri("/api/v1/sessions/5").exchange().expectStatus().isOk();
         client.get()
@@ -254,7 +249,8 @@ class GatewayAuthTests {
                 .exchange()
                 .expectStatus()
                 .isUnauthorized();
-        client.post().uri("/api/v1/performances").exchange().expectStatus().isUnauthorized();
+        client.post().uri("/api/v1/sessions/5").exchange().expectStatus().isUnauthorized();
+        client.get().uri("/api/v1/performances").exchange().expectStatus().isUnauthorized();
         client.get().uri("/api/v1/reservations").exchange().expectStatus().isUnauthorized();
         assertThat(RECEIVED).isEmpty();
     }
@@ -395,7 +391,7 @@ class GatewayAuthTests {
     @DisplayName("X-Request-Id가 없으면 만들어 서비스와 응답에 싣는다")
     void generatesRequestId() {
         String responseId = client.get()
-                .uri("/api/v1/performances")
+                .uri("/api/v1/sessions/1")
                 .exchange()
                 .expectStatus()
                 .isOk()
@@ -403,22 +399,22 @@ class GatewayAuthTests {
                 .getResponseHeaders()
                 .getFirst("X-Request-Id");
         assertThat(responseId).isNotBlank();
-        assertThat(RECEIVED.get("/api/v1/performances")).containsEntry("x-request-id", responseId);
+        assertThat(RECEIVED.get("/api/v1/sessions/1")).containsEntry("x-request-id", responseId);
     }
 
     @Test
     @DisplayName("올바른 X-Request-Id는 유지하고, 형식이 이상하면 새로 만든다")
     void keepsOrReplacesRequestId() {
         client.get()
-                .uri("/api/v1/performances")
+                .uri("/api/v1/sessions/1")
                 .header("X-Request-Id", "abc-123")
                 .exchange()
                 .expectHeader()
                 .valueEquals("X-Request-Id", "abc-123");
-        assertThat(RECEIVED.get("/api/v1/performances")).containsEntry("x-request-id", "abc-123");
+        assertThat(RECEIVED.get("/api/v1/sessions/1")).containsEntry("x-request-id", "abc-123");
 
         String replaced = client.get()
-                .uri("/api/v1/performances")
+                .uri("/api/v1/sessions/1")
                 .header("X-Request-Id", "bad id with spaces")
                 .exchange()
                 .returnResult(Void.class)
@@ -454,12 +450,12 @@ class GatewayAuthTests {
                 .doesNotContainKey("authorization");
 
         client.get()
-                .uri("/api/v1/performances")
+                .uri("/api/v1/sessions/1")
                 .headers(h -> h.setBearerAuth(token))
                 .exchange()
                 .expectStatus()
                 .isOk();
-        assertThat(RECEIVED.get("/api/v1/performances")).doesNotContainKey("authorization");
+        assertThat(RECEIVED.get("/api/v1/sessions/1")).doesNotContainKey("authorization");
     }
 
     @Test

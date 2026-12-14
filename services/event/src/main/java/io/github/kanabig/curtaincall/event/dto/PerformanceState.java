@@ -12,10 +12,6 @@ public enum PerformanceState {
         this.kopis = kopis;
     }
 
-    public String kopis() {
-        return kopis;
-    }
-
     /** KOPIS 원문을 코드로. 모르는 값이면 null. */
     public static PerformanceState fromKopis(String kopis) {
         for (PerformanceState s : values()) {

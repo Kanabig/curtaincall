@@ -59,8 +59,6 @@ make_session() {
         api POST /api/v1/admin/kopis/sync "$admin" "" > /dev/null; sleep 20
         perf=$(api POST /api/v1/admin/performances "$admin" '{"kopisId":"PF305720"}' | jq -r '.id // empty')
     fi
-    # 이미 등록돼 있으면(재실행) 목록에서 찾는다
-    [ -n "$perf" ] || perf=$(api GET "/api/v1/performances?size=50" "" "" | jq -r '[.content[] | select(.kopisId == "PF305720")][0].id // empty')
     [ -n "$perf" ] || return 0
     open=$(date -d "+${open_in} seconds" --iso-8601=seconds)
     start=$(date -d "+3 days" --iso-8601=seconds)
@@ -300,7 +298,7 @@ scenario_redis() {
     exit_status
 }
 
-# 기대: PG 지연 8초 동안 결제는 UNKNOWN으로 가도 seat-status·공연 조회는 200이고 p95 ${API_P95_MS}ms 이하다(baseline의 3배를 넘으면 NOTE).
+# 기대: PG 지연 8초 동안 결제는 UNKNOWN으로 가도 seat-status·회차 조회는 200이고 p95 ${API_P95_MS}ms 이하다(baseline의 3배를 넘으면 NOTE).
 # 실패율 100%로 20건을 더 보내면 서킷이 열려 not_permitted 호출이 생기고, 복구 뒤 모든 주문이 PG_CONVERGE_S 안에 CONFIRMED 또는 FAILED로 끝난다.
 # PG_CONVERGE_S 산정(ADR-0008, PaymentProperties): 거래 조회는 1,2,4,8,16초 뒤 30초 간격으로 maxDuration 10분(600초)까지 계속한다.
 # 이 창 안에 오류 응답(5xx·타임아웃)이 한 번이라도 섞이면 "내내 404"가 아니라 UNKNOWN으로 남고, 오케스트레이터의 재전송(2분)이 조회를 처음부터 다시 시작해
@@ -336,9 +334,9 @@ scenario_pg() {
         o=$(purchase "$sid" "${buyers[$((i - 1))]}" "${tokens[$((i - 1))]}" "${seats[$((i - 1))]}") && orders+=("$o|${buyers[$((i - 1))]}") || bad "주문 $i 생성 실패: $o"
     done
     probe 30 GET "/api/v1/sessions/$sid/seat-status" "$a" "$OUT/seat-status-during-delay.txt"
-    probe 30 GET /api/v1/performances "$a" "$OUT/performances-during-delay.txt"
+    probe 30 GET "/api/v1/sessions/$sid" "$a" "$OUT/session-during-delay.txt"
     assert_probe "지연 중 좌석 상태 조회" "$OUT/seat-status-during-delay.txt" '^200$' "$API_P95_MS" 30 "$base"
-    assert_probe "지연 중 공연 목록 조회" "$OUT/performances-during-delay.txt" '^200$' "$API_P95_MS" 30
+    assert_probe "지연 중 회차 조회" "$OUT/session-during-delay.txt" '^200$' "$API_P95_MS" 30
     metric payment 8085 'tomcat_threads_busy|resilience4j_bulkhead_available|resilience4j_circuitbreaker_state' > "$OUT/payment-metrics-during-delay.txt"
     check_nonempty "payment 스레드·Bulkhead·서킷 지표" "$OUT/payment-metrics-during-delay.txt"
     # payment 자체가 지연 중에도 응답하는지(PG를 거치지 않는 liveness)와 Bulkhead 여유(고갈되지 않음)
@@ -359,8 +357,8 @@ scenario_pg() {
     sleep 5
     metric payment 8085 'resilience4j_circuitbreaker' > "$OUT/payment-circuit.txt"
     check_re "서킷이 호출을 막았다(not_permitted 증가분)" '^[1-9][0-9]*$' "$(($(metric_sum payment 8085 resilience4j_circuitbreaker_not_permitted_calls_total | cut -d. -f1) - npc0))"
-    probe 15 GET /api/v1/performances "$a" "$OUT/performances-during-failure.txt"
-    assert_probe "PG 실패 중 공연 목록 조회" "$OUT/performances-during-failure.txt" '^200$' "$API_P95_MS" 15 "$base"
+    probe 15 GET "/api/v1/sessions/$sid" "$a" "$OUT/session-during-failure.txt"
+    assert_probe "PG 실패 중 회차 조회" "$OUT/session-during-failure.txt" '^200$' "$API_P95_MS" 15 "$base"
 
     say "복구 후 수렴 대기(최대 ${PG_CONVERGE_S}초)"
     curl -s -o /dev/null -X DELETE "$pg/pg/admin/faults"
@@ -381,7 +379,7 @@ scenario_pg() {
 }
 
 # 기대: KOPIS가 5xx·깨진 XML·타임아웃이어도 동기화 실행이 끝까지 기록되고(RUNNING에 머물지 않음), 5xx·타임아웃은 FAILED와 error, 깨진 XML은
-# FAILED·PARTIAL 또는 parse_failures>0이며 호출 수(calls)가 장부에 남는다. 공연 수는 그대로, 공연 조회 200, 대기열·점유·결제 요청이 정상이다.
+# FAILED·PARTIAL 또는 parse_failures>0이며 호출 수(calls)가 장부에 남는다. 공연 수는 그대로, 회차 조회 200, 대기열·점유·결제 요청이 정상이다.
 # 단독 실행도 되도록 전체 스택을 띄운다(override로 event가 스텁을 본다).
 # 복구(ok) 뒤 동기화가 다시 SUCCESS 또는 PARTIAL로 끝나고 공연 수가 줄지 않는다. 읽기 타임아웃 3초(override)와 재시도를 감안해 실행당 최대 90초 기다린다.
 scenario_kopis() {
@@ -427,7 +425,7 @@ scenario_kopis() {
         esac
         check_re "호출 수가 장부에 남았다($mode)" '^[A-Z]+[[:space:]]+[1-9]' "$row"
         check "공연 수 유지($mode)" "$before" "$(count_perf)"
-        check "공연 조회 200($mode)" 200 "$(curl -s -o /dev/null -w '%{http_code}' "$gw/api/v1/performances")"
+        check "회차 조회 200($mode)" 200 "$(curl -s -o /dev/null -w '%{http_code}' "$gw/api/v1/sessions/$sid")"
         ta=$(enter_token "$sid" "$a")
         check_re "대기열·입장 정상($mode)" '^.+$' "$ta"
         o=$(purchase "$sid" "$a" "$ta" "${seats[$seat]}"); seat=$((seat + 1))

@@ -51,7 +51,7 @@ admin() { curl -fs -H "Authorization: Bearer $ADMIN_TOKEN" -H 'Content-Type: app
 
 # 공연 등록(fixture)과 회차 생성. 오픈 시각은 지금부터 OPEN_DELAY초 뒤
 admin -X POST "$GW/api/v1/admin/performances" -d '{"kopisId":"PF305718"}' > "$OUT/performance.json" || true
-PERF_ID="$(admin "$GW/api/v1/performances?size=1" | sed 's/.*"id":\([0-9]*\).*/\1/')"
+PERF_ID="$(sed 's/.*"id":\([0-9]*\).*/\1/' "$OUT/performance.json")"
 OPEN_AT_MS=$(( ($(date +%s) + OPEN_DELAY) * 1000 ))
 OPEN_AT_ISO="$(date -d "@$((OPEN_AT_MS / 1000))" +%Y-%m-%dT%H:%M:%S%:z)"
 START_AT_ISO="$(date -d "@$((OPEN_AT_MS / 1000 + 30 * 86400))" +%Y-%m-%dT%H:%M:%S%:z)"
