@@ -21,6 +21,12 @@ public final class MetricNames {
     /** 진행 중 주문 때문에 정리를 기준 횟수보다 많이 미룬 회차 수. Gauge. reservation이 등록한다. */
     public static final String CLEANUP_STUCK_SESSIONS = "cleanup.stuck.sessions";
 
+    /** 닫힌 회차가 진행 중인 일을 끝내지 못한 채 기준 시간을 넘긴 수. Gauge. reservation이 등록한다. */
+    public static final String SESSION_CLOSING_STALLED = "session.closing.stalled";
+
+    /** 닫기가 끝났거나 지워진 회차라서 버린 점유 집계 수. Counter. reservation이 등록한다. */
+    public static final String HOLD_STATS_DROPPED = "hold.stats.dropped";
+
     /** 대기열 길이. Gauge. 태그 schedule(회차). */
     public static final String QUEUE_LENGTH = "queue.length";
 

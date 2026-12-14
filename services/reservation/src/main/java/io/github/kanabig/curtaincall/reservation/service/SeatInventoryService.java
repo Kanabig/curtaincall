@@ -9,6 +9,7 @@ import io.github.kanabig.curtaincall.reservation.entity.NewSeat;
 import io.github.kanabig.curtaincall.reservation.entity.PendingStock;
 import io.github.kanabig.curtaincall.reservation.error.ReservationErrorCode;
 import io.github.kanabig.curtaincall.reservation.repository.SeatInventoryRepository;
+import io.github.kanabig.curtaincall.reservation.repository.SessionCloseRepository;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -38,6 +39,7 @@ public class SeatInventoryService {
     private final SeatInventoryProperties properties;
     private final CleanupProperties cleanup;
     private final TransactionTemplate tx;
+    private final SessionCloseRepository closeRepository;
     private final Clock clock;
 
     public SeatInventoryService(
@@ -45,12 +47,14 @@ public class SeatInventoryService {
             SeatInventoryRepository repository,
             SeatInventoryProperties properties,
             CleanupProperties cleanup,
-            TransactionTemplate tx) {
+            TransactionTemplate tx,
+            SessionCloseRepository closeRepository) {
         this.eventClient = eventClient;
         this.repository = repository;
         this.properties = properties;
         this.cleanup = cleanup;
         this.tx = tx;
+        this.closeRepository = closeRepository;
         this.clock = Clock.systemUTC();
     }
 
@@ -73,12 +77,14 @@ public class SeatInventoryService {
     }
 
     /**
-     * 판매 중지 이벤트. 재고가 아직 없는 회차도 등록해 표시를 남긴다. 중지는 종결 상태라 이벤트 순서를 따지지 않고 적용하며, 늦게 온 생성·수정 이벤트는 이 표시를 지우지 않는다.
-     * 이벤트 소비 트랜잭션 안에서 부른다.
+     * 회차 닫기(SessionClosing, SessionSuspended). 재고가 아직 없는 회차도 등록해 표시를 남긴다. 닫기는 종결 상태라 이벤트 순서를 따지지 않고 적용하며, 늦게 온 생성·수정 이벤트는
+     * 이 표시를 지우지 않는다. 이벤트 소비 트랜잭션 안에서 부른다.
+     *
+     * @param closingVersion SessionClosing의 버전. SessionSuspended처럼 없으면 null이고 완료를 알리지 않는다
      */
-    public void suspend(long sessionId, Instant startAt) {
+    public void close(long sessionId, Instant startAt, Long closingVersion) {
         requestInventory(sessionId, startAt);
-        repository.markSuspended(sessionId);
+        closeRepository.close(sessionId, closingVersion, clock.instant());
     }
 
     /** 회차 수정 이벤트로 시작 시각을 맞춘다. */
@@ -206,14 +212,6 @@ public class SeatInventoryService {
         // attempts가 커도 오버플로하지 않게 지수를 제한한다
         Duration delay = base.multipliedBy(1L << Math.min(attempts, 20));
         return delay.compareTo(max) > 0 ? max : delay;
-    }
-
-    /** 새 점유를 받을 수 있는 회차인지 본다: 재고가 준비됐고 판매 중지가 아니다. 점유 API가 맨 앞에서 부른다. */
-    public void requireOnSale(long sessionId) {
-        boolean suspended = repository.findSuspendedIfReady(sessionId).orElseThrow(SeatInventoryService::notReady);
-        if (suspended) {
-            throw new BusinessException(ReservationErrorCode.SESSION_NOT_ON_SALE, "판매가 중지된 회차다");
-        }
     }
 
     /** 재고가 준비되지 않은 회차는 좌석 상태를 줄 수 없다. 판매 중지는 보지 않는다. */

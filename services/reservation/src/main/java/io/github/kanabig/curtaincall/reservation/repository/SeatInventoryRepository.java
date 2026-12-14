@@ -39,15 +39,15 @@ public class SeatInventoryRepository {
 
     /**
      * 삭제된 회차로 표시한다. 재고를 아직 만들지 않은(PENDING) 회차는 만들지 않도록 DELETED로 바꾸고, 행이 없으면 DELETED 행을 남겨 뒤늦게 온 Created·Updated가
-     * 재고를 만들지 못하게 한다. 재고가 있는(READY) 회차는 DELETING으로 바꿔 새 점유를 막고, {@code cleanAt}부터 정리 대상이 된다. MySQL은 ON DUPLICATE KEY UPDATE의 대입을
+     * 재고를 만들지 못하게 한다. 재고가 있는(READY·CLOSING·CLOSED) 회차는 DELETING으로 바꿔 새 점유를 막고, {@code cleanAt}부터 정리 대상이 된다. MySQL은 ON DUPLICATE KEY UPDATE의 대입을
      * 왼쪽부터 적용하므로 next_attempt_at과 deleted_at을 status보다 먼저 둬서 바뀌기 전 status로 판단한다. 마커가 되는 시각은 deleted_at에 남긴다.
      */
     public void markDeleted(long sessionId, Instant now, Instant cleanAt) {
         jdbc.update(
                 "INSERT INTO session_stock (session_id, status, next_attempt_at, deleted_at) VALUES (?, 'DELETED', ?, ?)"
-                        + " ON DUPLICATE KEY UPDATE next_attempt_at = IF(status = 'READY', ?, next_attempt_at),"
+                        + " ON DUPLICATE KEY UPDATE next_attempt_at = IF(status IN ('READY', 'CLOSING', 'CLOSED'), ?, next_attempt_at),"
                         + " deleted_at = IF(status = 'PENDING', ?, deleted_at),"
-                        + " status = IF(status = 'PENDING', 'DELETED', IF(status = 'READY', 'DELETING', status))",
+                        + " status = IF(status = 'PENDING', 'DELETED', IF(status IN ('READY', 'CLOSING', 'CLOSED'), 'DELETING', status))",
                 sessionId,
                 Timestamp.from(now),
                 Timestamp.from(now),
@@ -201,10 +201,10 @@ public class SeatInventoryRepository {
         return inserted;
     }
 
-    /** @return PENDING이던 회차를 READY로 바꿨으면 true */
+    /** @return PENDING이던 회차의 재고가 준비됐으면 true. 그 사이 닫힌 회차는 CLOSING이 된다 */
     public boolean markReady(long sessionId, int seatCount, Instant now) {
         return jdbc.update(
-                        "UPDATE session_stock SET status = 'READY', seat_count = ?, ready_at = ?, last_error = NULL"
+                        "UPDATE session_stock SET status = IF(suspended, 'CLOSING', 'READY'), seat_count = ?, ready_at = ?, last_error = NULL"
                                 + " WHERE session_id = ? AND status = 'PENDING'",
                         seatCount,
                         Timestamp.from(now),
@@ -221,25 +221,10 @@ public class SeatInventoryRepository {
                 sessionId);
     }
 
-    /** 판매 중지로 표시한다. 등록된 회차 행이 있어야 한다. */
-    public void markSuspended(long sessionId) {
-        jdbc.update("UPDATE session_stock SET suspended = TRUE WHERE session_id = ?", sessionId);
-    }
-
-    /** 재고가 준비된 회차의 판매 중지 여부. 준비되지 않았으면 비어 있다. */
-    public Optional<Boolean> findSuspendedIfReady(long sessionId) {
-        return jdbc
-                .query(
-                        "SELECT suspended FROM session_stock WHERE session_id = ? AND status = 'READY'",
-                        (rs, row) -> rs.getBoolean(1),
-                        sessionId)
-                .stream()
-                .findFirst();
-    }
-
+    /** 재고가 만들어진 회차인가. 닫힌 회차도 좌석 상태는 조회할 수 있다. */
     public boolean isReady(long sessionId) {
         Integer ready = jdbc.queryForObject(
-                "SELECT COUNT(*) FROM session_stock WHERE session_id = ? AND status = 'READY'",
+                "SELECT COUNT(*) FROM session_stock WHERE session_id = ? AND status IN ('READY', 'CLOSING', 'CLOSED')",
                 Integer.class,
                 sessionId);
         return ready != null && ready > 0;

@@ -8,6 +8,7 @@ import static org.mockito.Mockito.when;
 import io.github.kanabig.curtaincall.common.web.metrics.MetricNames;
 import io.github.kanabig.curtaincall.reservation.service.OrderSagaService;
 import io.github.kanabig.curtaincall.reservation.service.OrderService;
+import io.github.kanabig.curtaincall.reservation.service.SessionSettleService;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.sql.SQLException;
 import org.junit.jupiter.api.BeforeEach;
@@ -25,7 +26,7 @@ class OrderSchedulerTests {
 
     @BeforeEach
     void setUp() {
-        scheduler = new OrderScheduler(saga, orders, registry);
+        scheduler = new OrderScheduler(saga, orders, mock(SessionSettleService.class), registry);
     }
 
     private double failures(String task, String cause) {

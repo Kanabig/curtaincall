@@ -22,23 +22,30 @@ public class SeatHoldRepository {
 
     /**
      * 한도 행이 없으면 만든다. 호출하는 쪽 트랜잭션 밖(autocommit)에서 부른다. 행을 만드는 INSERT가 점유 트랜잭션 안에 있으면 처음 요청이 겹칠 때 존재하지 않는 키에
-     * 갭 락을 잡아 교착이 날 수 있어서, 행을 먼저 커밋해 두고 트랜잭션은 존재하는 행만 {@code FOR UPDATE}로 잡는다.
+     * 갭 락을 잡아 교착이 날 수 있어서, 행을 먼저 커밋해 두고 트랜잭션은 존재하는 행만 {@code FOR UPDATE}로 잡는다. 닫혔거나 준비되지 않은 회차에는 만들지 않는다. SELECT가
+     * 회차 행에 공유 락을 잡아 닫기 반영과 직렬화된다.
      */
     public void ensureQuotaRow(long userId, long sessionId) {
         jdbc.update(
-                "INSERT INTO user_session_quota (user_id, session_id) VALUES (?, ?)"
-                        + " ON DUPLICATE KEY UPDATE user_id = user_id",
+                "INSERT INTO user_session_quota (user_id, session_id)"
+                        + " SELECT ?, session_id FROM session_stock WHERE session_id = ? AND status = 'READY'"
+                        + " ON DUPLICATE KEY UPDATE user_id = user_session_quota.user_id",
                 userId,
                 sessionId);
     }
 
-    /** 같은 사용자의 점유 요청을 직렬화한다. 트랜잭션 안에서 가장 먼저 부른다. */
-    public void lockQuotaRow(long userId, long sessionId) {
-        jdbc.queryForObject(
-                "SELECT user_id FROM user_session_quota WHERE user_id = ? AND session_id = ? FOR UPDATE",
-                Long.class,
-                userId,
-                sessionId);
+    /**
+     * 같은 사용자의 점유 요청을 직렬화한다. 트랜잭션 안에서 회차 행 다음으로 부른다.
+     *
+     * @return 행이 없으면 false. {@link #ensureQuotaRow} 직후에 회차가 준비된 드문 경우다
+     */
+    public boolean lockQuotaRow(long userId, long sessionId) {
+        return !jdbc.queryForList(
+                        "SELECT user_id FROM user_session_quota WHERE user_id = ? AND session_id = ? FOR UPDATE",
+                        Long.class,
+                        userId,
+                        sessionId)
+                .isEmpty();
     }
 
     /** 사용자가 이 회차에서 가진 좌석 수: 판매된 좌석 + 만료 전 점유 + 결제가 진행 중인 점유(만료됐어도). */

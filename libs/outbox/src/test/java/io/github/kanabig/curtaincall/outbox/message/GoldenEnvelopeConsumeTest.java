@@ -27,7 +27,8 @@ class GoldenEnvelopeConsumeTest {
             "ReservationConfirmed",
             "OrderRefunded",
             "ReservationCancelled",
-            "SessionAvailabilityChanged");
+            "SessionAvailabilityChanged",
+            "SessionSettled");
 
     private final EventEnvelopes envelopes = new EventEnvelopes(new ObjectMapper(), Clock.systemUTC());
 
@@ -75,6 +76,11 @@ class GoldenEnvelopeConsumeTest {
             case "SessionAvailabilityChanged" -> {
                 assertThat(p.get("soldOut").isBoolean()).isTrue();
                 assertThat(p.get("version").isIntegralNumber()).isTrue();
+            }
+            case "SessionSettled" -> {
+                assertThat(p.get("sessionId").isIntegralNumber()).isTrue();
+                assertThat(p.get("closingVersion").isIntegralNumber()).isTrue();
+                assertThat(OffsetDateTime.parse(p.get("settledAt").asText())).isNotNull();
             }
             case "PaymentApproved" -> {
                 assertThat(p.get("amount").isIntegralNumber()).isTrue();

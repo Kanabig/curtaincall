@@ -3,6 +3,7 @@ package io.github.kanabig.curtaincall.reservation.scheduler;
 import io.github.kanabig.curtaincall.common.web.metrics.MetricNames;
 import io.github.kanabig.curtaincall.reservation.service.OrderSagaService;
 import io.github.kanabig.curtaincall.reservation.service.OrderService;
+import io.github.kanabig.curtaincall.reservation.service.SessionSettleService;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.sql.SQLException;
 import java.util.function.IntSupplier;
@@ -15,7 +16,7 @@ import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
-/** [RSV-7] 응답이 없는 결제의 명령 재전송과, 결제를 시작하지 않은 주문의 만료 정리. */
+/** [RSV-7] 응답이 없는 결제의 명령 재전송, 결제를 시작하지 않은 주문의 만료 정리, 닫힌 회차의 완료 판정. */
 @Component
 @ConditionalOnProperty(
         prefix = "curtaincall.order.scheduler",
@@ -30,11 +31,17 @@ public class OrderScheduler {
 
     private final OrderSagaService sagaService;
     private final OrderService orderService;
+    private final SessionSettleService settleService;
     private final MeterRegistry meterRegistry;
 
-    public OrderScheduler(OrderSagaService sagaService, OrderService orderService, MeterRegistry meterRegistry) {
+    public OrderScheduler(
+            OrderSagaService sagaService,
+            OrderService orderService,
+            SessionSettleService settleService,
+            MeterRegistry meterRegistry) {
         this.sagaService = sagaService;
         this.orderService = orderService;
+        this.settleService = settleService;
         this.meterRegistry = meterRegistry;
     }
 
@@ -43,6 +50,7 @@ public class OrderScheduler {
         // 한 작업이 잠금 경합으로 실패해도 다른 작업은 돌고, 실패한 작업은 다음 주기에 다시 한다
         attempt("resend", sagaService::resendDue);
         attempt("expire", this::expireAll);
+        attempt("settle", settleService::settleDue);
     }
 
     /** 배치 상한만큼 정리했으면 남은 것이 있을 수 있어 이어서 부른다. 한 주기가 길어지지 않게 횟수를 제한한다. */

@@ -96,4 +96,15 @@ class ReservationEventContractTest {
                 "SessionAvailabilityChanged",
                 envelope("SessionAvailabilityChanged", SessionAvailabilityService.availabilityPayload(101L, true, 3L)));
     }
+
+    @Test
+    @DisplayName("SessionSettled")
+    void sessionSettled() {
+        var payload = SessionSettleService.settledPayload(
+                101L, 1L, java.time.OffsetDateTime.parse("2026-12-01T20:03:11.120+09:00"));
+        EventContract.assertMatches(
+                "SessionSettled",
+                new EventEnvelopes(mapper, EventContract.CLOCK)
+                        .write(EventContract.EVENT_ID, "SessionSettled", "101", payload));
+    }
 }

@@ -19,11 +19,14 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.ThreadLocalRandom;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.RepeatedTest;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * RSV-1~4 좌석 점유. 동시성 테스트는 반복 실행해 전부 통과해야 하고, 교착과 락 대기 타임아웃은 InnoDB 지표로 센다. 점유 전략마다 하위 클래스가 같은 시나리오를 돌린다.
@@ -35,6 +38,12 @@ abstract class AbstractSeatHoldTests extends InventoryIntegrationTest {
 
     @Autowired
     SeatHoldService service;
+
+    @Autowired
+    SeatInventoryService inventory;
+
+    @Autowired
+    TransactionTemplate tx;
 
     void seed(long sessionId, int seats) {
         jdbc.update(
@@ -386,5 +395,50 @@ abstract class AbstractSeatHoldTests extends InventoryIntegrationTest {
                 .forEach(r -> assertThat(isSeatConflict(r)).as("실패 원인: %s", r).isTrue());
         assertThat(innodbMetric("lock_deadlocks") - deadlocks).isZero();
         assertThat(innodbMetric("lock_timeouts") - timeouts).isZero();
+    }
+
+    @RepeatedTest(REPEAT)
+    @DisplayName("닫기와 점유가 겹쳐도 닫기가 커밋된 뒤에는 점유가 커밋되지 않고 교착도 없다")
+    void noHoldCommitsAfterClose() throws Exception {
+        seed(SESSION, 40);
+        long deadlocks = innodbMetric("lock_deadlocks");
+        long timeouts = innodbMetric("lock_timeouts");
+        AtomicInteger heldAtClose = new AtomicInteger();
+        List<Callable<Object>> tasks = new ArrayList<>();
+        for (int i = 0; i < 20; i++) {
+            long user = 100 + i;
+            long seat = i + 1;
+            tasks.add(() -> {
+                // 첫 요청은 닫기와 겹치고, 두 번째 요청은 대체로 닫기 뒤에 온다
+                Object first = service.hold(SESSION, user, List.of(seat));
+                service.hold(SESSION, user, List.of(seat + 20));
+                return first;
+            });
+        }
+        tasks.add(() -> {
+            Thread.sleep(ThreadLocalRandom.current().nextInt(15));
+            tx.executeWithoutResult(status -> {
+                inventory.close(SESSION, null, 1L);
+                // 회차 행의 배타 락을 얻은 뒤의 첫 일반 읽기라, 닫기보다 먼저 커밋된 점유가 모두 보인다
+                heldAtClose.set(held());
+            });
+            return "closed";
+        });
+
+        List<Object> results = runConcurrently(tasks);
+
+        assertThat(results)
+                .filteredOn(r -> r instanceof Exception)
+                .allSatisfy(r -> assertThat(r)
+                        .isInstanceOfSatisfying(
+                                BusinessException.class,
+                                e -> assertThat(e.errorCode()).isEqualTo(ReservationErrorCode.SESSION_NOT_ON_SALE)));
+        assertThat(held()).isEqualTo(heldAtClose.get());
+        assertThat(innodbMetric("lock_deadlocks")).isEqualTo(deadlocks);
+        assertThat(innodbMetric("lock_timeouts")).isEqualTo(timeouts);
+    }
+
+    private int held() {
+        return jdbc.queryForObject("SELECT COUNT(*) FROM seat_inventory WHERE status = 'HELD'", Integer.class);
     }
 }
