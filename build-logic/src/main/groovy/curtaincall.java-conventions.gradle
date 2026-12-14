@@ -75,3 +75,17 @@ checkstyle {
     configDirectory = rootProject.file('config/checkstyle')
     maxWarnings = 0
 }
+
+// 컴파일·실행에 필요한 외부 의존성만 내려받는다. 이미지 빌드가 소스를 복사하기 전에 의존성을 받아 캐시하는 데 쓴다
+tasks.register('downloadDependencies') {
+    def external = ['compileClasspath', 'runtimeClasspath', 'annotationProcessor'].collect { name ->
+        configurations.named(name).map { configuration ->
+            configuration.incoming.artifactView {
+                componentFilter { it instanceof ModuleComponentIdentifier }
+            }.files
+        }
+    }
+    doLast {
+        external.each { it.get().files }
+    }
+}

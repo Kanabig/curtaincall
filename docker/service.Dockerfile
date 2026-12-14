@@ -1,15 +1,23 @@
 # 모든 서비스가 같은 Dockerfile을 쓴다: docker build -f docker/service.Dockerfile --build-arg SERVICE=user .
-FROM eclipse-temurin:21-jdk-noble AS plugins
+# 모듈의 build.gradle만 남긴다. 소스가 바뀌어도 내용이 같아 다음 단계의 캐시가 유지된다
+FROM eclipse-temurin:21-jdk-noble AS manifests
+WORKDIR /manifests
+COPY libs libs
+COPY services services
+RUN find libs services -type f ! -name build.gradle -delete && find libs services -type d -empty -delete
+
+# 의존성만 받는 단계. 서비스와 무관해서 CI는 이 단계를 한 번만 만들어 모든 이미지 job이 캐시로 공유한다
+FROM eclipse-temurin:21-jdk-noble AS deps
 WORKDIR /workspace
 COPY gradlew settings.gradle build.gradle gradle.properties ./
 COPY gradle gradle
 COPY build-logic build-logic
-# 빌드 플러그인 의존성만 받는 단계. 서비스와 무관해서 CI는 이 단계를 한 번만 만들어 모든 이미지 job이 캐시로 공유한다
-# Maven Central가 병렬 job의 요청을 429로 거절하는 경우가 있어 간격을 늘려 다섯 번까지 시도한다
-RUN n=0; until ./gradlew help --no-daemon --console=plain; do \
+COPY --from=manifests /manifests ./
+# Maven Central가 요청을 429로 거절하는 경우가 있어 간격을 늘려 다섯 번까지 시도한다
+RUN n=0; until ./gradlew downloadDependencies --no-daemon --console=plain; do \
       n=$((n+1)); [ "$n" -ge 5 ] && exit 1; sleep $((n*30)); done
 
-FROM plugins AS build
+FROM deps AS build
 COPY libs libs
 COPY services services
 ARG SERVICE

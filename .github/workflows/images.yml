@@ -2,7 +2,7 @@ name: Images
 
 on:
   push:
-    # dev push는 PR이 읽을 base 브랜치 캐시를 만드는 plugins job만 실행한다
+    # dev push는 PR이 읽을 base 브랜치 캐시를 만드는 deps job만 실행한다
     branches: [dev, main]
   pull_request:
     branches: [dev, main]
@@ -28,8 +28,8 @@ env:
   TRIVY_EXIT_CODE: '1'
 
 jobs:
-  # 이미지 job이 동시에 같은 플러그인 의존성을 받지 않도록 먼저 한 번만 받아 캐시에 올린다
-  plugins:
+  # 이미지 job이 동시에 같은 의존성을 받지 않도록 먼저 한 번만 받아 캐시에 올린다
+  deps:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -38,13 +38,13 @@ jobs:
         with:
           context: .
           file: docker/service.Dockerfile
-          target: plugins
-          cache-from: type=gha,scope=gradle-plugins
-          cache-to: type=gha,scope=gradle-plugins,mode=max
+          target: deps
+          cache-from: type=gha,scope=gradle-deps
+          cache-to: type=gha,scope=gradle-deps,mode=max
 
   image:
     if: github.ref != 'refs/heads/dev'
-    needs: plugins
+    needs: deps
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -75,7 +75,7 @@ jobs:
           load: true
           tags: scan/${{ matrix.name }}:ci
           cache-from: |
-            type=gha,scope=gradle-plugins
+            type=gha,scope=gradle-deps
             type=gha,scope=${{ matrix.name }}
           cache-to: type=gha,scope=${{ matrix.name }},mode=max
 
@@ -148,5 +148,5 @@ jobs:
             ${{ env.REGISTRY }}/${{ matrix.name }}:${{ github.sha }}
             ${{ env.REGISTRY }}/${{ matrix.name }}:latest
           cache-from: |
-            type=gha,scope=gradle-plugins
+            type=gha,scope=gradle-deps
             type=gha,scope=${{ matrix.name }}

@@ -1,5 +1,5 @@
 // 루트는 집계만 한다. 모듈 설정은 build-logic의 컨벤션 플러그인에 있다.
-// apply false: 적용하지 않고 플러그인의 runtime 의존성까지 루트에서 받는다. 이미지 빌드의 plugins 단계가 이를 캐시한다
+// apply false: 적용하지 않고 플러그인의 runtime 의존성까지 루트에서 받는다. 이미지 빌드의 deps 단계가 이를 캐시한다
 plugins {
     id 'curtaincall.service-conventions' apply false
 }
