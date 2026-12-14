@@ -9,25 +9,34 @@ import io.github.kanabig.curtaincall.event.dto.SessionRequests.CreateRequest;
 import io.github.kanabig.curtaincall.event.dto.SessionRequests.PriceRequest;
 import io.github.kanabig.curtaincall.event.dto.SessionRequests.UpdateRequest;
 import io.github.kanabig.curtaincall.event.entity.SaleSession;
+import io.github.kanabig.curtaincall.event.entity.SaleSession.Lifecycle;
 import io.github.kanabig.curtaincall.event.entity.SaleSession.Price;
 import io.github.kanabig.curtaincall.event.error.EventErrorCode;
 import io.github.kanabig.curtaincall.event.repository.SalePerformanceRepository;
 import io.github.kanabig.curtaincall.event.repository.SessionRepository;
 import io.github.kanabig.curtaincall.outbox.relay.OutboxWriter;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.HashSet;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.UUID;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /**
- * ADM-2, ADM-3. 회차 등록·수정·삭제·중지. 변경과 이벤트(Outbox)는 같은 트랜잭션이다. 삭제는 오픈 뒤에도 할 수 있다(끝난 회차 정리). 재고·주문 정리는 SessionDeleted를 받은
- * reservation이 한다.
+ * ADM-2, ADM-3. 회차 등록·수정·닫기·삭제. 변경과 이벤트(Outbox)는 같은 트랜잭션이다. 닫으면(CLOSING) reservation이 진행 중인 일을 끝낸 뒤 SessionSettled로 알리고, 그때 CLOSED가 된다. 삭제는 CLOSED에서만
+ * 하고, 재고·주문 정리는 SessionDeleted를 받은 reservation이 한다.
  */
 @Service
 public class SessionAdminService {
@@ -37,7 +46,8 @@ public class SessionAdminService {
 
     private static final String CREATED = "SessionCreated";
     private static final String UPDATED = "SessionUpdated";
-    private static final String SUSPENDED = "SessionSuspended";
+    private static final String CLOSING = "SessionClosing";
+    private static final String CLOSED = "SessionClosed";
     private static final String DELETED = "SessionDeleted";
 
     private final SessionRepository sessions;
@@ -47,6 +57,7 @@ public class SessionAdminService {
     private final PriceGuidanceParser priceParser;
     private final SeatMapService seatMaps;
     private final Clock clock;
+    private final TransactionTemplate tx;
 
     public SessionAdminService(
             SessionRepository sessions,
@@ -55,7 +66,8 @@ public class SessionAdminService {
             KopisProperties properties,
             PriceGuidanceParser priceParser,
             SeatMapService seatMaps,
-            Clock clock) {
+            Clock clock,
+            TransactionTemplate tx) {
         this.sessions = sessions;
         this.performances = performances;
         this.outbox = outbox;
@@ -63,10 +75,51 @@ public class SessionAdminService {
         this.priceParser = priceParser;
         this.seatMaps = seatMaps;
         this.clock = clock;
+        this.tx = tx;
     }
 
-    @Transactional
-    public SaleSession create(long performanceId, CreateRequest request) {
+    /** created가 false면 같은 생성 키로 이미 만든 회차다. */
+    public record Creation(SaleSession session, boolean created) {}
+
+    /**
+     * clientKey가 있으면 키당 회차를 하나만 만든다. 응답을 잃고 다시 보낸 요청은 오픈 시각이 지났을 수 있어 값 검증보다 키를 먼저 본다. 동시에 온 같은 키는 UNIQUE 제약에서 한쪽이 실패하고, 롤백한 뒤 다시
+     * 읽는다.
+     */
+    public Creation create(long performanceId, CreateRequest request, String clientKey) {
+        if (clientKey == null) {
+            return new Creation(tx.execute(status -> insert(performanceId, request, null, null)), true);
+        }
+        String key = normalizeKey(clientKey);
+        String hash = requestHash(performanceId, request);
+        Optional<Creation> existing = replay(key, hash);
+        if (existing.isPresent()) {
+            return existing.get();
+        }
+        try {
+            return new Creation(tx.execute(status -> insert(performanceId, request, key, hash)), true);
+        } catch (DuplicateKeyException e) {
+            return replay(key, hash).orElseThrow(() -> e);
+        }
+    }
+
+    /** 생성 키로 만든 회차. 삭제했으면 없는 것으로 본다. */
+    @Transactional(readOnly = true)
+    public SaleSession findByClientKey(String clientKey) {
+        return sessions.findByClientKey(normalizeKey(clientKey))
+                .flatMap(k -> sessions.find(k.sessionId()))
+                .orElseThrow(() -> new BusinessException(EventErrorCode.SESSION_NOT_FOUND));
+    }
+
+    private Optional<Creation> replay(String clientKey, String requestHash) {
+        return sessions.findByClientKey(clientKey).map(k -> {
+            if (!k.requestHash().equals(requestHash)) {
+                throw new BusinessException(EventErrorCode.IDEMPOTENCY_KEY_REUSED);
+            }
+            return new Creation(sessions.findIncludingDeleted(k.sessionId()).orElseThrow(), false);
+        });
+    }
+
+    private SaleSession insert(long performanceId, CreateRequest request, String clientKey, String requestHash) {
         String venueId = performances
                 .findHallId(performanceId)
                 .orElseThrow(() -> new BusinessException(EventErrorCode.PERFORMANCE_NOT_FOUND));
@@ -88,6 +141,8 @@ public class SessionAdminService {
                 prices,
                 request.admissionPerSecond(),
                 request.maxActiveUsers(),
+                clientKey,
+                requestHash,
                 now);
         SaleSession created = sessions.find(id).orElseThrow();
         outbox.append(EventTopicsConfig.SESSION_TOPIC, String.valueOf(id), CREATED, payload(created));
@@ -97,6 +152,9 @@ public class SessionAdminService {
     @Transactional
     public SaleSession update(long id, UpdateRequest request) {
         SaleSession current = lock(id);
+        if (current.closed()) {
+            throw new BusinessException(EventErrorCode.SESSION_NOT_ON_SALE);
+        }
         Instant now = clock.instant();
         boolean scheduleChange = request.startAt() != null || request.saleOpenAt() != null || request.prices() != null;
         if (!scheduleChange && request.admissionPerSecond() == null && request.maxActiveUsers() == null) {
@@ -131,7 +189,8 @@ public class SessionAdminService {
                 prices == null ? current.prices() : prices,
                 request.admissionPerSecond() == null ? current.admissionPerSecond() : request.admissionPerSecond(),
                 request.maxActiveUsers() == null ? current.maxActiveUsers() : request.maxActiveUsers(),
-                current.suspended());
+                current.lifecycle(),
+                current.closingVersion());
         sessions.update(next, prices, now);
         seatMaps.evictAfterCommit(id);
         SaleSession saved = sessions.find(id).orElseThrow();
@@ -141,26 +200,38 @@ public class SessionAdminService {
 
     @Transactional
     public void delete(long id) {
-        lock(id);
-        sessions.delete(id);
+        if (lock(id).lifecycle() != Lifecycle.CLOSED) {
+            throw new BusinessException(EventErrorCode.SESSION_NOT_CLOSED);
+        }
+        sessions.markDeleted(id, clock.instant());
         seatMaps.evictAfterCommit(id);
         outbox.append(EventTopicsConfig.SESSION_TOPIC, String.valueOf(id), DELETED, Map.of("sessionId", id));
     }
 
-    /** 이미 중지한 회차는 다시 중지해도 이벤트를 또 내지 않는다. */
+    /** 이미 닫은 회차는 다시 닫아도 이벤트를 또 내지 않는다. */
     @Transactional
-    public void suspend(long id) {
+    public SaleSession close(long id) {
         SaleSession current = lock(id);
-        if (current.suspended()) {
-            return;
+        if (current.closed()) {
+            return current;
         }
-        sessions.suspend(id, clock.instant());
-        // event.session은 compaction 토픽이라 마지막 레코드만 남을 수 있다. 소비자가 이것만으로 상태를 만들 수 있게 전체 값을 싣는다
-        outbox.append(
-                EventTopicsConfig.SESSION_TOPIC,
-                String.valueOf(id),
-                SUSPENDED,
-                payload(sessions.find(id).orElseThrow()));
+        sessions.close(id, clock.instant());
+        return publishFull(id, CLOSING);
+    }
+
+    /** reservation의 닫기 완료 확인. CLOSING이 아니거나 닫기 버전이 다르면(중복·지난 확인·삭제한 회차) 아무것도 하지 않는다. */
+    @Transactional
+    public void settle(long id, long closingVersion) {
+        if (sessions.markClosed(id, closingVersion, clock.instant())) {
+            publishFull(id, CLOSED);
+        }
+    }
+
+    /** event.session은 compaction 토픽이라 마지막 레코드만 남을 수 있다. 소비자가 이것만으로 상태를 만들 수 있게 전체 값을 싣는다. */
+    private SaleSession publishFull(long id, String eventType) {
+        SaleSession saved = sessions.find(id).orElseThrow();
+        outbox.append(EventTopicsConfig.SESSION_TOPIC, String.valueOf(id), eventType, payload(saved));
+        return saved;
     }
 
     /**
@@ -203,6 +274,42 @@ public class SessionAdminService {
             }
         }
         return requests.stream().map(r -> new Price(r.grade(), r.price())).toList();
+    }
+
+    private static String normalizeKey(String key) {
+        try {
+            String normalized = UUID.fromString(key).toString();
+            if (normalized.equalsIgnoreCase(key)) {
+                return normalized;
+            }
+        } catch (IllegalArgumentException e) {
+            // 아래에서 같이 거절한다
+        }
+        throw invalid("Idempotency-Key는 UUID여야 한다");
+    }
+
+    /** 같은 요청인지 가리는 값. 표기만 다른 시각(오프셋)과 가격 순서는 같은 요청으로 본다. */
+    private static String requestHash(long performanceId, CreateRequest request) {
+        StringBuilder body = new StringBuilder()
+                .append(performanceId)
+                .append('\n')
+                .append(request.startAt().toInstant())
+                .append('\n')
+                .append(request.saleOpenAt().toInstant())
+                .append('\n')
+                .append(request.admissionPerSecond())
+                .append('\n')
+                .append(request.maxActiveUsers());
+        request.prices().stream()
+                .map(p -> p.grade() + '=' + p.price())
+                .sorted()
+                .forEach(p -> body.append('\n').append(p));
+        try {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            return HexFormat.of().formatHex(digest.digest(body.toString().getBytes(StandardCharsets.UTF_8)));
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     private static BusinessException invalid(String detail) {

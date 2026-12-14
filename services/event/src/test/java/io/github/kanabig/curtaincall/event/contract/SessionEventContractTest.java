@@ -30,7 +30,23 @@ class SessionEventContractTest {
                 List.of(new PriceItem("R", 99000), new PriceItem("S", 66000)),
                 200,
                 5000,
-                status);
+                status,
+                null);
+    }
+
+    private static SessionPayload closedPayload() {
+        SessionPayload p = payload(SaleState.SUSPENDED);
+        return new SessionPayload(
+                p.sessionId(),
+                p.performanceId(),
+                p.venueId(),
+                p.startAt(),
+                p.saleOpenAt(),
+                p.prices(),
+                p.admissionPerSecond(),
+                p.maxActiveUsers(),
+                p.status(),
+                1);
     }
 
     private String write(String type, Object body) {
@@ -53,6 +69,18 @@ class SessionEventContractTest {
     @DisplayName("SessionSuspended")
     void suspended() {
         EventContract.assertMatches("SessionSuspended", write("SessionSuspended", payload(SaleState.SUSPENDED)));
+    }
+
+    @Test
+    @DisplayName("SessionClosing")
+    void closing() {
+        EventContract.assertMatches("SessionClosing", write("SessionClosing", closedPayload()));
+    }
+
+    @Test
+    @DisplayName("SessionClosed")
+    void closed() {
+        EventContract.assertMatches("SessionClosed", write("SessionClosed", closedPayload()));
     }
 
     @Test

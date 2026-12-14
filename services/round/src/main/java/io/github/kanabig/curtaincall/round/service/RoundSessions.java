@@ -96,7 +96,7 @@ public class RoundSessions {
     }
 
     /**
-     * 회차를 지운다. 오픈 뒤에도 지워지고, 이미 없는 회차(404)도 지운 것으로 본다. 응답을 못 받았거나 거절되면 false라 다음 주기에 다시 한다.
+     * 회차를 지운다. 닫기가 끝난(CLOSED) 회차만 지워지고, 이미 없는 회차(404)도 지운 것으로 본다. 응답을 못 받았거나 거절되면 false라 다음 주기에 다시 한다.
      */
     public boolean delete(long sessionId) {
         ApiResponse response = gateway.deleteSession(adminToken(), sessionId);
@@ -106,6 +106,12 @@ public class RoundSessions {
         }
         if (response.ok() || response.status() == 404) {
             return true;
+        }
+        if (response.status() == 409 && "SESSION_NOT_CLOSED".equals(response.code())) {
+            // 닫기 확인을 기다리는 중이거나 닫기 호출이 실패했던 회차다. 닫기는 멱등이라 다시 부르고 다음 주기에 지운다
+            log.info("라운드 회차 {}의 닫기가 끝나지 않아 다시 닫고 다음 주기에 지운다", sessionId);
+            suspend(sessionId);
+            return false;
         }
         log.warn("라운드 회차 {} 삭제 실패: {} {}", sessionId, response.status(), response.code());
         return false;

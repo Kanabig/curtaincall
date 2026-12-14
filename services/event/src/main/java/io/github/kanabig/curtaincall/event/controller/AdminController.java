@@ -10,16 +10,20 @@ import io.github.kanabig.curtaincall.event.service.KopisAdminService;
 import io.github.kanabig.curtaincall.event.service.PerformanceAdminService;
 import io.github.kanabig.curtaincall.event.service.PerformanceAdminService.Registered;
 import io.github.kanabig.curtaincall.event.service.SessionAdminService;
+import io.github.kanabig.curtaincall.event.service.SessionAdminService.Creation;
 import jakarta.validation.Valid;
 import java.time.Clock;
 import java.util.Map;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -56,9 +60,24 @@ public class AdminController {
     }
 
     @PostMapping("/api/v1/admin/performances/{id}/sessions")
-    @ResponseStatus(HttpStatus.CREATED)
-    public SessionPayload createSession(@PathVariable long id, @Valid @RequestBody CreateRequest request) {
-        return toPayload(sessions.create(id, request));
+    public ResponseEntity<SessionPayload> createSession(
+            @PathVariable long id,
+            @Valid @RequestBody CreateRequest request,
+            @RequestHeader(name = "Idempotency-Key", required = false) String idempotencyKey) {
+        Creation creation = sessions.create(id, request, idempotencyKey);
+        return ResponseEntity.status(creation.created() ? HttpStatus.CREATED : HttpStatus.OK)
+                .body(toPayload(creation.session()));
+    }
+
+    /** 생성 응답을 잃은 호출자가 키로 회차를 찾는다. */
+    @GetMapping("/api/v1/admin/sessions")
+    public SessionPayload findSession(@RequestParam String clientKey) {
+        return toPayload(sessions.findByClientKey(clientKey));
+    }
+
+    @PostMapping("/api/v1/admin/sessions/{id}/close")
+    public SessionPayload closeSession(@PathVariable long id) {
+        return toPayload(sessions.close(id));
     }
 
     @PatchMapping("/api/v1/admin/sessions/{id}")
@@ -75,7 +94,8 @@ public class AdminController {
     @PostMapping("/api/v1/admin/sessions/{id}/suspend")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void suspendSession(@PathVariable long id) {
-        sessions.suspend(id);
+        // close로 옮기기 전의 호출자를 위해 남긴다. 동작은 close와 같다
+        sessions.close(id);
     }
 
     @PostMapping("/api/v1/admin/kopis/sync")

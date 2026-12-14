@@ -11,6 +11,8 @@ spring:
   application:
     name: event
   kafka:
+    consumer:
+      auto-offset-reset: earliest
     admin:
       # 이미 만들어진 토픽(event.session)에도 선언한 설정(compaction)을 적용한다
       modify-topic-configs: true
@@ -23,7 +25,7 @@ management:
   endpoints:
     web:
       exposure:
-        include: health,prometheus
+        include: health,prometheus,dlt
   metrics:
     tags:
       application: ${spring.application.name}
@@ -52,5 +54,11 @@ curtaincall:
     zone: Asia/Seoul
   outbox:
     enabled: true
+    consumer:
+      enabled: true
+      # reservation.session은 queue도 읽는다. 이 토픽만 DLT 이름에 서비스를 붙인다
+      dlt-topics:
+        "[reservation.session]": reservation.session.event.DLT
   topics:
     session: event.session
+    reservation-session: reservation.session

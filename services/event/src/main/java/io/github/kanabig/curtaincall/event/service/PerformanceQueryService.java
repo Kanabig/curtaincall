@@ -56,7 +56,7 @@ public class PerformanceQueryService {
                         s.id(),
                         format(s.startAt()),
                         format(s.saleOpenAt()),
-                        SaleState.of(s.suspended(), s.saleOpenAt(), s.startAt(), now),
+                        SaleState.of(s.closed(), s.saleOpenAt(), s.startAt(), now),
                         prices(s),
                         s.admissionPerSecond(),
                         s.maxActiveUsers()))
@@ -101,7 +101,7 @@ public class PerformanceQueryService {
                 s.performanceId(),
                 format(s.startAt()),
                 format(s.saleOpenAt()),
-                SaleState.of(s.suspended(), s.saleOpenAt(), s.startAt(), clock.instant()),
+                SaleState.of(s.closed(), s.saleOpenAt(), s.startAt(), clock.instant()),
                 prices(s),
                 s.admissionPerSecond(),
                 s.maxActiveUsers());

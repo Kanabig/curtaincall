@@ -96,11 +96,11 @@ class PerformanceQueryTests extends EventIntegrationTest {
     long session(long performanceId, String startAt, String openAt, boolean suspended, Map<String, Integer> prices) {
         jdbc.update(
                 "INSERT INTO session (performance_id, start_at, sale_open_at, admission_per_second, max_active_users,"
-                        + " suspended, created_at, updated_at) VALUES (?, ?, ?, 100, 1000, ?, NOW(6), NOW(6))",
+                        + " lifecycle, created_at, updated_at) VALUES (?, ?, ?, 100, 1000, ?, NOW(6), NOW(6))",
                 performanceId,
                 kst(startAt),
                 kst(openAt),
-                suspended);
+                suspended ? "CLOSED" : "ON_SALE");
         long id = jdbc.queryForObject("SELECT MAX(id) FROM session", Long.class);
         prices.forEach((g, p) ->
                 jdbc.update("INSERT INTO session_price (session_id, grade, price) VALUES (?, ?, ?)", id, g, p));
