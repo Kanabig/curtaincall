@@ -495,7 +495,7 @@ s_refund-dlt-replay() {
         [ "${stuck:-0}" -ge 1 ] && break
         i=$((i + 1)); sleep 1
     done
-    local warns; warns=$(compose logs --no-color reservation 2>&1 | grep -c "회차 정리를 [0-9]*번 미뤘다")
+    local warns; warns=$(compose logs --no-color reservation 2>&1 | grep -c "정리를 미뤘다([0-9]*번째)")
     { echo "cleanup_stuck_sessions: ${stuck:-0} (기대 1 이상, 대기 ${i}s)"; echo "정리 미룸 warn 로그: ${warns}건 (기대 1 이상)"
       echo "정리 상태: $(echo "SELECT CONCAT(status, ' postponed=', cleanup_postponed) FROM reservation_db.session_stock WHERE session_id = 7" | sql)"; } | tee -a "$OUT/dlt-state.txt"
     [ "${stuck:-0}" -ge 1 ] || add "cleanup_stuck_sessions가 오르지 않음"
