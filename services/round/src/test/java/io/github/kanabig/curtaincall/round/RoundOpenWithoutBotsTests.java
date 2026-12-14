@@ -54,15 +54,14 @@ class RoundOpenWithoutBotsTests {
         registry.add("round.result.reservation-url", INTERNALS::url);
         registry.add("round.result.queue-url", INTERNALS::url);
         registry.add("round.result.collect-delay", () -> "0s");
-        registry.add("round.performance-id", () -> "5");
-        registry.add("round.bots", () -> "0");
+        registry.add("round.scales.small.bots", () -> "0");
         registry.add("round.bot.reaction-median", () -> "150ms");
         registry.add("round.min-lead", () -> "1s");
-        registry.add("round.phases.waiting", () -> "3s");
-        registry.add("round.phases.open", () -> "8s");
-        registry.add("round.phases.sold-out", () -> "1s");
-        registry.add("round.phases.release", () -> "1s");
-        registry.add("round.phases.result", () -> "1s");
+        registry.add("round.scales.small.phases.waiting", () -> "3s");
+        registry.add("round.scales.small.phases.open", () -> "8s");
+        registry.add("round.scales.small.phases.sold-out", () -> "1s");
+        registry.add("round.scales.small.phases.release", () -> "1s");
+        registry.add("round.scales.small.phases.result", () -> "1s");
         registry.add("round.tick-millis", () -> "100");
         registry.add("round.lobby.participant-ttl", () -> "10m");
     }

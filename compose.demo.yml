@@ -10,14 +10,6 @@ services:
       RATE_LIMIT_IP_POLL_PER_SECOND: ${DEMO_RATE_LIMIT_IP_POLL_PER_SECOND:-1000}
       RATE_LIMIT_IP_POLL_BURST: ${DEMO_RATE_LIMIT_IP_POLL_BURST:-2000}
 
-  event:
-    environment:
-      # 기동 시 KOPIS 응답 파일로 공연 DB를 채운다. 파일은 호스트 디렉터리를 연결해 읽는다
-      KOPIS_BOOTSTRAP: "true"
-      KOPIS_FIXTURE_DIR: /kopis-fixture
-    volumes:
-      - ${DEMO_KOPIS_DIR:-./demo/kopis}:/kopis-fixture:ro
-
   payment:
     environment:
       # 회차가 곧 지워지는 시연에서만 결제 기록을 보존 기간 뒤 지운다. 공연 시작이 오픈 48시간 뒤라 환불 기한이 보존 기간보다 짧다.
@@ -40,11 +32,11 @@ services:
       # 라운드 회차를 만들 때만 쓰는 관리자 계정. 봇 계정 비밀번호도 이 값으로 계산한다
       ROUND_ADMIN_EMAIL: ${ADMIN_EMAIL}
       ROUND_ADMIN_PASSWORD: ${ADMIN_PASSWORD}
-      # 라운드에 쓸 공연. 0이면 라운드를 시작하지 않는다
-      ROUND_PERFORMANCE_ID: ${ROUND_PERFORMANCE_ID:-0}
       ROUND_BOTS: ${ROUND_BOTS:-50}
     depends_on:
       gateway: { condition: service_healthy }
+      # 기동 때 좌석 템플릿을 읽는다
+      event: { condition: service_healthy }
       mysql: { condition: service_healthy }
     healthcheck:
       interval: 10s

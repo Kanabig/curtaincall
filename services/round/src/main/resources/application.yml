@@ -20,27 +20,30 @@ round:
   gateway-url: ${ROUND_GATEWAY_URL:http://gateway:8080}
   admin-email: ${ROUND_ADMIN_EMAIL:}
   admin-password: ${ROUND_ADMIN_PASSWORD:}
-  # 0이면 라운드를 시작하지 않는다. 등록된 공연의 ID를 넣는다
-  performance-id: ${ROUND_PERFORMANCE_ID:0}
   enabled: ${ROUND_ENABLED:true}
-  phases:
-    waiting: ${ROUND_WAITING:30s}
-    open: ${ROUND_OPEN:120s}
-    sold-out: ${ROUND_SOLD_OUT:5s}
-    release: ${ROUND_RELEASE:20s}
-    result: ${ROUND_RESULT:20s}
-  # 매진 뒤에도 입장한 봇이 슬롯을 잡고 있으므로 bots는 max-active-users보다 충분히 작아야 매진 대기자가 재입장할 수 있다
-  bots: ${ROUND_BOTS:50}
-  admission-per-second: ${ROUND_ADMISSION_PER_SECOND:30}
-  max-active-users: ${ROUND_MAX_ACTIVE_USERS:200}
-  # 규모별 규칙(화면 표시용). 시간 상수는 reservation·queue 설정과 같은 값으로 맞춘다
+  # 크기와 무관한 서비스 규칙(화면 표시용). 시간 상수는 reservation·queue 설정과 같은 값으로 맞춘다. 봇은 max-tickets 안에서 좌석을 잡는다
+  rules:
+    max-tickets: 4
+    hold-ttl: ${ROUND_HOLD_TTL:5m}
+    entry-ttl: ${ROUND_ENTRY_TTL:10m}
+    min-hold-remaining: ${ROUND_MIN_HOLD_REMAINING:30s}
+  # 크기별 설정. 좌석 수와 등급은 좌석 템플릿(event)에서 읽는다
   scales:
     small:
-      seats: ${ROUND_SEATS:70}
-      max-tickets: 4
-      hold-ttl: ${ROUND_HOLD_TTL:5m}
-      entry-ttl: ${ROUND_ENTRY_TTL:10m}
-      min-hold-remaining: ${ROUND_MIN_HOLD_REMAINING:30s}
+      layout-key: SMALL@1
+      phases:
+        waiting: ${ROUND_WAITING:30s}
+        open: ${ROUND_OPEN:120s}
+        sold-out: ${ROUND_SOLD_OUT:5s}
+        release: ${ROUND_RELEASE:20s}
+        result: ${ROUND_RESULT:20s}
+      # 매진 뒤에도 입장한 봇이 슬롯을 잡고 있으므로 bots는 max-active-users보다 충분히 작아야 매진 대기자가 재입장할 수 있다
+      bots: ${ROUND_BOTS:50}
+      admission-per-second: ${ROUND_ADMISSION_PER_SECOND:30}
+      max-active-users: ${ROUND_MAX_ACTIVE_USERS:200}
+      # 등급별 가격. 비우면 모든 등급에 10,000원. 채우면 등급이 템플릿과 같아야 한다
+      # prices:
+      #   "[1층석]": 10000
   bot:
     # 봇마다 반응 간격을 로그정규 분포(중앙값, 로그 표준편차)에서 한 번 뽑는다
     reaction-median: ${ROUND_BOT_REACTION_MEDIAN:600ms}

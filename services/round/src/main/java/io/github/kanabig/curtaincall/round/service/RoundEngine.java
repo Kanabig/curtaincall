@@ -1,8 +1,10 @@
 package io.github.kanabig.curtaincall.round.service;
 
 import io.github.kanabig.curtaincall.round.config.RoundProperties;
+import io.github.kanabig.curtaincall.round.config.ScaleProperties;
 import io.github.kanabig.curtaincall.round.domain.Phase;
 import io.github.kanabig.curtaincall.round.domain.Round;
+import io.github.kanabig.curtaincall.round.domain.Scale;
 import io.github.kanabig.curtaincall.round.repository.LobbyRepository;
 import io.github.kanabig.curtaincall.round.repository.RoundRepository;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -35,7 +37,12 @@ public class RoundEngine {
     static final String FAILED = "FAILED";
     private static final java.time.Duration COLLECT_INTERVAL = java.time.Duration.ofSeconds(1);
 
+    /** 지금 여는 크기는 하나다. 크기마다 라운드를 돌리면 round 행에 크기를 둔다. */
+    private static final Scale SCALE = Scale.SMALL;
+
     private final RoundProperties properties;
+    private final ScaleProperties.Settings settings;
+    private final LayoutCatalog layouts;
     private final RoundRepository rounds;
     private final RoundSessions sessions;
     private final LobbyService lobby;
@@ -49,11 +56,12 @@ public class RoundEngine {
     private final Map<Long, RoundRun> runs = new ConcurrentHashMap<>();
     private volatile Instant nextCreateAt = Instant.EPOCH;
     private volatile Instant nextCollectAt = Instant.EPOCH;
-    private volatile boolean unconfiguredLogged;
     private volatile boolean idle;
 
     public RoundEngine(
             RoundProperties properties,
+            ScaleProperties scales,
+            LayoutCatalog layouts,
             RoundRepository rounds,
             RoundSessions sessions,
             LobbyService lobby,
@@ -64,6 +72,8 @@ public class RoundEngine {
             ApplicationEventPublisher events,
             MeterRegistry meters) {
         this.properties = properties;
+        this.settings = scales.of(SCALE);
+        this.layouts = layouts;
         this.rounds = rounds;
         this.sessions = sessions;
         this.lobby = lobby;
@@ -90,13 +100,6 @@ public class RoundEngine {
             return;
         }
         collectResults();
-        if (properties.performanceId() <= 0) {
-            if (!unconfiguredLogged) {
-                unconfiguredLogged = true;
-                log.warn("round.performance-id가 없어 라운드를 시작하지 않는다");
-            }
-            return;
-        }
         tickLock.lock();
         try {
             Optional<Round> active = rounds.findActive();
@@ -133,7 +136,7 @@ public class RoundEngine {
                                 round,
                                 Phase.SOLD_OUT,
                                 Phase.RELEASE,
-                                millis(properties.phases().release()))) {
+                                millis(settings.phases().release()))) {
                     RoundRun run = runs.get(round.id());
                     if (run != null) {
                         run.released = true;
@@ -173,8 +176,10 @@ public class RoundEngine {
             idle = false;
             log.info("참가자가 들어와 순환을 다시 시작한다");
         }
-        Optional<Round> created =
-                rounds.createWaiting(millis(properties.phases().waiting()));
+        if (layouts.load(SCALE).isEmpty()) {
+            return;
+        }
+        Optional<Round> created = rounds.createWaiting(millis(settings.phases().waiting()));
         if (created.isEmpty()) {
             return;
         }
@@ -213,7 +218,7 @@ public class RoundEngine {
             }
             if (run == null) {
                 toResult(current, Phase.WAITING, ABORTED);
-            } else if (rounds.transitionToOpen(id, millis(properties.phases().open()))) {
+            } else if (rounds.transitionToOpen(id, millis(settings.phases().open()))) {
                 count(Phase.WAITING, Phase.OPEN);
                 log.info("라운드 오픈 round={} session={}", id, current.sessionId());
             }
@@ -248,7 +253,7 @@ public class RoundEngine {
         long sessionId;
         try {
             String key = rounds.ensureSessionKey(id);
-            sessionId = sessions.create(properties.performanceId(), round.saleOpenAt(), key);
+            sessionId = sessions.create(SCALE, round.saleOpenAt(), key);
         } catch (RoundSessions.CreationUnknownException e) {
             // 다음 tick이 같은 키로 다시 요청한다. 대기실 시간이 다 되면 위에서 실패로 끝난다
             log.info("회차 생성 응답을 받지 못해 다시 요청한다 round={} {}", id, e.getMessage());
@@ -283,7 +288,7 @@ public class RoundEngine {
             failRound(round, sessionId, "좌석 배치 조회 실패 " + e.getMessage());
             return;
         }
-        RoundRun run = new RoundRun(round.id(), sessionId, round.saleOpenAt(), properties.bots());
+        RoundRun run = new RoundRun(round.id(), sessionId, round.saleOpenAt(), settings);
         run.seats = seats;
         runs.put(round.id(), run);
         swarm.start(run);
@@ -311,7 +316,7 @@ public class RoundEngine {
             // 재시작으로 봇 집계를 잃었다. 이미 열린 라운드는 이어 갈 수 없어 결과로 정리한다
             toResult(round, Phase.OPEN, ABORTED);
         } else if (run.soldOut()) {
-            move(round, Phase.OPEN, Phase.SOLD_OUT, millis(properties.phases().soldOut()));
+            move(round, Phase.OPEN, Phase.SOLD_OUT, millis(settings.phases().soldOut()));
         } else if (rounds.isDue(round.id())) {
             toResult(round, Phase.OPEN, COMPLETED);
         }
@@ -333,7 +338,7 @@ public class RoundEngine {
             rounds.saveReaction(round.id(), running.reactionProfile());
         }
         if (!rounds.transitionWithOutcome(
-                round.id(), from, Phase.RESULT, millis(properties.phases().result()), outcome)) {
+                round.id(), from, Phase.RESULT, millis(settings.phases().result()), outcome)) {
             return;
         }
         count(from, Phase.RESULT);

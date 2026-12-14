@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.github.kanabig.curtaincall.common.web.error.BusinessException;
 import io.github.kanabig.curtaincall.round.config.RoundProperties;
+import io.github.kanabig.curtaincall.round.config.ScaleProperties;
 import io.github.kanabig.curtaincall.round.domain.Phase;
 import io.github.kanabig.curtaincall.round.domain.ReactionProfile;
 import io.github.kanabig.curtaincall.round.domain.Round;
@@ -14,6 +15,7 @@ import io.github.kanabig.curtaincall.round.repository.LobbyRepository;
 import io.github.kanabig.curtaincall.round.repository.ResultRepository;
 import io.github.kanabig.curtaincall.round.repository.RoundRepository;
 import io.github.kanabig.curtaincall.round.service.BotSwarm;
+import io.github.kanabig.curtaincall.round.service.LayoutCatalog;
 import io.github.kanabig.curtaincall.round.service.LobbyService;
 import io.github.kanabig.curtaincall.round.service.ResultCollector;
 import io.github.kanabig.curtaincall.round.service.RoundEngine;
@@ -96,6 +98,12 @@ class ResultCollectorTests {
 
     @Autowired
     RoundProperties properties;
+
+    @Autowired
+    ScaleProperties scales;
+
+    @Autowired
+    LayoutCatalog layouts;
 
     @Autowired
     RoundSessions sessions;
@@ -349,11 +357,7 @@ class ResultCollectorTests {
                 p.adminEmail(),
                 p.adminPassword(),
                 true,
-                5,
-                p.phases(),
-                p.bots(),
-                p.admissionPerSecond(),
-                p.maxActiveUsers(),
+                p.rules(),
                 p.showOffset(),
                 p.createRetryDelay(),
                 p.minLead(),
@@ -362,6 +366,8 @@ class ResultCollectorTests {
                 p.result());
         return new RoundEngine(
                 live,
+                scales,
+                layouts,
                 rounds,
                 sessions,
                 lobbyService,

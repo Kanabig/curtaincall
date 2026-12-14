@@ -35,6 +35,10 @@ class FakeGateway implements AutoCloseable {
     private final ObjectMapper mapper = new ObjectMapper();
     private final HttpServer server;
     private final int seatCount;
+    /** 템플릿 등급. 앞쪽부터다. */
+    private final List<Map<String, Object>> grades =
+            List.of(Map.of("name", "VIP", "upToDepth", 500), Map.of("name", "R", "upToDepth", 1000));
+
     private final Map<String, String> users = new ConcurrentHashMap<>();
     private final Map<String, Long> userIds = new ConcurrentHashMap<>();
     private final java.util.concurrent.atomic.AtomicLong nextUserId = new java.util.concurrent.atomic.AtomicLong(1000);
@@ -112,10 +116,10 @@ class FakeGateway implements AutoCloseable {
                 signUp(ex, body);
             } else if (method.equals("POST") && path.equals("/api/v1/auth/login")) {
                 login(ex, body);
-            } else if (method.equals("GET") && path.startsWith("/api/v1/performances/")) {
-                performance(ex, path);
-            } else if (method.equals("POST") && path.matches("/api/v1/admin/performances/\\d+/sessions")) {
-                createSession(ex, body, user, path);
+            } else if (method.equals("GET") && path.startsWith("/api/v1/layouts/")) {
+                layout(ex, path);
+            } else if (method.equals("POST") && path.equals("/api/v1/admin/sessions")) {
+                createSession(ex, body, user);
             } else if (method.equals("POST") && path.matches("/api/v1/admin/sessions/\\d+/close")) {
                 closes.incrementAndGet();
                 send(ex, 200, Map.of("status", "CLOSING"));
@@ -199,21 +203,21 @@ class FakeGateway implements AutoCloseable {
         send(ex, 200, Map.of("accessToken", tokenFor(admin ? "admin" : email), "refreshToken", "r", "expiresIn", 1800));
     }
 
-    private void performance(HttpExchange ex, String path) throws IOException {
-        if (path.endsWith("/404")) {
-            send(ex, 404, problem("PERFORMANCE_NOT_FOUND"));
+    private void layout(HttpExchange ex, String path) throws IOException {
+        if (path.endsWith("/MISSING@1")) {
+            send(ex, 404, problem("LAYOUT_NOT_FOUND"));
             return;
         }
-        send(ex, 200, Map.of("id", 5, "grades", List.of("VIP", "R")));
+        send(ex, 200, Map.of("key", id(path), "seatCount", seatCount, "grades", grades, "floors", List.of()));
     }
 
-    private void createSession(HttpExchange ex, JsonNode body, String user, String path) throws IOException {
+    private void createSession(HttpExchange ex, JsonNode body, String user) throws IOException {
         if (!"admin".equals(user)) {
             send(ex, 403, problem("FORBIDDEN"));
             return;
         }
-        if (path.contains("/performances/409/")) {
-            send(ex, 409, problem("PERFORMANCE_NOT_REGISTERED"));
+        if (body.path("layoutKey").asString("").equals("REJECTED@1")) {
+            send(ex, 400, problem("GRADE_MISMATCH"));
             return;
         }
         String key = ex.getRequestHeaders().getFirst("Idempotency-Key");

@@ -16,13 +16,12 @@ import org.slf4j.LoggerFactory;
 import tools.jackson.databind.JsonNode;
 
 /**
- * 봇 한 명. 오픈 시각에 대기열에 들어가 입장하면 무작위로 1~4석을 점유하고 결제한다. 일부는 결제하지 않고 점유를 놓고, 일부는 점유가 끝날 즈음에 결제를 시작한다. 반응 속도는 봇마다 생성될 때 정해진다. 충돌하면 다른 좌석으로 다시 시도한다. 일반 사용자와 같은
+ * 봇 한 명. 오픈 시각에 대기열에 들어가 입장하면 최대 매수 안에서 무작위로 점유하고 결제한다. 일부는 결제하지 않고 점유를 놓고, 일부는 점유가 끝날 즈음에 결제를 시작한다. 반응 속도는 봇마다 생성될 때 정해진다. 충돌하면 다른 좌석으로 다시 시도한다. 일반 사용자와 같은
  * gateway API만 쓴다.
  */
 class BotRunner implements Runnable {
 
     private static final Logger log = LoggerFactory.getLogger(BotRunner.class);
-    private static final int MAX_SEATS_PER_HOLD = 4;
     private static final Duration PAYMENT_WAIT = Duration.ofSeconds(60);
     private static final Duration CANCEL_WAIT = Duration.ofSeconds(15);
     /** 취소 시점을 취소표 구간의 앞쪽 이 비율 안에 둔다. 풀린 좌석을 잡을 시간이 구간에 남는다. */
@@ -264,7 +263,7 @@ class BotRunner implements Runnable {
         while (!run.released) {
             sleep(100);
         }
-        long spread = (long) (properties.phases().release().toMillis() * CANCEL_SPREAD);
+        long spread = (long) (run.settings.phases().release().toMillis() * CANCEL_SPREAD);
         sleep(ThreadLocalRandom.current().nextLong(0, spread + 1));
         String reservationId = findReservation(token, seatIds);
         if (reservationId == null) {
@@ -389,7 +388,8 @@ class BotRunner implements Runnable {
             }
         }
         ThreadLocalRandom random = ThreadLocalRandom.current();
-        int count = Math.min(candidates.size(), random.nextInt(1, MAX_SEATS_PER_HOLD + 1));
+        int count =
+                Math.min(candidates.size(), random.nextInt(1, properties.rules().maxTickets() + 1));
         List<Long> picked = new ArrayList<>(count);
         for (int i = 0; i < count; i++) {
             double total = 0;

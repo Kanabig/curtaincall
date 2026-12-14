@@ -42,18 +42,17 @@ class RoundReleaseTests {
         registry.add("round.gateway-url", GATEWAY::url);
         registry.add("round.admin-email", () -> FakeGateway.ADMIN_EMAIL);
         registry.add("round.admin-password", () -> FakeGateway.ADMIN_PASSWORD);
-        registry.add("round.performance-id", () -> "5");
-        registry.add("round.bots", () -> "20");
+        registry.add("round.scales.small.bots", () -> "20");
         registry.add("round.bot.reaction-median", () -> "150ms");
         registry.add("round.bot.abandon-rate", () -> "0");
         registry.add("round.bot.late-pay-rate", () -> "0");
         registry.add("round.bot.cancel-rate", () -> "1");
         registry.add("round.min-lead", () -> "1s");
-        registry.add("round.phases.waiting", () -> "3s");
-        registry.add("round.phases.open", () -> "20s");
-        registry.add("round.phases.sold-out", () -> "1s");
-        registry.add("round.phases.release", () -> "8s");
-        registry.add("round.phases.result", () -> "1s");
+        registry.add("round.scales.small.phases.waiting", () -> "3s");
+        registry.add("round.scales.small.phases.open", () -> "20s");
+        registry.add("round.scales.small.phases.sold-out", () -> "1s");
+        registry.add("round.scales.small.phases.release", () -> "8s");
+        registry.add("round.scales.small.phases.result", () -> "1s");
         registry.add("round.tick-millis", () -> "100");
         registry.add("round.lobby.participant-ttl", () -> "10m");
     }

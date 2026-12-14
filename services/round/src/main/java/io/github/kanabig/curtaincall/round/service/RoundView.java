@@ -15,7 +15,7 @@ import java.util.Arrays;
 import java.util.List;
 import org.springframework.stereotype.Service;
 
-/** 대기실·라운드 목록 응답을 만든다. 상태는 LobbyService, 봇 수는 엔진, 규칙은 라운드 설정에서 읽는다. */
+/** 대기실·라운드 목록 응답을 만든다. 상태는 LobbyService, 봇 수는 엔진, 규칙은 라운드 설정, 좌석 수는 좌석 템플릿에서 읽는다. */
 @Service
 public class RoundView {
 
@@ -23,14 +23,21 @@ public class RoundView {
     private final RoundEngine engine;
     private final RoundProperties properties;
     private final ScaleProperties scales;
+    private final LayoutCatalog layouts;
     private final Clock clock;
 
     public RoundView(
-            LobbyService lobby, RoundEngine engine, RoundProperties properties, ScaleProperties scales, Clock clock) {
+            LobbyService lobby,
+            RoundEngine engine,
+            RoundProperties properties,
+            ScaleProperties scales,
+            LayoutCatalog layouts,
+            Clock clock) {
         this.lobby = lobby;
         this.engine = engine;
         this.properties = properties;
         this.scales = scales;
+        this.layouts = layouts;
         this.clock = clock;
     }
 
@@ -40,9 +47,9 @@ public class RoundView {
                 scale,
                 round,
                 status.participants(),
-                bots(round, status.participants()),
+                bots(scale, round, status.participants()),
                 Instant.now(clock),
-                RulesResponse.of(scales.rules(scale)));
+                RulesResponse.of(properties.rules(), seats(scale)));
     }
 
     public RoundListResponse list() {
@@ -69,19 +76,19 @@ public class RoundView {
             }
         }
         return new RoundListResponse.Item(
-                scale,
-                phase,
-                opensIn,
-                status.participants(),
-                bots(round, status.participants()),
-                scales.rules(scale).seats());
+                scale, phase, opensIn, status.participants(), bots(scale, round, status.participants()), seats(scale));
     }
 
     /** 열린 라운드가 없으면 0. 대기실 동안에는 목표 경쟁자 수에서 참가자 수를 뺀 값, 정해진 뒤에는 그 값. */
-    private int bots(Round round, int participants) {
+    private int bots(Scale scale, Round round, int participants) {
         if (round == null) {
             return 0;
         }
-        return engine.fixedBots(round.id()).orElse(Math.max(0, properties.bots() - participants));
+        return engine.fixedBots(round.id()).orElse(Math.max(0, scales.of(scale).bots() - participants));
+    }
+
+    /** 템플릿의 좌석 수. 아직 읽지 못했으면 0. */
+    private int seats(Scale scale) {
+        return layouts.find(scale).map(LayoutCatalog.Layout::seatCount).orElse(0);
     }
 }

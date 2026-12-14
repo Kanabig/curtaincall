@@ -3,7 +3,7 @@ package io.github.kanabig.curtaincall.round.service;
 import io.github.kanabig.curtaincall.round.client.ApiResponse;
 import io.github.kanabig.curtaincall.round.client.GatewayClient;
 import io.github.kanabig.curtaincall.round.config.RoundProperties;
-import io.github.kanabig.curtaincall.round.config.RoundProperties.Phases;
+import io.github.kanabig.curtaincall.round.config.ScaleProperties.Phases;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.concurrent.ExecutorService;
@@ -70,7 +70,7 @@ public class BotSwarm {
             }
             Thread monitor = Thread.ofVirtual().start(() -> monitor(run));
             // 라운드가 오픈·매진·취소표 단계를 지나 끝날 때까지만 뛴다
-            Phases phases = properties.phases();
+            Phases phases = run.settings.phases();
             Instant giveUp =
                     run.saleOpenAt.plus(phases.open()).plus(phases.soldOut()).plus(phases.release());
             while (!run.stopped) {
