@@ -29,7 +29,8 @@ kafka_read() {
 kafka_table() {
     awk -F "$SEP" 'BEGIN { print "위치(파티션:오프셋)\t키\teventType\t값" }
         { type = "-"
-          if (match($4, /"eventType":"[^"]*"/)) type = substr($4, RSTART + 13, RLENGTH - 14)
+          if (match($4, /"eventType"[[:space:]]*:[[:space:]]*"[^"]*"/)) {
+            type = substr($4, RSTART, RLENGTH - 1); sub(/^"eventType"[[:space:]]*:[[:space:]]*"/, "", type) }
           print $1 ":" $2 "\t" $3 "\t" type "\t" ($4 == "" ? "(JSON 객체가 아님, 재투입 불가)" : substr($4, 1, 120)) }' \
         | column -t -s $'\t'
 }
