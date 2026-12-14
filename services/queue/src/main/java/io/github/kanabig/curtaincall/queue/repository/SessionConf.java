@@ -6,7 +6,7 @@ public record SessionConf(
 
     public enum Type {
         UPSERT,
-        SUSPEND,
+        CLOSE,
         DELETE
     }
 }

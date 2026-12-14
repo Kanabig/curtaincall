@@ -53,6 +53,7 @@ curtaincall:
       topics:
         "[event.session]": event.session.queue.DLT
         "[reservation.order]": reservation.order.queue.DLT
+        "[reservation.session]": reservation.session.queue.DLT
     zone: Asia/Seoul
     entry-ttl: 10m
     stale-after: 60s

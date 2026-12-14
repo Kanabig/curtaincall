@@ -71,9 +71,16 @@ docker compose -p demo -f compose.yml -f compose.demo.yml down -v   # 되돌리�
 
 끝난 라운드의 회차 정리는 진행 중인 주문이 있으면 미룬다. 결제·환불 메시지가 재시도(1s, 2s, 4s)에 실패해 `{토픽}.DLT`로 가면 주문이 중간 상태에 머물러 정리가 계속 미뤄진다. 미룬 횟수가 `curtaincall.cleanup.postpone-warn-threshold`(기본 10)를 넘으면 reservation이 warn 로그를 남기고, 그런 회차 수가 `cleanup.stuck.sessions`로 노출된다.
 
-1. 확인: `scripts/dlt-inspect.sh [-p 프로젝트]`. 서비스별 DLT의 원래 토픽, 키(주문 id), 실패 원인을 보여 준다.
+1. 확인: `scripts/dlt-inspect.sh [-p 프로젝트]`. 서비스별 DLT의 원래 토픽, 키(주문 id 또는 회차 id), 실패 원인을 보여 준다. queue는 위치·키·값만 보여 주고 실패 원인은 queue 로그에서 본다.
 2. 원인 조치: 실패 원인(DB 오류, 의존 서비스 장애 등)을 먼저 해소한다. 역직렬화 실패처럼 메시지 자체가 잘못된 것은 다시 넣어도 같은 DLT로 돌아온다.
-3. 재처리: `scripts/dlt-replay.sh [-p 프로젝트] [-n 건수 | -o 파티션:오프셋,...] <서비스> <DLT 토픽>`. 대상 목록을 보여 주고 확인을 받은 뒤 원래 토픽으로 다시 넣는다. 원래 키·값과 업무 헤더를 유지하고 DLT 기록용 헤더만 뗀다.
+3. 재처리: `scripts/dlt-replay.sh [-p 프로젝트] [-n 건수 | -o 파티션:오프셋,...] <서비스> <DLT 토픽>`. 대상 목록을 보여 주고 확인을 받은 뒤 원래 토픽으로 다시 넣는다. 원래 키·값과 업무 헤더를 유지하고 DLT 기록용 헤더만 뗀다(queue는 키·값만 넣는다).
+
+여러 서비스가 읽는 토픽의 DLT는 `{토픽}.{서비스}.DLT`다. queue의 회차 닫기·삭제·매진 이벤트가 여기에 쌓이면 대기열에 반영되지 않은 것이므로 같은 방법으로 다시 넣는다. 삭제된 회차에 온 닫기·매진 이벤트와 오래된 이벤트는 무시된다. 다만 `event.session`, `reservation.session`은 compaction 토픽이라 다시 넣은 레코드가 그 회차의 마지막 값이 된다.
+
+```bash
+scripts/dlt-inspect.sh queue
+scripts/dlt-replay.sh -o 0:3 queue event.session.queue.DLT
+```
 
 환불 응답이 reservation에서 실패해 `payment.payment.DLT`에 쌓였다면:
 

@@ -91,7 +91,7 @@ class SessionEventListenerTests extends QueueIntegrationTest {
 
         String key = "q:" + sessionId + ":conf";
         await().atMost(Duration.ofSeconds(20)).untilAsserted(() -> {
-            assertThat(redis.opsForHash().get(key, "status")).isEqualTo("SUSPENDED");
+            assertThat(redis.opsForHash().get(key, "status")).isEqualTo("CLOSING");
             assertThat(redis.opsForHash().get(key, "saleOpenAt")).isEqualTo("1796122800000");
             assertThat(redis.opsForHash().get(key, "admissionPerSecond")).isEqualTo("50");
             assertThat(redis.opsForHash().get(key, "maxActiveUsers")).isEqualTo("300");
@@ -109,11 +109,11 @@ class SessionEventListenerTests extends QueueIntegrationTest {
 
         String key = "q:" + sessionId + ":conf";
         await().atMost(Duration.ofSeconds(20)).untilAsserted(() -> {
-            assertThat(redis.opsForHash().get(key, "status")).isEqualTo("SUSPENDED");
+            assertThat(redis.opsForHash().get(key, "status")).isEqualTo("CLOSING");
             assertThat(redis.opsForHash().get(key, "admissionPerSecond")).isEqualTo("50");
         });
         await().during(Duration.ofSeconds(2)).atMost(Duration.ofSeconds(5)).untilAsserted(() -> {
-            assertThat(redis.opsForHash().get(key, "status")).isEqualTo("SUSPENDED");
+            assertThat(redis.opsForHash().get(key, "status")).isEqualTo("CLOSING");
             assertThat(redis.opsForSet().isMember("q:open", String.valueOf(sessionId)))
                     .isFalse();
         });
@@ -123,7 +123,7 @@ class SessionEventListenerTests extends QueueIntegrationTest {
     @DisplayName("status가 SUSPENDED인 생성·수정 이벤트는 중지로, 그 밖의 status와 status 없는 옛 메시지는 설정 반영으로 읽는다")
     void parseByStatus() {
         String at = "2026-11-15T10:00:00.000+09:00";
-        assertThat(listener.parse(updated(at, "SUSPENDED")).type()).isEqualTo(Type.SUSPEND);
+        assertThat(listener.parse(updated(at, "SUSPENDED")).type()).isEqualTo(Type.CLOSE);
         assertThat(listener.parse(updated(at, "CLOSED")).type()).isEqualTo(Type.UPSERT);
         assertThat(listener.parse(created(at, 50)).type()).isEqualTo(Type.UPSERT);
     }
@@ -135,7 +135,7 @@ class SessionEventListenerTests extends QueueIntegrationTest {
     }
 
     @Test
-    @DisplayName("SessionSuspended를 소비하면 판매 중 집합에서 빠지고 상태가 SUSPENDED가 된다")
+    @DisplayName("SessionSuspended를 소비하면 판매 중 집합에서 빠지고 상태가 CLOSING이 된다")
     void consumesSuspended() {
         kafka.send("event.session", String.valueOf(sessionId), created("2026-11-15T10:00:00.000+09:00", 50));
         kafka.send(
@@ -149,10 +149,22 @@ class SessionEventListenerTests extends QueueIntegrationTest {
 
         await().atMost(Duration.ofSeconds(20)).untilAsserted(() -> {
             assertThat(redis.opsForHash().get("q:" + sessionId + ":conf", "status"))
-                    .isEqualTo("SUSPENDED");
+                    .isEqualTo("CLOSING");
             assertThat(redis.opsForSet().isMember("q:open", String.valueOf(sessionId)))
                     .isFalse();
         });
+    }
+
+    @Test
+    @DisplayName("SessionClosing은 SessionSuspended와 같이 닫기로 읽는다")
+    void closingIsClose() {
+        String closing = envelope(
+                "SessionClosing",
+                sessionId,
+                "2026-11-15T10:00:00.000+09:00",
+                "{\"sessionId\":" + sessionId + ",\"closingVersion\":1}");
+
+        assertThat(listener.parse(closing).type()).isEqualTo(Type.CLOSE);
     }
 
     @Test
@@ -171,7 +183,7 @@ class SessionEventListenerTests extends QueueIntegrationTest {
         SessionConf conf = listener.parse(envelope("SessionSuspended", 7, "2026-11-15T10:00:00.000+09:00", """
                 {"sessionId":7,"saleOpenAt":"not-a-time","admissionPerSecond":0,"maxActiveUsers":300}"""));
 
-        assertThat(conf.type()).isEqualTo(Type.SUSPEND);
+        assertThat(conf.type()).isEqualTo(Type.CLOSE);
         assertThat(conf.saleOpenAtMs()).isZero();
         assertThat(conf.admissionPerSecond()).isZero();
     }

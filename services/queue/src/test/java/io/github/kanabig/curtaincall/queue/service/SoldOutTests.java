@@ -213,7 +213,7 @@ class SoldOutTests extends QueueIntegrationTest {
     void terminalSessionIgnoresSoldOut() {
         putConf(-1000, 3);
         confService.applyAvailability(sessionId, true, 1);
-        confService.apply(new SessionConf(sessionId, Type.SUSPEND, 2000, 0, 0, 0));
+        confService.apply(new SessionConf(sessionId, Type.CLOSE, 2000, 0, 0, 0));
 
         assertThatThrownBy(() -> queue.enter(sessionId, 1)).isInstanceOf(BusinessException.class);
         assertThat(admission.admitAll(startOfSecond().plusSeconds(1))).isZero();
