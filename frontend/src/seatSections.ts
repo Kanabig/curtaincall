@@ -1,5 +1,5 @@
 import type { SeatInfo } from './api/types'
-import { MAX_SEATS, stateOf, type StatusSets } from './seatGrid'
+import { stateOf, type StatusSets } from './seatGrid'
 
 export interface SectionInfo {
   key: string
@@ -59,7 +59,7 @@ export function rebase(seats: SeatInfo[]): { seats: SeatInfo[]; minX: number; mi
 }
 
 /** 남은 매수 = 한도 - 이미 예매한 좌석 - 지금 선택한 좌석 */
-export const quotaLeft = (booked: number, selected: number) => Math.max(0, MAX_SEATS - booked - selected)
+export const quotaLeft = (max: number, booked: number, selected: number) => Math.max(0, max - booked - selected)
 
 export const seatLabel = (s: SeatInfo) => `${s.floor}층 ${s.section}구역 ${s.row}열 ${s.number}번`
 

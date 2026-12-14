@@ -13,6 +13,7 @@ import {
   lobbyErrorKind,
   needsRejoin,
   remainingMs,
+  saveRound,
   saveRules,
   type LobbyInfo,
 } from './lobby'
@@ -36,6 +37,7 @@ export default function LobbyPage() {
       setInfo(next)
       if (next.roundId != null) saveRoundId(next.roundId)
       saveRules(next.rules)
+      saveRound(r)
       setFails(0)
       if (next.view.kind === 'inRound' && next.sessionId != null) nav(queuePath(next.sessionId), { replace: true })
     },

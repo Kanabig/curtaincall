@@ -32,7 +32,7 @@
 .checkout h2, .reservation h2 { margin: 0 0 var(--space-3); }
 .show-card { display: flex; gap: var(--space-4); }
 .show-card > div:last-child { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
-.show-card img, .poster-fallback { width: 72px; height: 96px; flex-shrink: 0; border-radius: var(--radius-sm); background: var(--warn-bg); object-fit: cover; }
+.poster-fallback { width: 72px; height: 96px; flex-shrink: 0; border-radius: var(--radius-sm); background: var(--warn-bg); object-fit: cover; }
 .seat-rows { list-style: none; margin: 0; padding: 0; }
 .seat-rows li { display: flex; justify-content: space-between; gap: var(--space-3); padding: var(--space-2) 0; border-bottom: 1px solid var(--line); }
 .seat-rows li:last-child { border-bottom: 0; }
@@ -104,7 +104,7 @@
   .checkout-body { flex-direction: row; align-items: flex-start; gap: var(--space-6); }
   .checkout-main { flex: 1; }
   .refund-note { display: none; }
-  .show-card img, .poster-fallback { width: 96px; height: 128px; }
+  .poster-fallback { width: 96px; height: 128px; }
   .pay-aside { position: sticky; top: var(--space-4); inset: var(--space-4) auto auto; z-index: auto; display: flex; flex-direction: column; align-items: stretch; flex: 0 0 340px; padding: var(--space-5); border: 0; border-radius: var(--radius-lg); }
   .pay-aside h2, .pay-aside .pay-rows, .pay-aside .pay-note { display: block; }
   .pay-aside h2 { margin: 0; }

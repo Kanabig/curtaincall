@@ -39,9 +39,9 @@ describe('seatSections', () => {
   })
 
   it('남은 매수는 예매한 좌석과 선택을 합산해 4매에서 뺀다', () => {
-    expect(quotaLeft(0, 0)).toBe(4)
-    expect(quotaLeft(2, 1)).toBe(1)
-    expect(quotaLeft(2, 5)).toBe(0)
+    expect(quotaLeft(4, 0, 0)).toBe(4)
+    expect(quotaLeft(4, 2, 1)).toBe(1)
+    expect(quotaLeft(4, 2, 5)).toBe(0)
   })
 
   it('같은 열이면 번호를 묶어 보여 준다', () => {
