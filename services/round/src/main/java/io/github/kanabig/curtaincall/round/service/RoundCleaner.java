@@ -5,6 +5,7 @@ import io.github.kanabig.curtaincall.round.config.RoundConfig;
 import io.github.kanabig.curtaincall.round.config.RoundProperties;
 import io.github.kanabig.curtaincall.round.domain.Round;
 import io.github.kanabig.curtaincall.round.repository.RoundRepository;
+import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.slf4j.Logger;
@@ -16,7 +17,7 @@ import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
 import org.springframework.stereotype.Service;
 
 /**
- * [RND-8] 끝난 라운드의 회차를 지운다. 회차 삭제는 event가 {@code SessionDeleted}로 알리고 reservation·queue가 재고·주문·대기열을 정리한다. 결과는 round_summary에 따로 있어
+ * [RND-8] 끝난 라운드의 회차를 지운다. 회차 ID를 모르는 라운드(생성 응답 유실 등)는 생성 키로 찾는다. 회차 삭제는 event가 {@code SessionDeleted}로 알리고 reservation·queue가 재고·주문·대기열을 정리한다. 결과는 round_summary에 따로 있어
  * 정리 뒤에도 남는다.
  *
  * <p>실행 시점은 두 가지다. 라운드가 끝날 때 {@link RoundEnded}를 받아 바로 한 번 돌리고(주 경로), 주기 실행은 놓친 것을 거두는 안전망이다(재시작, 삭제 호출 실패, 집계 유예가 지나서야
@@ -29,6 +30,8 @@ public class RoundCleaner {
 
     private static final Logger log = LoggerFactory.getLogger(RoundCleaner.class);
     private static final int ROW_CHUNK = 1000;
+    /** 오픈 직전에 받은 생성 요청이 event에서 커밋될 때까지의 여유. GatewayClient의 요청 제한 시간과 같다. */
+    private static final Duration CREATE_MARGIN = Duration.ofSeconds(10);
 
     private final RoundProperties properties;
     private final CleanupProperties cleanup;
@@ -93,12 +96,16 @@ public class RoundCleaner {
                 cleanup.keep(),
                 properties.result().maxAttempts(),
                 cleanup.collectGrace().toMillis(),
+                CREATE_MARGIN.toMillis(),
                 cleanup.batch());
         int done = 0;
         for (Round round : targets) {
-            if (sessions.delete(round.sessionId()) && rounds.markSessionCleaned(round.id())) {
+            boolean deleted = round.sessionId() != null
+                    ? sessions.delete(round.sessionId())
+                    : sessions.deleteByKey(round.sessionKey());
+            if (deleted && rounds.markSessionCleaned(round.id())) {
                 done++;
-                log.info("끝난 라운드의 회차를 지웠다 round={} session={}", round.id(), round.sessionId());
+                log.info("끝난 라운드의 회차를 정리했다 round={} session={}", round.id(), round.sessionId());
             }
         }
         pruneRows();

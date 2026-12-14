@@ -87,6 +87,7 @@ class RoundCleanerTests {
         GATEWAY.deletedSessions.clear();
         GATEWAY.deleteStatus = 204;
         GATEWAY.deleteDelayMillis = 0;
+        GATEWAY.sessionsByKey.clear();
     }
 
     /** 같은 컨테이너를 쓰는 다른 테스트 클래스가 남은 라운드를 자기 것으로 세지 않게 비운다. */
@@ -123,6 +124,17 @@ class RoundCleanerTests {
         jdbc.update(
                 "UPDATE round SET phase = 'ENDED', active_slot = NULL, outcome = 'FAILED',"
                         + " ended_at = CURRENT_TIMESTAMP(6) WHERE id = ?",
+                id);
+        return id;
+    }
+
+    /** 생성 요청은 보냈지만 회차 ID를 받지 못하고 실패한 라운드. 오픈 시각은 {@code openedAgo}만큼 지났다. */
+    private long failedRoundWithKey(String key, String openedAgo) {
+        long id = failedRoundWithoutSession();
+        jdbc.update(
+                "UPDATE round SET session_key = ?, sale_open_at = TIMESTAMPADD(" + openedAgo
+                        + ", CURRENT_TIMESTAMP(6)) WHERE id = ?",
+                key,
                 id);
         return id;
     }
@@ -224,12 +236,12 @@ class RoundCleanerTests {
         long r1 = endedRound(311, true, "HOUR, -3");
         endedRound(312, true, "HOUR, -2");
         endedRound(313, true, "HOUR, -1");
-        int before = GATEWAY.suspends.get();
+        int before = GATEWAY.closes.get();
 
         GATEWAY.deleteStatus = 409;
         assertThat(cleaner.cleanOnce()).isZero();
         assertThat(cleaned(r1)).isFalse();
-        assertThat(GATEWAY.suspends.get()).isEqualTo(before + 1);
+        assertThat(GATEWAY.closes.get()).isEqualTo(before + 1);
 
         GATEWAY.deleteStatus = 204;
         assertThat(cleaner.cleanOnce()).isEqualTo(1);
@@ -373,5 +385,49 @@ class RoundCleanerTests {
         assertThat(GATEWAY.deletedSessions).isEmpty();
         await().atMost(Duration.ofSeconds(8))
                 .untilAsserted(() -> assertThat(GATEWAY.deletedSessions).containsExactly(601L));
+    }
+
+    @Test
+    @DisplayName("회차 ID 없이 끝난 라운드는 생성 키로 회차를 찾아 지운다. 삭제가 409면 닫고 다음 주기에 지운다")
+    void deletesSessionFoundByKey() {
+        long id = failedRoundWithKey("key-orphan", "MINUTE, -1");
+        GATEWAY.sessionsByKey.put("key-orphan", 601L);
+        int closesBefore = GATEWAY.closes.get();
+        GATEWAY.deleteStatus = 409;
+
+        assertThat(cleaner.cleanOnce()).isZero();
+        assertThat(cleaned(id)).isFalse();
+        assertThat(GATEWAY.closes.get()).isEqualTo(closesBefore + 1);
+
+        GATEWAY.deleteStatus = 204;
+        assertThat(cleaner.cleanOnce()).isEqualTo(1);
+
+        assertThat(cleaned(id)).isTrue();
+        assertThat(GATEWAY.deletedSessions).containsExactly(601L);
+        assertThat(GATEWAY.sessionsByKey).isEmpty();
+    }
+
+    @Test
+    @DisplayName("키의 회차가 없으면 정리 완료로 표시한다. 늦은 생성 요청이 닿을 수 있는 동안은 대상이 아니다")
+    void marksCleanedWhenKeyHasNoSession() {
+        long early = failedRoundWithKey("key-early", "SECOND, 0");
+        long none = failedRoundWithKey("key-none", "MINUTE, -1");
+
+        assertThat(cleaner.cleanOnce()).isEqualTo(1);
+
+        assertThat(cleaned(none)).isTrue();
+        assertThat(cleaned(early)).isFalse();
+        assertThat(GATEWAY.deletedSessions).isEmpty();
+    }
+
+    @Test
+    @DisplayName("키만 있고 아직 정리하지 못한 라운드 행은 보존 개수를 넘어도 남긴다")
+    void keepsRowsUntilSessionFound() {
+        long pending = failedRoundWithKey("key-pending", "MINUTE, -1");
+        endedRound(821, true, "HOUR, -2");
+
+        rounds.deleteOld(1, 1000);
+
+        assertThat(exists(pending)).isTrue();
     }
 }

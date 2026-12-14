@@ -14,13 +14,14 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.Function;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import tools.jackson.databind.JsonNode;
 
-/** 라운드 회차 생성·중지·삭제와 좌석 맵 조회. 관리자 계정으로 gateway의 관리 경로를 부른다. */
+/** 라운드 회차 생성·닫기·삭제와 좌석 맵 조회. 관리자 계정으로 gateway의 관리 경로를 부른다. */
 @Service
 public class RoundSessions {
 
@@ -52,8 +53,18 @@ public class RoundSessions {
         }
     }
 
-    /** 공연의 등급마다 가격을 하나씩 붙여 회차를 만든다. 공연은 이미 등록돼 있어야 한다. */
-    public long create(long performanceId, Instant saleOpenAt) {
+    /** 생성 응답을 받지 못해 회차가 만들어졌는지 모른다. 같은 키로 다시 요청하면 된다. */
+    public static class CreationUnknownException extends RuntimeException {
+
+        CreationUnknownException(String message) {
+            super(message);
+        }
+    }
+
+    /**
+     * 공연의 등급마다 가격을 하나씩 붙여 회차를 만든다. 공연은 이미 등록돼 있어야 한다. 같은 {@code key}로 다시 부르면 처음 만든 회차를 돌려받는다.
+     */
+    public long create(long performanceId, Instant saleOpenAt, String key) {
         ApiResponse detail = gateway.performance(performanceId);
         if (!detail.ok()) {
             throw upstream(detail);
@@ -68,10 +79,9 @@ public class RoundSessions {
         body.put("admissionPerSecond", properties.admissionPerSecond());
         body.put("maxActiveUsers", properties.maxActiveUsers());
 
-        ApiResponse response = gateway.createSession(adminToken(), performanceId, body);
-        if (response.status() == 401) {
-            adminTokenExpiresAt = Instant.EPOCH;
-            response = gateway.createSession(adminToken(), performanceId, body);
+        ApiResponse response = asAdmin(token -> gateway.createSession(token, performanceId, key, body));
+        if (response.ioError() || response.status() >= 500) {
+            throw new CreationUnknownException(response.status() + " " + response.code());
         }
         if (!response.ok()) {
             throw upstream(response);
@@ -87,11 +97,17 @@ public class RoundSessions {
         return saleOpenAt.plus(properties.showOffset());
     }
 
-    /** 끝난 라운드의 회차는 지우지 않고 판매를 중지한다. 이미 중지한 회차에 다시 불러도 같다. */
-    public void suspend(long sessionId) {
-        ApiResponse response = gateway.suspendSession(adminToken(), sessionId);
-        if (!response.ok() && response.status() != 404) {
-            log.warn("라운드 회차 {} 중지 실패: {} {}", sessionId, response.status(), response.code());
+    /**
+     * 새 점유·주문을 받지 않게 닫는다. 닫은 회차에 다시 불러도 같다. 실패해도 던지지 않는다. 닫히지 않은 회차는 삭제가 409라 정리에서 다시 닫는다.
+     */
+    public void close(long sessionId) {
+        try {
+            ApiResponse response = asAdmin(token -> gateway.closeSession(token, sessionId));
+            if (!response.ok() && response.status() != 404) {
+                log.warn("라운드 회차 {} 닫기 실패: {} {}", sessionId, response.status(), response.code());
+            }
+        } catch (RuntimeException e) {
+            log.warn("라운드 회차 {} 닫기 실패: {}", sessionId, e.toString());
         }
     }
 
@@ -99,22 +115,33 @@ public class RoundSessions {
      * 회차를 지운다. 닫기가 끝난(CLOSED) 회차만 지워지고, 이미 없는 회차(404)도 지운 것으로 본다. 응답을 못 받았거나 거절되면 false라 다음 주기에 다시 한다.
      */
     public boolean delete(long sessionId) {
-        ApiResponse response = gateway.deleteSession(adminToken(), sessionId);
-        if (response.status() == 401) {
-            adminTokenExpiresAt = Instant.EPOCH;
-            response = gateway.deleteSession(adminToken(), sessionId);
-        }
+        ApiResponse response = asAdmin(token -> gateway.deleteSession(token, sessionId));
         if (response.ok() || response.status() == 404) {
             return true;
         }
         if (response.status() == 409 && "SESSION_NOT_CLOSED".equals(response.code())) {
             // 닫기 확인을 기다리는 중이거나 닫기 호출이 실패했던 회차다. 닫기는 멱등이라 다시 부르고 다음 주기에 지운다
             log.info("라운드 회차 {}의 닫기가 끝나지 않아 다시 닫고 다음 주기에 지운다", sessionId);
-            suspend(sessionId);
+            close(sessionId);
             return false;
         }
         log.warn("라운드 회차 {} 삭제 실패: {} {}", sessionId, response.status(), response.code());
         return false;
+    }
+
+    /**
+     * 회차 ID를 모르는 라운드의 회차를 생성 키로 찾아 지운다. 그 키의 회차가 없으면 지울 것이 없으므로 true다.
+     */
+    public boolean deleteByKey(String key) {
+        ApiResponse response = asAdmin(token -> gateway.findSession(token, key));
+        if (response.status() == 404 && response.is("SESSION_NOT_FOUND")) {
+            return true;
+        }
+        if (!response.ok()) {
+            log.warn("라운드 회차 조회 실패 key={}: {} {}", key, response.status(), response.code());
+            return false;
+        }
+        return delete(response.body().path("sessionId").asLong());
     }
 
     /** 회차의 좌석. 구역은 처음 나온 순서가 앞쪽이다. */
@@ -130,6 +157,16 @@ public class RoundSessions {
             seats.add(new SeatInfo(seat.path("seatId").asLong(), rank));
         }
         return seats;
+    }
+
+    /** 관리자 토큰이 거절되면(401) 다시 로그인해 한 번 더 부른다. */
+    private ApiResponse asAdmin(Function<String, ApiResponse> call) {
+        ApiResponse response = call.apply(adminToken());
+        if (response.status() == 401) {
+            adminTokenExpiresAt = Instant.EPOCH;
+            response = call.apply(adminToken());
+        }
+        return response;
     }
 
     /** synchronized가 아니라 ReentrantLock이다. 로그인 응답을 기다리는 동안 가상 스레드가 캐리어를 붙들지 않게 한다. */

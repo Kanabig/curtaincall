@@ -12,6 +12,7 @@ import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
@@ -26,7 +27,7 @@ import org.springframework.stereotype.Repository;
 public class RoundRepository {
 
     private static final String COLUMNS =
-            "id, phase, phase_ends_at, sale_open_at, session_id, outcome, sold_out_at, reaction_profile";
+            "id, phase, phase_ends_at, sale_open_at, session_id, outcome, sold_out_at, reaction_profile, session_key";
     /** 끝난 라운드의 결과를 모으는 기간. 회차 정리의 {@code collectGrace}는 이보다 짧을 수 없다. */
     public static final Duration COLLECT_WINDOW = Duration.ofHours(1);
 
@@ -88,6 +89,15 @@ public class RoundRepository {
     public Optional<Round> find(long id) {
         return jdbc.query("SELECT " + COLUMNS + " FROM round WHERE id = ?", MAPPER, id).stream()
                 .findFirst();
+    }
+
+    /** 회차 생성 키. 없으면 만들어 저장한다. 생성 요청을 보내기 전에 불러 두어야 응답을 잃어도 회차를 찾을 수 있다. */
+    public String ensureSessionKey(long id) {
+        jdbc.update(
+                "UPDATE round SET session_key = ? WHERE id = ? AND session_key IS NULL",
+                UUID.randomUUID().toString(),
+                id);
+        return jdbc.queryForObject("SELECT session_key FROM round WHERE id = ?", String.class, id);
     }
 
     /** 대기실 행에 회차를 붙인다. 아직 WAITING이고 회차가 비었을 때만. */
@@ -172,29 +182,37 @@ public class RoundRepository {
     }
 
     /**
-     * 회차를 지울 끝난 라운드. 회차가 있는 끝난 라운드 중 최근 {@code keep}개는 제외하고, 결과를 모았거나 더 모을 수 없는 것(실패, 시도 소진, 끝난 지 {@code graceMillis}
-     * 경과)만 오래된 순으로 고른다. 진행 중인 라운드는 세지 않는다. 세면 다음 대기실이 열려야 오래된 라운드가 밀려나 라운드가 끝난 시점에는 새로 생기는 대상이 없다. 끝난 라운드만 세면 라운드가
-     * 끝나는 순간 {@code keep}개 밖으로 밀려나는 라운드가 생긴다. 진행 중인 라운드의 회차는 {@code phase = 'ENDED'} 조건이 지킨다.
+     * 회차를 지울 끝난 라운드를 오래된 순으로 고른다. 두 종류다.
+     *
+     * <p>회차 ID가 있는 것: 최근 {@code keep}개는 제외하고, 결과를 모았거나 더 모을 수 없는 것(실패, 시도 소진, 끝난 지 {@code graceMillis} 경과)만. 진행 중인 라운드는 세지 않는다. 세면
+     * 다음 대기실이 열려야 오래된 라운드가 밀려나 라운드가 끝난 시점에는 새로 생기는 대상이 없다. 끝난 라운드만 세면 라운드가 끝나는 순간 {@code keep}개 밖으로 밀려나는 라운드가 생긴다. 진행 중인 라운드의 회차는
+     * {@code phase = 'ENDED'} 조건이 지킨다.
+     *
+     * <p>생성 키만 있는 것: 회차가 만들어졌는지 모르므로 남길 이유가 없다. 다만 event는 오픈 시각이 지난 생성 요청을 거절하므로, 오픈 시각에서 {@code createMarginMillis}가 지난 뒤에 고른다.
+     * 그 전에는 늦게 도착한 요청이 조회 뒤에 회차를 만들 수 있다.
      */
-    public List<Round> findCleanable(int keep, int maxAttempts, long graceMillis, int limit) {
+    public List<Round> findCleanable(int keep, int maxAttempts, long graceMillis, long createMarginMillis, int limit) {
         return jdbc.query(
-                "SELECT " + COLUMNS + " FROM round r WHERE phase = 'ENDED' AND session_id IS NOT NULL"
-                        + " AND session_cleaned_at IS NULL"
-                        + " AND id NOT IN (SELECT id FROM (SELECT id FROM round WHERE phase = 'ENDED'"
-                        + "   AND session_id IS NOT NULL ORDER BY id DESC LIMIT ?) latest)"
-                        + " AND (EXISTS (SELECT 1 FROM round_summary s WHERE s.round_id = r.id)"
-                        + "   OR outcome = 'FAILED' OR collect_attempts >= ?"
-                        + "   OR ended_at < TIMESTAMPADD(MICROSECOND, ?, CURRENT_TIMESTAMP(6)))"
+                "SELECT " + COLUMNS + " FROM round r WHERE phase = 'ENDED' AND session_cleaned_at IS NULL"
+                        + " AND ((session_id IS NOT NULL"
+                        + "   AND id NOT IN (SELECT id FROM (SELECT id FROM round WHERE phase = 'ENDED'"
+                        + "     AND session_id IS NOT NULL ORDER BY id DESC LIMIT ?) latest)"
+                        + "   AND (EXISTS (SELECT 1 FROM round_summary s WHERE s.round_id = r.id)"
+                        + "     OR outcome = 'FAILED' OR collect_attempts >= ?"
+                        + "     OR ended_at < TIMESTAMPADD(MICROSECOND, ?, CURRENT_TIMESTAMP(6))))"
+                        + " OR (session_id IS NULL AND session_key IS NOT NULL"
+                        + "   AND sale_open_at < TIMESTAMPADD(MICROSECOND, ?, CURRENT_TIMESTAMP(6))))"
                         + " ORDER BY id LIMIT ?",
                 MAPPER,
                 keep,
                 maxAttempts,
                 -graceMillis * 1000,
+                -createMarginMillis * 1000,
                 limit);
     }
 
     /**
-     * 오래된 라운드 행을 지운다. 최근 {@code retain}개 라운드(진행 중 포함)보다 오래됐고, 끝났고, 회차가 없거나 이미 지운 것만 대상이다. 회차 정리와 결과 집계가 아직 읽을 행은 남는다. 최대
+     * 오래된 라운드 행을 지운다. 최근 {@code retain}개 라운드(진행 중 포함)보다 오래됐고, 끝났고, 회차를 이미 지웠거나 만든 적이 없는 것만 대상이다. 회차 정리와 결과 집계가 아직 읽을 행은 남는다. 최대
      * {@code limit}개를 지우고 지운 수를 돌려준다.
      */
     public int deleteOld(int retain, int limit) {
@@ -205,7 +223,8 @@ public class RoundRepository {
         }
         return jdbc.update(
                 "DELETE FROM round WHERE id <= ? AND phase = 'ENDED'"
-                        + " AND (session_id IS NULL OR session_cleaned_at IS NOT NULL) ORDER BY id LIMIT ?",
+                        + " AND (session_cleaned_at IS NOT NULL OR (session_id IS NULL AND session_key IS NULL))"
+                        + " ORDER BY id LIMIT ?",
                 cutoff.get(0),
                 limit);
     }
@@ -239,6 +258,7 @@ public class RoundRepository {
                 rs.getObject("sold_out_at", LocalDateTime.class) == null
                         ? null
                         : rs.getObject("sold_out_at", LocalDateTime.class).toInstant(ZoneOffset.UTC),
-                ReactionProfile.decode(rs.getString("reaction_profile")));
+                ReactionProfile.decode(rs.getString("reaction_profile")),
+                rs.getString("session_key"));
     }
 }

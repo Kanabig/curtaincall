@@ -183,19 +183,19 @@ class RoundRepositoryTests {
     }
 
     @Test
-    @DisplayName("재시작 뒤 이미 열린 라운드는 결과로 정리되고(ABORTED) 회차를 중지하며, 끝난 뒤 다음 대기실이 열린다")
+    @DisplayName("재시작 뒤 이미 열린 라운드는 결과로 정리되고(ABORTED) 회차를 닫으며, 끝난 뒤 다음 대기실이 열린다")
     void restartCleansOpenRound() {
         Round round = rounds.createWaiting(30_000).orElseThrow();
         assertThat(rounds.attachSession(round.id(), 99)).isTrue();
         assertThat(rounds.transitionToOpen(round.id(), 60_000)).isTrue();
-        int suspendsBefore = GATEWAY.suspends.get();
+        int closesBefore = GATEWAY.closes.get();
 
         restarted().tick();
 
         Round after = rounds.find(round.id()).orElseThrow();
         assertThat(after.phase()).isEqualTo(Phase.RESULT);
         assertThat(after.outcome()).isEqualTo("ABORTED");
-        assertThat(GATEWAY.suspends.get()).isEqualTo(suspendsBefore + 1);
+        assertThat(GATEWAY.closes.get()).isEqualTo(closesBefore + 1);
 
         // 결과 시간이 지나면 끝나고, 그다음 tick이 다음 대기실을 연다
         jdbc.update(
@@ -239,5 +239,30 @@ class RoundRepositoryTests {
         restarted().tick();
 
         assertThat(rounds.find(round.id()).orElseThrow().outcome()).isEqualTo("ABORTED");
+    }
+
+    @Test
+    @DisplayName("생성 응답을 잃으면 저장해 둔 키로 다시 요청해 회차 하나가 라운드에 연결된다(재시작해도 같다)")
+    void retriesCreationWithSameKey() {
+        lobbyRepository.join(1);
+        Round round = rounds.createWaiting(30_000).orElseThrow();
+        int keysBefore = GATEWAY.createKeys.size();
+        int createdBefore = GATEWAY.createRequests.size();
+        GATEWAY.sessionsByKey.clear();
+        GATEWAY.dropCreateResponses.set(1);
+
+        restarted().tick();
+
+        Round lost = rounds.find(round.id()).orElseThrow();
+        assertThat(lost.phase()).isEqualTo(Phase.WAITING);
+        assertThat(lost.sessionId()).isNull();
+        assertThat(lost.sessionKey()).isNotNull();
+
+        restarted().tick();
+
+        assertThat(rounds.find(round.id()).orElseThrow().sessionId()).isEqualTo(FakeGateway.SESSION_ID);
+        assertThat(GATEWAY.createKeys.subList(keysBefore, GATEWAY.createKeys.size()))
+                .containsExactly(lost.sessionKey(), lost.sessionKey());
+        assertThat(GATEWAY.createRequests).hasSize(createdBefore + 1);
     }
 }

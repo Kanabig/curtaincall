@@ -274,7 +274,8 @@ class LobbyTests {
     @Test
     @DisplayName("대기 중인 라운드는 오픈까지 남은 초와 인원을 보여 주고 사용자 식별 정보는 없다")
     void roundListShowsWaitingRound() throws Exception {
-        join(41);
+        // serverTime의 소수 자리(최대 9)와 겹치지 않도록 10자리 ID를 쓴다
+        join(4_100_000_041L);
         engine().tick();
         String body = mvc.perform(get("/api/v1/rounds"))
                 .andExpect(status().isOk())
@@ -285,7 +286,7 @@ class LobbyTests {
                 .andReturn()
                 .getResponse()
                 .getContentAsString();
-        assertThat(body).doesNotContain("41").doesNotContain("userId");
+        assertThat(body).doesNotContain("4100000041").doesNotContain("userId");
     }
 
     @ParameterizedTest(name = "참가자 {0}명이면 봇 {1}명이 뛴다 (목표 경쟁자 20명)")
