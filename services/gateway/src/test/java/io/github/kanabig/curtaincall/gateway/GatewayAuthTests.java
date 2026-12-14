@@ -218,7 +218,6 @@ class GatewayAuthTests {
         client.post().uri("/api/v1/auth/refresh").exchange().expectStatus().isOk();
         client.post().uri("/api/v1/auth/logout").exchange().expectStatus().isOk();
         client.post().uri("/api/v1/auth/guest").exchange().expectStatus().isOk();
-        client.get().uri("/api/v1/performances/3").exchange().expectStatus().isOk();
         client.get().uri("/api/v1/sessions/5").exchange().expectStatus().isOk();
         client.get()
                 .uri("/api/v1/sessions/5/seat-map")
@@ -251,7 +250,6 @@ class GatewayAuthTests {
                 .expectStatus()
                 .isUnauthorized();
         client.post().uri("/api/v1/sessions/5").exchange().expectStatus().isUnauthorized();
-        client.get().uri("/api/v1/performances").exchange().expectStatus().isUnauthorized();
         client.get().uri("/api/v1/reservations").exchange().expectStatus().isUnauthorized();
         client.post().uri("/api/v1/layouts/SMALL@1").exchange().expectStatus().isUnauthorized();
         assertThat(RECEIVED).isEmpty();
@@ -273,12 +271,12 @@ class GatewayAuthTests {
                 .containsEntry("x-user-role", "GUEST");
 
         client.post()
-                .uri("/api/v1/admin/performances")
+                .uri("/api/v1/admin/sessions")
                 .headers(h -> h.setBearerAuth(guest))
                 .exchange()
                 .expectStatus()
                 .isForbidden();
-        assertThat(RECEIVED).doesNotContainKeys("/api/v1/admin/performances");
+        assertThat(RECEIVED).doesNotContainKeys("/api/v1/admin/sessions");
     }
 
     @Test
@@ -287,13 +285,9 @@ class GatewayAuthTests {
         String user = token("7", "USER", Instant.now(), Instant.now().plusSeconds(600), SECRET);
         String admin = token("1", "ADMIN", Instant.now(), Instant.now().plusSeconds(600), SECRET);
 
+        client.post().uri("/api/v1/admin/sessions").exchange().expectStatus().isUnauthorized();
         client.post()
-                .uri("/api/v1/admin/performances")
-                .exchange()
-                .expectStatus()
-                .isUnauthorized();
-        client.post()
-                .uri("/api/v1/admin/performances")
+                .uri("/api/v1/admin/sessions")
                 .headers(h -> h.setBearerAuth(user))
                 .exchange()
                 .expectStatus()
@@ -304,12 +298,12 @@ class GatewayAuthTests {
         assertThat(RECEIVED).isEmpty();
 
         client.post()
-                .uri("/api/v1/admin/performances")
+                .uri("/api/v1/admin/sessions")
                 .headers(h -> h.setBearerAuth(admin))
                 .exchange()
                 .expectStatus()
                 .isOk();
-        assertThat(RECEIVED.get("/api/v1/admin/performances")).containsEntry("x-user-role", "ADMIN");
+        assertThat(RECEIVED.get("/api/v1/admin/sessions")).containsEntry("x-user-role", "ADMIN");
     }
 
     @Test
@@ -336,13 +330,13 @@ class GatewayAuthTests {
     void traversalIsRejected() {
         String admin = token("1", "ADMIN", Instant.now(), Instant.now().plusSeconds(600), SECRET);
         for (String path : new String[] {
-            "/api/v1/performances/../../../internal/users/1",
-            "/api/v1/performances/%2e%2e/%2e%2e/internal/users/1",
+            "/api/v1/rounds/../../../internal/users/1",
+            "/api/v1/rounds/%2e%2e/%2e%2e/internal/users/1",
             "/api/v1/users/..;/..;/internal/users/1",
-            "/api/v1/performances//x",
-            "/api/v1/performances/%2F..%2F..%2Finternal/users/1",
-            "/api/v1/performances/%5c..%5cinternal",
-            "/api/v1/performances/x%3b/y",
+            "/api/v1/rounds//x",
+            "/api/v1/rounds/%2F..%2F..%2Finternal/users/1",
+            "/api/v1/rounds/%5c..%5cinternal",
+            "/api/v1/rounds/x%3b/y",
         }) {
             client.method(HttpMethod.GET)
                     .uri(URI.create("http://localhost:" + port + path))
@@ -358,9 +352,7 @@ class GatewayAuthTests {
     @DisplayName("이중 인코딩된 경로로 공개 경로 판정을 우회할 수 없다")
     void doubleEncodedPathIsNotPublic() {
         for (String path : new String[] {
-            "/api/v1/sessions/1%252Fseat-status",
-            "/api/v1/sessions/1%252F..%252Fholds",
-            "/api/v1/performances/%252e%252e"
+            "/api/v1/sessions/1%252Fseat-status", "/api/v1/sessions/1%252F..%252Fholds", "/api/v1/rounds/%252e%252e"
         }) {
             client.method(HttpMethod.GET)
                     .uri(URI.create("http://localhost:" + port + path))

@@ -23,7 +23,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: docker/setup-buildx-action@v4
 
-      # KOPIS 키가 없는 기본값 그대로 띄운다
+      # 기본값 그대로 띄운다
       - run: cp .env.example .env
 
       # 서비스 이미지를 직접 빌드한다. GHCR의 latest는 main 기준이라 dev·PR 변경을 반영하지 못한다

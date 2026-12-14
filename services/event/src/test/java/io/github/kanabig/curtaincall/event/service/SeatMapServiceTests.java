@@ -66,11 +66,11 @@ class SeatMapServiceTests {
 
     static SaleSession session(List<Price> prices) {
         return new SaleSession(
-                1, 1L, "H-01", null, Instant.now(), Instant.now(), prices, 50, 500, SaleSession.Lifecycle.ON_SALE, 0);
+                1, "T@1", Instant.now(), Instant.now(), prices, 50, 500, SaleSession.Lifecycle.ON_SALE, 0);
     }
 
     static List<SeatRow> rows() {
-        return List.of(new SeatRow(1, new SeatSpec(1, "A", "1", 1, 0, 0, 0, false), null));
+        return List.of(new SeatRow(1, new SeatSpec(1, "A", "1", 1, 0, 0, 0, false), "VIP"));
     }
 
     List<Future<Body>> callConcurrently(int n, long sessionId) throws Exception {
@@ -99,7 +99,7 @@ class SeatMapServiceTests {
             release.await(5, TimeUnit.SECONDS);
             return Optional.of(session());
         });
-        when(seats.findSeatRows("H-01")).thenReturn(rows());
+        when(seats.findSeatRows("T@1")).thenReturn(rows());
 
         List<Future<Body>> futures = callConcurrently(WAITERS, 1);
         Thread.sleep(200);
@@ -131,7 +131,7 @@ class SeatMapServiceTests {
             assertThatThrownBy(() -> f.get(5, TimeUnit.SECONDS)).hasRootCauseInstanceOf(BusinessException.class);
         }
         when(sessions.find(anyLong())).thenReturn(Optional.of(session()));
-        when(seats.findSeatRows("H-01")).thenReturn(rows());
+        when(seats.findSeatRows("T@1")).thenReturn(rows());
         assertThat(service.get(1).json()).isNotEmpty();
     }
 
@@ -148,7 +148,7 @@ class SeatMapServiceTests {
             }
             return Optional.of(session());
         });
-        when(seats.findSeatRows("H-01")).thenReturn(rows());
+        when(seats.findSeatRows("T@1")).thenReturn(rows());
 
         Future<Body> stale = pool.submit(() -> service.get(1));
         assertThat(started.await(5, TimeUnit.SECONDS)).isTrue();
@@ -184,7 +184,7 @@ class SeatMapServiceTests {
         };
         service = new SeatMapService(sessions, seats, JsonMapper.builder().build(), clock);
         when(sessions.find(anyLong())).thenReturn(Optional.of(session()));
-        when(seats.findSeatRows("H-01")).thenReturn(rows());
+        when(seats.findSeatRows("T@1")).thenReturn(rows());
 
         service.get(1);
         now.set(now.get().plusSeconds(60));
@@ -204,7 +204,7 @@ class SeatMapServiceTests {
     }
 
     @Test
-    @DisplayName("템플릿 좌석은 저장한 등급을 쓴다. 등급 가격이 같아도 앞줄이 첫 등급이다")
+    @DisplayName("좌석에 저장한 템플릿 등급을 쓴다. 등급 가격이 같아도 앞줄이 첫 등급이다")
     void templateGradeWithSamePrice() {
         var template = new Template(
                 "T@1",
@@ -213,7 +213,7 @@ class SeatMapServiceTests {
                 List.of(new Grade("VIP", 500), new Grade("A", 1000)));
         when(sessions.find(1L))
                 .thenReturn(Optional.of(session(List.of(new Price("A", 10000), new Price("VIP", 10000)))));
-        when(seats.findSeatRows("H-01"))
+        when(seats.findSeatRows("T@1"))
                 .thenReturn(new LayoutTemplateBuilder(new SeatLayoutGenerator()).build(template));
 
         var entries = JsonMapper.builder().build().readTree(service.get(1L).json());

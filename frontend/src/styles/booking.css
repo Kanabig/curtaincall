@@ -9,7 +9,6 @@
 .detail-layout { display: flex; flex-direction: column; gap: var(--space-6); }
 .detail-main { min-width: 0; display: flex; flex-direction: column; gap: var(--space-5); }
 .detail-head { display: flex; flex-wrap: wrap; gap: var(--space-6); }
-.detail-head img, .poster-empty { width: 220px; max-width: 100%; aspect-ratio: 3 / 4; object-fit: cover; border-radius: var(--radius-lg); background: var(--warn-bg); }
 .detail-summary { flex: 1 1 260px; min-width: 0; display: flex; flex-direction: column; gap: var(--space-3); }
 .detail-summary h1 { margin: 0; font-size: 26px; }
 .detail-summary dl { margin: 0; }

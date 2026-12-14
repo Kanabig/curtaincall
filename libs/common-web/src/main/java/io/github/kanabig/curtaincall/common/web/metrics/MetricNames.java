@@ -83,15 +83,6 @@ public final class MetricNames {
     /** 회전 직후 유예 시간 안에 같은 토큰이 다시 와서 계열을 두고 그 요청만 거절한 횟수. Counter(태그 없음). user가 등록한다. */
     public static final String USER_REFRESH_REUSE_GRACE = "user.refresh.reuse.grace";
 
-    /** KOPIS 호출 수. Counter. 태그 result = success, failure. event가 등록한다. 하루 한도(100)와 비교한다. */
-    public static final String KOPIS_CALLS = "kopis.calls";
-
-    /** 응답 파싱에 실패한 건수(목록 항목, 상세, 시설상세). Counter(태그 없음). event가 등록한다. */
-    public static final String KOPIS_PARSE_FAILURES = "kopis.parse.failures";
-
-    /** 상세 조회를 기다리는 공연 수. Gauge. 호출 상한 때문에 밀린 양을 본다. event가 등록한다. */
-    public static final String KOPIS_DETAIL_PENDING = "kopis.detail.pending";
-
     public static final String TAG_FIELD = "field";
     public static final String TAG_RESULT = "result";
     public static final String TAG_SCHEDULE = "schedule";

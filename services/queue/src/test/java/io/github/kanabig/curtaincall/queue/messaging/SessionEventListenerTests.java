@@ -51,7 +51,7 @@ class SessionEventListenerTests extends QueueIntegrationTest {
 
     private String created(String occurredAt, int admission) {
         return envelope("SessionCreated", sessionId, occurredAt, """
-                {"sessionId":%d,"performanceId":1,"venueId":"FC1","startAt":"2027-01-01T20:00:00+09:00",
+                {"sessionId":%d,"startAt":"2027-01-01T20:00:00+09:00",
                  "saleOpenAt":"2026-12-01T20:00:00+09:00","prices":[{"grade":"R","price":100000}],
                  "admissionPerSecond":%d,"maxActiveUsers":300}""".formatted(sessionId, admission));
     }
@@ -85,7 +85,7 @@ class SessionEventListenerTests extends QueueIntegrationTest {
                 "event.session",
                 String.valueOf(sessionId),
                 envelope("SessionSuspended", sessionId, "2026-11-15T10:00:01.000+09:00", """
-                        {"sessionId":%d,"performanceId":1,"venueId":"FC1","startAt":"2027-01-01T20:00:00+09:00",
+                        {"sessionId":%d,"startAt":"2027-01-01T20:00:00+09:00",
                          "saleOpenAt":"2026-12-01T20:00:00+09:00","prices":[{"grade":"R","price":100000}],
                          "admissionPerSecond":50,"maxActiveUsers":300}""".formatted(sessionId)));
 

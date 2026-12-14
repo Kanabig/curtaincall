@@ -14,7 +14,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 
 /** 설정의 좌석 템플릿 저장. 같은 정의는 몇 번을 기동해도 그대로고, 버전을 둔 채 바꾼 정의는 거절한다. */
-@SpringBootTest(properties = {"curtaincall.kopis.scheduler.enabled=false", "curtaincall.kopis.bootstrap=false"})
+@SpringBootTest
 class LayoutTemplateServiceTests extends EventIntegrationTest {
 
     @Autowired

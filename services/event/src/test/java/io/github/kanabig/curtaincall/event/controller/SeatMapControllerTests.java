@@ -9,6 +9,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import io.github.kanabig.curtaincall.event.EventIntegrationTest;
 import io.github.kanabig.curtaincall.event.repository.HallSeatRepository;
 import io.github.kanabig.curtaincall.event.repository.SessionRepository;
+import io.github.kanabig.curtaincall.event.service.LayoutTemplateService;
 import io.github.kanabig.curtaincall.event.service.SeatMapService;
 import java.time.Duration;
 import java.time.Instant;
@@ -18,6 +19,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -38,11 +40,7 @@ import tools.jackson.databind.JsonNode;
 @AutoConfigureTestRestTemplate
 @SpringBootTest(
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-        properties = {
-            "curtaincall.kopis.scheduler.enabled=false",
-            "curtaincall.kopis.bootstrap=false",
-            "curtaincall.outbox.relay.auto-start=false"
-        })
+        properties = {"curtaincall.outbox.relay.auto-start=false"})
 class SeatMapControllerTests extends EventIntegrationTest {
 
     @Autowired
@@ -57,20 +55,14 @@ class SeatMapControllerTests extends EventIntegrationTest {
     @MockitoSpyBean
     HallSeatRepository hallSeatRepository;
 
-    long performanceId;
+    @Autowired
+    LayoutTemplateService templates;
+
     long sessionId;
 
     @BeforeEach
     void seed() {
-        jdbc.update(
-                "INSERT INTO hall (mt13id, mt10id, name, seat_scale, disabled_seat_scale) VALUES ('H-01', 'F1', 'h', 100, 2)");
-        jdbc.update(
-                "INSERT INTO performance (mt20id, name, mt10id, mt13id, start_date, end_date, detail_status, created_at, updated_at)"
-                        + " VALUES ('PF1', '공연', 'F1', 'H-01', '2026-12-01', '2026-12-31', 'DONE', NOW(6), NOW(6))");
-        performanceId = admin(HttpMethod.POST, "/api/v1/admin/performances", Map.of("kopisId", "PF1"))
-                .getBody()
-                .get("id")
-                .asLong();
+        templates.ensure(AdminControllerTests.TEMPLATE);
         sessionId = createSession();
         clearInvocations(sessionRepository, hallSeatRepository);
     }
@@ -85,6 +77,8 @@ class SeatMapControllerTests extends EventIntegrationTest {
     long createSession() {
         Instant open = Instant.now().plus(Duration.ofDays(1));
         Map<String, Object> body = Map.of(
+                "layoutKey",
+                "T100@1",
                 "startAt",
                 iso(open.plus(Duration.ofDays(7))),
                 "saleOpenAt",
@@ -95,10 +89,18 @@ class SeatMapControllerTests extends EventIntegrationTest {
                 50,
                 "maxActiveUsers",
                 500);
-        ResponseEntity<JsonNode> response =
-                admin(HttpMethod.POST, "/api/v1/admin/performances/" + performanceId + "/sessions", body);
+        ResponseEntity<JsonNode> response = createWithKey(body);
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CREATED);
         return response.getBody().get("sessionId").asLong();
+    }
+
+    private ResponseEntity<JsonNode> createWithKey(Object body) {
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.APPLICATION_JSON);
+        headers.set("X-User-Role", "ADMIN");
+        headers.set("Idempotency-Key", UUID.randomUUID().toString());
+        return rest.exchange(
+                "/api/v1/admin/sessions", HttpMethod.POST, new HttpEntity<>(body, headers), JsonNode.class);
     }
 
     static String iso(Instant instant) {
@@ -130,13 +132,10 @@ class SeatMapControllerTests extends EventIntegrationTest {
         assertThat(seats.get(99).get("grade").asText()).isEqualTo("A");
         assertThat(seats.get(99).get("price").asInt()).isEqualTo(60000);
         Set<Long> ids = new HashSet<>();
-        int wheelchair = 0;
         for (JsonNode seat : seats) {
             ids.add(seat.get("seatId").asLong());
-            wheelchair += seat.get("wheelchair").asBoolean() ? 1 : 0;
         }
         assertThat(ids).hasSize(100);
-        assertThat(wheelchair).isEqualTo(2);
         assertThat(response.getHeaders().getCacheControl())
                 .contains("max-age=60")
                 .contains("public");
@@ -202,7 +201,7 @@ class SeatMapControllerTests extends EventIntegrationTest {
 
         get(path, null);
         verify(sessionRepository, times(1)).find(sessionId);
-        verify(hallSeatRepository, times(1)).findSeatRows("H-01");
+        verify(hallSeatRepository, times(1)).findSeatRows("T100@1");
         clearInvocations(sessionRepository, hallSeatRepository);
 
         for (int i = 0; i < 5; i++) {

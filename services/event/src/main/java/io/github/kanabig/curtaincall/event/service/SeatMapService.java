@@ -1,7 +1,6 @@
 package io.github.kanabig.curtaincall.event.service;
 
 import io.github.kanabig.curtaincall.common.web.error.BusinessException;
-import io.github.kanabig.curtaincall.event.dto.PriceTable;
 import io.github.kanabig.curtaincall.event.dto.SeatMapEntry;
 import io.github.kanabig.curtaincall.event.entity.SaleSession;
 import io.github.kanabig.curtaincall.event.entity.SaleSession.Price;
@@ -37,7 +36,7 @@ import tools.jackson.databind.ObjectMapper;
  * EVT-9, EVT-10. 회차 좌석 배치도를 만들어 직렬화한 응답을 캐시한다. 배치도는 회차가 판매되는 동안 바뀌지 않으므로(가격표는 오픈 10분 전까지만 바뀐다) 같은 회차를 다시 요청하면 DB를
  * 읽지 않는다. 회차를 수정·삭제하면 커밋 뒤 캐시를 비우고, 인스턴스가 여럿이어도 {@link #TTL} 안에는 맞는다.
  *
- * <p>템플릿 좌석은 저장한 등급의 가격을 회차 가격표에서 찾는다. 등급이 없는 공연장 배치는 가격표를 비싼 순으로 늘어놓고 좌석의 depth(무대에서 먼 정도)로 나눠 정한다.
+ * <p>좌석 가격은 좌석에 저장한 템플릿 등급으로 회차 가격표에서 찾는다.
  */
 @Service
 public class SeatMapService {
@@ -126,23 +125,16 @@ public class SeatMapService {
     private Body load(long sessionId) {
         SaleSession session =
                 sessions.find(sessionId).orElseThrow(() -> new BusinessException(EventErrorCode.SESSION_NOT_FOUND));
-        List<Price> byPrice = session.prices().stream()
-                .sorted(Comparator.comparingInt(Price::price).reversed().thenComparing(Price::grade))
-                .toList();
-        PriceTable byDepth = new PriceTable(
-                byPrice.stream()
-                        .map(p -> new PriceTable.Tier(p.grade(), p.price()))
-                        .toList(),
-                true);
         Map<String, Integer> priceByGrade =
                 session.prices().stream().collect(Collectors.toMap(Price::grade, Price::price));
-        List<SeatRow> rows = seats.findSeatRows(session.seatLayoutKey());
+        List<SeatRow> rows = seats.findSeatRows(session.layoutKey());
         List<SeatMapEntry> entries = new ArrayList<>(rows.size());
         for (SeatRow row : rows) {
             var spec = row.spec();
-            PriceTable.Tier tier = row.grade() == null
-                    ? byDepth.tierAt(spec.depth())
-                    : templateTier(sessionId, row.grade(), priceByGrade);
+            Integer price = priceByGrade.get(row.grade());
+            if (price == null) {
+                throw new IllegalStateException("회차 가격표에 템플릿 등급이 없다 sessionId=" + sessionId + " grade=" + row.grade());
+            }
             entries.add(new SeatMapEntry(
                     row.seatId(),
                     spec.floor(),
@@ -151,8 +143,8 @@ public class SeatMapService {
                     spec.number(),
                     spec.x(),
                     spec.y(),
-                    tier.grade(),
-                    tier.price(),
+                    row.grade(),
+                    price,
                     spec.wheelchair()));
         }
         try {
@@ -162,14 +154,6 @@ public class SeatMapService {
         } catch (IOException e) {
             throw new IllegalStateException("좌석 배치도를 직렬화하지 못했다 sessionId=" + sessionId, e);
         }
-    }
-
-    private static PriceTable.Tier templateTier(long sessionId, String grade, Map<String, Integer> priceByGrade) {
-        Integer price = priceByGrade.get(grade);
-        if (price == null) {
-            throw new IllegalStateException("회차 가격표에 템플릿 등급이 없다 sessionId=" + sessionId + " grade=" + grade);
-        }
-        return new PriceTable.Tier(grade, price);
     }
 
     private static String etag(byte[] json) {

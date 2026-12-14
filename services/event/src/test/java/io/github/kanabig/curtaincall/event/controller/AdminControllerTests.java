@@ -4,6 +4,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
 import io.github.kanabig.curtaincall.event.EventIntegrationTest;
+import io.github.kanabig.curtaincall.event.config.LayoutProperties.Grade;
+import io.github.kanabig.curtaincall.event.config.LayoutProperties.Section;
+import io.github.kanabig.curtaincall.event.config.LayoutProperties.Template;
+import io.github.kanabig.curtaincall.event.service.LayoutTemplateService;
 import io.github.kanabig.curtaincall.testsupport.EventContract;
 import java.time.Clock;
 import java.time.Duration;
@@ -42,19 +46,21 @@ import org.springframework.kafka.core.KafkaTemplate;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
-/** ADM-1~4 관리자 API. 시각은 고정 시계로 다룬다. */
+/** ADM-2, ADM-3 회차 관리 API. 시각은 고정 시계로 다룬다. */
 @AutoConfigureTestRestTemplate
 @SpringBootTest(
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-        properties = {
-            "curtaincall.kopis.scheduler.enabled=false",
-            "curtaincall.kopis.bootstrap=false",
-            "curtaincall.outbox.relay.auto-start=false"
-        })
+        properties = {"curtaincall.outbox.relay.auto-start=false"})
 @Import(AdminControllerTests.TestClockConfig.class)
 class AdminControllerTests extends EventIntegrationTest {
 
-    /** 가격 안내가 없는 공연의 기본 등급표와 같은 등급. */
+    static final Template TEMPLATE = new Template(
+            "T100@1",
+            null,
+            List.of(new Section(1, "A", 10, 10, "R", 1, 1)),
+            List.of(new Grade("VIP", 250), new Grade("R", 500), new Grade("S", 750), new Grade("A", 1000)));
+
+    /** {@link #TEMPLATE}의 등급마다 하나. */
     static final List<Map<String, Object>> DEFAULT_PRICES = List.of(
             Map.of("grade", "VIP", "price", 150000),
             Map.of("grade", "R", "price", 120000),
@@ -113,20 +119,13 @@ class AdminControllerTests extends EventIntegrationTest {
     @Autowired
     KafkaTemplate<String, String> kafka;
 
-    long performanceId;
+    @Autowired
+    LayoutTemplateService templates;
 
     @BeforeEach
     void seed() {
         clock.set(NOW);
-        jdbc.update(
-                "INSERT INTO hall (mt13id, mt10id, name, seat_scale, disabled_seat_scale) VALUES ('H-01', 'F1', 'h', 100, 2)");
-        jdbc.update(
-                "INSERT INTO performance (mt20id, name, mt10id, mt13id, start_date, end_date, detail_status, created_at, updated_at)"
-                        + " VALUES ('PF1', '공연', 'F1', 'H-01', '2026-12-01', '2026-12-31', 'DONE', NOW(6), NOW(6))");
-        jdbc.update(
-                "INSERT INTO performance (mt20id, name, mt10id, mt13id, start_date, end_date, detail_status, created_at, updated_at)"
-                        + " VALUES ('PF2', '대기', 'F1', NULL, '2026-12-01', '2026-12-31', 'PENDING', NOW(6), NOW(6))");
-        performanceId = register("PF1").getBody().get("id").asLong();
+        templates.ensure(TEMPLATE);
     }
 
     ResponseEntity<JsonNode> call(String role, HttpMethod method, String path, Object body) {
@@ -142,12 +141,10 @@ class AdminControllerTests extends EventIntegrationTest {
         return call("ADMIN", method, path, body);
     }
 
-    ResponseEntity<JsonNode> register(String kopisId) {
-        return admin(HttpMethod.POST, "/api/v1/admin/performances", Map.of("kopisId", kopisId));
-    }
-
     Map<String, Object> sessionBody(Instant open) {
         return Map.of(
+                "layoutKey",
+                TEMPLATE.key(),
                 "startAt",
                 iso(START),
                 "saleOpenAt",
@@ -165,10 +162,14 @@ class AdminControllerTests extends EventIntegrationTest {
     }
 
     long createSession(Instant open) {
-        ResponseEntity<JsonNode> response =
-                admin(HttpMethod.POST, "/api/v1/admin/performances/" + performanceId + "/sessions", sessionBody(open));
+        ResponseEntity<JsonNode> response = create(sessionBody(open));
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CREATED);
         return response.getBody().get("sessionId").asLong();
+    }
+
+    /** 새 생성 키로 만든다. */
+    ResponseEntity<JsonNode> create(Object body) {
+        return createWithKey(UUID.randomUUID().toString(), body);
     }
 
     List<String> outboxTypes() {
@@ -184,15 +185,12 @@ class AdminControllerTests extends EventIntegrationTest {
     @DisplayName("ADMIN이 아니면 관리자 API는 모두 403이다")
     void nonAdminForbidden() {
         for (String role : new String[] {null, "USER"}) {
-            assertThat(call(role, HttpMethod.POST, "/api/v1/admin/performances", Map.of("kopisId", "PF1"))
-                            .getStatusCode())
-                    .isEqualTo(HttpStatus.FORBIDDEN);
+            ResponseEntity<JsonNode> create = call(role, HttpMethod.POST, "/api/v1/admin/sessions", sessionBody(OPEN));
+            assertThat(create.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+            assertThat(create.getBody().get("code").asText()).isEqualTo("FORBIDDEN");
             assertThat(call(role, HttpMethod.DELETE, "/api/v1/admin/sessions/1", null)
                             .getStatusCode())
                     .isEqualTo(HttpStatus.FORBIDDEN);
-            ResponseEntity<JsonNode> sync = call(role, HttpMethod.POST, "/api/v1/admin/kopis/sync", null);
-            assertThat(sync.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
-            assertThat(sync.getBody().get("code").asText()).isEqualTo("FORBIDDEN");
         }
     }
 
@@ -205,25 +203,6 @@ class AdminControllerTests extends EventIntegrationTest {
                 .getBody();
         assertThat(session.get("admissionPerSecond").asInt()).isEqualTo(50);
         assertThat(session.get("maxActiveUsers").asInt()).isEqualTo(500);
-        JsonNode item = call(null, HttpMethod.GET, "/api/v1/performances/" + performanceId, null)
-                .getBody()
-                .get("sessions")
-                .get(0);
-        assertThat(item.get("admissionPerSecond").asInt()).isEqualTo(50);
-        assertThat(item.get("maxActiveUsers").asInt()).isEqualTo(500);
-    }
-
-    @Test
-    @DisplayName("공연 등록은 처음 201, 다시 하면 같은 ID로 200이고 동기화되지 않은 공연은 409, 없는 공연은 404다")
-    void registerPerformance() {
-        ResponseEntity<JsonNode> again = register("PF1");
-        assertThat(again.getStatusCode()).isEqualTo(HttpStatus.OK);
-        assertThat(again.getBody().get("id").asLong()).isEqualTo(performanceId);
-        assertThat(register("PF2").getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
-        assertThat(register("PF2").getBody().get("code").asText()).isEqualTo("PERFORMANCE_NOT_SYNCED");
-        assertThat(register("NOPE").getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM hall_seat WHERE layout_key = 'H-01'", Integer.class))
-                .isEqualTo(100);
     }
 
     @Test
@@ -234,8 +213,8 @@ class AdminControllerTests extends EventIntegrationTest {
         assertThat(outboxTypes()).containsExactly("SessionCreated");
         JsonNode payload = lastOutboxPayload();
         assertThat(payload.get("sessionId").asLong()).isEqualTo(id);
-        assertThat(payload.get("performanceId").asLong()).isEqualTo(performanceId);
-        assertThat(payload.get("venueId").asText()).isEqualTo("H-01");
+        assertThat(payload.get("layoutKey").asText()).isEqualTo(TEMPLATE.key());
+        assertThat(payload.has("performanceId")).isFalse();
         assertThat(OffsetDateTime.parse(payload.get("startAt").asText()).toInstant())
                 .isEqualTo(START);
         assertThat(payload.get("startAt").asText()).endsWith("+09:00");
@@ -252,43 +231,33 @@ class AdminControllerTests extends EventIntegrationTest {
     @Test
     @DisplayName("회차 등록 값 검증: 오픈이 과거, 시작이 오픈보다 앞, 등급 중복, 가격 목록 없음은 400이고 이벤트가 없다")
     void createValidation() {
-        String path = "/api/v1/admin/performances/" + performanceId + "/sessions";
-        assertThat(admin(HttpMethod.POST, path, sessionBody(NOW.minusSeconds(1)))
-                        .getStatusCode())
-                .isEqualTo(HttpStatus.BAD_REQUEST);
-        assertThat(admin(HttpMethod.POST, path, sessionBody(START.plusSeconds(1)))
-                        .getStatusCode())
-                .isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(create(sessionBody(NOW.minusSeconds(1))).getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(create(sessionBody(START.plusSeconds(1))).getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
         Map<String, Object> dup = new java.util.HashMap<>(sessionBody(OPEN));
         dup.put("prices", List.of(Map.of("grade", "R", "price", 1000), Map.of("grade", "R", "price", 2000)));
-        assertThat(admin(HttpMethod.POST, path, dup).getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(create(dup).getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
         dup.put("prices", List.of());
-        assertThat(admin(HttpMethod.POST, path, dup).getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
-        assertThat(admin(HttpMethod.POST, "/api/v1/admin/performances/999/sessions", sessionBody(OPEN))
-                        .getStatusCode())
-                .isEqualTo(HttpStatus.NOT_FOUND);
+        assertThat(create(dup).getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
         assertThat(outboxTypes()).isEmpty();
     }
 
     @Test
-    @DisplayName("가격 등급이 공연 등급표와 다르면(누락·초과) 등록과 수정이 400 PRICE_GRADE_MISMATCH이고 이벤트가 없다")
+    @DisplayName("가격 등급이 템플릿 등급과 다르면(누락·초과) 등록과 수정이 400 PRICE_GRADE_MISMATCH이고 이벤트가 없다")
     void priceGradesMustMatchLayoutGrades() {
-        String path = "/api/v1/admin/performances/" + performanceId + "/sessions";
         Map<String, Object> body = new java.util.HashMap<>(sessionBody(OPEN));
 
         body.put("prices", DEFAULT_PRICES.subList(0, 3));
-        ResponseEntity<JsonNode> missing = admin(HttpMethod.POST, path, body);
+        ResponseEntity<JsonNode> missing = create(body);
         assertThat(missing.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
         assertThat(missing.getBody().get("code").asText()).isEqualTo("PRICE_GRADE_MISMATCH");
 
         List<Map<String, Object>> extra = new java.util.ArrayList<>(DEFAULT_PRICES);
         extra.add(Map.of("grade", "B", "price", 30000));
         body.put("prices", extra);
-        assertThat(admin(HttpMethod.POST, path, body).getBody().get("code").asText())
-                .isEqualTo("PRICE_GRADE_MISMATCH");
+        assertThat(create(body).getBody().get("code").asText()).isEqualTo("PRICE_GRADE_MISMATCH");
 
         body.put("prices", List.of(Map.of("grade", "R", "price", 120000), Map.of("grade", "S", "price", 90000)));
-        assertThat(admin(HttpMethod.POST, path, body).getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(create(body).getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
         assertThat(outboxTypes()).isEmpty();
 
         long id = createSession(OPEN);
@@ -297,18 +266,6 @@ class AdminControllerTests extends EventIntegrationTest {
         assertThat(update.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
         assertThat(update.getBody().get("code").asText()).isEqualTo("PRICE_GRADE_MISMATCH");
         assertThat(outboxTypes()).containsExactly("SessionCreated");
-    }
-
-    @Test
-    @DisplayName("가격 안내를 읽은 공연은 그 등급표의 등급과 맞아야 한다")
-    void priceGradesFollowParsedGuidance() {
-        jdbc.update("UPDATE performance SET price_guidance = 'R석 99,000원, S석 77,000원' WHERE mt20id = 'PF1'");
-        String path = "/api/v1/admin/performances/" + performanceId + "/sessions";
-        Map<String, Object> body = new java.util.HashMap<>(sessionBody(OPEN));
-
-        assertThat(admin(HttpMethod.POST, path, body).getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
-        body.put("prices", List.of(Map.of("grade", "R석", "price", 99000), Map.of("grade", "S석", "price", 77000)));
-        assertThat(admin(HttpMethod.POST, path, body).getStatusCode()).isEqualTo(HttpStatus.CREATED);
     }
 
     @Test
@@ -478,10 +435,6 @@ class AdminControllerTests extends EventIntegrationTest {
                 .containsExactly("SessionCreated", "SessionClosing", "SessionClosed", "SessionDeleted");
         assertThat(call(null, HttpMethod.GET, "/api/v1/sessions/" + id, null).getStatusCode())
                 .isEqualTo(HttpStatus.NOT_FOUND);
-        assertThat(call(null, HttpMethod.GET, "/api/v1/performances/" + performanceId, null)
-                        .getBody()
-                        .get("sessions"))
-                .isEmpty();
         assertThat(delete(id).getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
         assertThat(close(id).getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
     }
@@ -492,10 +445,7 @@ class AdminControllerTests extends EventIntegrationTest {
         headers.set("X-User-Role", "ADMIN");
         headers.set("Idempotency-Key", key);
         return rest.exchange(
-                "/api/v1/admin/performances/" + performanceId + "/sessions",
-                HttpMethod.POST,
-                new HttpEntity<>(body, headers),
-                JsonNode.class);
+                "/api/v1/admin/sessions", HttpMethod.POST, new HttpEntity<>(body, headers), JsonNode.class);
     }
 
     @Test
@@ -545,34 +495,5 @@ class AdminControllerTests extends EventIntegrationTest {
             assertThat(ids).hasSize(1);
         }
         assertThat(outboxTypes()).containsExactly("SessionCreated");
-    }
-
-    @Test
-    @DisplayName("KOPIS 수동 동기화는 202와 실행 ID를 돌려준다(fixture 모드)")
-    void manualSync() {
-        ResponseEntity<JsonNode> response = admin(HttpMethod.POST, "/api/v1/admin/kopis/sync", null);
-
-        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.ACCEPTED);
-        long runId = response.getBody().get("runId").asLong();
-        assertThat(jdbc.queryForObject("SELECT trigger_type FROM kopis_sync_run WHERE id = ?", String.class, runId))
-                .isEqualTo("MANUAL");
-    }
-
-    @Autowired
-    io.github.kanabig.curtaincall.event.repository.KopisSyncLockRepository syncLock;
-
-    @Test
-    @DisplayName("정기 동기화가 락을 쥔 동안 수동 요청은 409 KOPIS_SYNC_IN_PROGRESS이고 실행 이력이 늘지 않는다")
-    void manualSyncWhileScheduledRunning() {
-        Instant now = clock.instant();
-        assertThat(syncLock.tryAcquire("kopis-sync", "scheduled", now, now.plusSeconds(60)))
-                .isTrue();
-
-        ResponseEntity<JsonNode> response = admin(HttpMethod.POST, "/api/v1/admin/kopis/sync", null);
-
-        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
-        assertThat(response.getBody().get("code").asText()).isEqualTo("KOPIS_SYNC_IN_PROGRESS");
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM kopis_sync_run", Integer.class))
-                .isZero();
     }
 }

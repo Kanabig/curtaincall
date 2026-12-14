@@ -84,7 +84,7 @@ class UpstreamTimeoutTests {
                 .responseTimeout(Duration.ofSeconds(4))
                 .build()
                 .get()
-                .uri("/api/v1/performances/42")
+                .uri("/api/v1/sessions/42")
                 .exchange()
                 .expectStatus()
                 .isEqualTo(504)
@@ -101,7 +101,7 @@ class UpstreamTimeoutTests {
     @Test
     @DisplayName("정상 응답은 그대로 통과한다")
     void normalPath() {
-        client.get().uri("/api/v1/performances/1").exchange().expectStatus().isOk();
+        client.get().uri("/api/v1/sessions/1").exchange().expectStatus().isOk();
     }
 
     @Test

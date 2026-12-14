@@ -18,10 +18,8 @@ import org.springframework.stereotype.Repository;
 public class SessionRepository {
 
     private static final String SELECT =
-            "SELECT s.id, s.performance_id, p.mt13id, s.layout_key, s.start_at, s.sale_open_at,"
-                    + " s.admission_per_second, s.max_active_users, s.lifecycle, s.closing_version FROM session s"
-                    + " LEFT JOIN sale_performance sp ON sp.id = s.performance_id"
-                    + " LEFT JOIN performance p ON p.mt20id = sp.mt20id";
+            "SELECT s.id, s.layout_key, s.start_at, s.sale_open_at, s.admission_per_second, s.max_active_users,"
+                    + " s.lifecycle, s.closing_version FROM session s";
 
     private static final String NOT_DELETED = " AND s.lifecycle <> 'DELETED'";
 
@@ -33,9 +31,7 @@ public class SessionRepository {
         this.jdbc = jdbc;
     }
 
-    /** performanceId와 layoutKey 중 하나만 있다. */
     public long insert(
-            Long performanceId,
             String layoutKey,
             Instant startAt,
             Instant saleOpenAt,
@@ -50,20 +46,19 @@ public class SessionRepository {
         jdbc.update(
                 con -> {
                     var ps = con.prepareStatement(
-                            "INSERT INTO session (performance_id, start_at, sale_open_at, admission_per_second,"
+                            "INSERT INTO session (start_at, sale_open_at, admission_per_second,"
                                     + " max_active_users, client_key, request_hash, created_at, updated_at, layout_key)"
-                                    + " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                                    + " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                             java.sql.Statement.RETURN_GENERATED_KEYS);
-                    ps.setObject(1, performanceId);
-                    ps.setTimestamp(2, Timestamp.from(startAt));
-                    ps.setTimestamp(3, Timestamp.from(saleOpenAt));
-                    ps.setInt(4, admissionPerSecond);
-                    ps.setInt(5, maxActiveUsers);
-                    ps.setString(6, clientKey);
-                    ps.setString(7, requestHash);
+                    ps.setTimestamp(1, Timestamp.from(startAt));
+                    ps.setTimestamp(2, Timestamp.from(saleOpenAt));
+                    ps.setInt(3, admissionPerSecond);
+                    ps.setInt(4, maxActiveUsers);
+                    ps.setString(5, clientKey);
+                    ps.setString(6, requestHash);
+                    ps.setTimestamp(7, ts);
                     ps.setTimestamp(8, ts);
-                    ps.setTimestamp(9, ts);
-                    ps.setString(10, layoutKey);
+                    ps.setString(9, layoutKey);
                     return ps;
                 },
                 keys);
@@ -106,8 +101,6 @@ public class SessionRepository {
     private static SaleSession row(ResultSet rs) throws SQLException {
         return new SaleSession(
                 rs.getLong("id"),
-                rs.getObject("performance_id", Long.class),
-                rs.getString("mt13id"),
                 rs.getString("layout_key"),
                 rs.getTimestamp("start_at").toInstant(),
                 rs.getTimestamp("sale_open_at").toInstant(),
@@ -121,8 +114,6 @@ public class SessionRepository {
     private static SaleSession withPrices(SaleSession s, List<Price> prices) {
         return new SaleSession(
                 s.id(),
-                s.performanceId(),
-                s.venueId(),
                 s.layoutKey(),
                 s.startAt(),
                 s.saleOpenAt(),
@@ -131,30 +122,6 @@ public class SessionRepository {
                 s.maxActiveUsers(),
                 s.lifecycle(),
                 s.closingVersion());
-    }
-
-    /** 공연의 아직 시작 전인 회차(판매 중지 회차 포함). 시작 시각순이고 가격표를 함께 읽는다. */
-    public List<SaleSession> findUpcoming(long performanceId, Instant now) {
-        List<SaleSession> sessions = jdbc.query(
-                SELECT + " WHERE s.performance_id = ? AND s.start_at > ?" + NOT_DELETED + " ORDER BY s.start_at, s.id",
-                (rs, i) -> row(rs),
-                performanceId,
-                Timestamp.from(now));
-        if (sessions.isEmpty()) {
-            return sessions;
-        }
-        java.util.Map<Long, List<Price>> byId = new java.util.HashMap<>();
-        jdbc.query(
-                "SELECT session_id, grade, price FROM session_price WHERE session_id IN ("
-                        + "?,".repeat(sessions.size() - 1) + "?) ORDER BY price DESC, grade",
-                rs -> {
-                    byId.computeIfAbsent(rs.getLong(1), k -> new java.util.ArrayList<>())
-                            .add(new Price(rs.getString(2), rs.getInt(3)));
-                },
-                sessions.stream().map(SaleSession::id).toArray());
-        return sessions.stream()
-                .map(s -> withPrices(s, byId.getOrDefault(s.id(), List.of())))
-                .toList();
     }
 
     private List<Price> prices(long sessionId) {

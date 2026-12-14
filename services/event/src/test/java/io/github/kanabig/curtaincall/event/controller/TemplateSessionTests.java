@@ -133,12 +133,9 @@ class TemplateSessionTests extends EventIntegrationTest {
     }
 
     @Test
-    @DisplayName("없는 템플릿·대소문자가 다른 키·공연장 배치는 404, 등급이 다르면 400이고 회차를 만들지 않는다")
+    @DisplayName("없는 템플릿·대소문자가 다른 키는 404, 등급이 다르면 400이고 회차를 만들지 않는다")
     void rejectsUnknownLayoutAndGrades() {
-        jdbc.update("INSERT INTO hall_layout (layout_key, seat_count, generated_at) VALUES ('H-01', 1, NOW(6))");
-        jdbc.update("INSERT INTO hall_seat (seat_id, layout_key, floor, section, row_label, seat_no, x, y, depth,"
-                + " wheelchair) VALUES (1, 'H-01', 1, 'A', 'A', 1, 1, 1, 0, FALSE)");
-        for (String key : new String[] {"SMALL@9", "small@1", "H-01"}) {
+        for (String key : new String[] {"SMALL@9", "small@1"}) {
             ResponseEntity<JsonNode> response =
                     create(body(key, "1층석"), UUID.randomUUID().toString());
             assertThat(response.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);

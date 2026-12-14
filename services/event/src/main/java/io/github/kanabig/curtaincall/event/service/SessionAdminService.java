@@ -3,9 +3,7 @@ package io.github.kanabig.curtaincall.event.service;
 import io.github.kanabig.curtaincall.common.web.error.BusinessException;
 import io.github.kanabig.curtaincall.common.web.error.CommonErrorCode;
 import io.github.kanabig.curtaincall.event.config.EventTopicsConfig;
-import io.github.kanabig.curtaincall.event.config.KopisProperties;
 import io.github.kanabig.curtaincall.event.dto.SessionPayload;
-import io.github.kanabig.curtaincall.event.dto.SessionRequests.CreateRequest;
 import io.github.kanabig.curtaincall.event.dto.SessionRequests.PriceRequest;
 import io.github.kanabig.curtaincall.event.dto.SessionRequests.TemplateCreateRequest;
 import io.github.kanabig.curtaincall.event.dto.SessionRequests.UpdateRequest;
@@ -13,7 +11,6 @@ import io.github.kanabig.curtaincall.event.entity.SaleSession;
 import io.github.kanabig.curtaincall.event.entity.SaleSession.Lifecycle;
 import io.github.kanabig.curtaincall.event.entity.SaleSession.Price;
 import io.github.kanabig.curtaincall.event.error.EventErrorCode;
-import io.github.kanabig.curtaincall.event.repository.SalePerformanceRepository;
 import io.github.kanabig.curtaincall.event.repository.SessionRepository;
 import io.github.kanabig.curtaincall.outbox.relay.OutboxWriter;
 import java.nio.charset.StandardCharsets;
@@ -30,8 +27,6 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.UUID;
-import java.util.function.BiFunction;
-import java.util.function.Consumer;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -53,19 +48,8 @@ public class SessionAdminService {
     private static final String CLOSED = "SessionClosed";
     private static final String DELETED = "SessionDeleted";
 
-    /** 두 생성 요청이 함께 쓰는 값. */
-    private record Schedule(
-            Instant startAt,
-            Instant saleOpenAt,
-            List<PriceRequest> prices,
-            int admissionPerSecond,
-            int maxActiveUsers) {}
-
     private final SessionRepository sessions;
-    private final SalePerformanceRepository performances;
     private final OutboxWriter outbox;
-    private final KopisProperties properties;
-    private final PriceGuidanceParser priceParser;
     private final SeatMapService seatMaps;
     private final LayoutQueryService layouts;
     private final Clock clock;
@@ -73,19 +57,13 @@ public class SessionAdminService {
 
     public SessionAdminService(
             SessionRepository sessions,
-            SalePerformanceRepository performances,
             OutboxWriter outbox,
-            KopisProperties properties,
-            PriceGuidanceParser priceParser,
             SeatMapService seatMaps,
             LayoutQueryService layouts,
             Clock clock,
             TransactionTemplate tx) {
         this.sessions = sessions;
-        this.performances = performances;
         this.outbox = outbox;
-        this.properties = properties;
-        this.priceParser = priceParser;
         this.seatMaps = seatMaps;
         this.layouts = layouts;
         this.clock = clock;
@@ -95,61 +73,19 @@ public class SessionAdminService {
     /** created가 false면 같은 생성 키로 이미 만든 회차다. */
     public record Creation(SaleSession session, boolean created) {}
 
-    /** 공연 회차. 생성 키는 선택이다. */
-    public Creation create(long performanceId, CreateRequest request, String clientKey) {
-        Schedule schedule = new Schedule(
-                request.startAt().toInstant(),
-                request.saleOpenAt().toInstant(),
-                request.prices(),
-                request.admissionPerSecond(),
-                request.maxActiveUsers());
-        return createOnce(clientKey, String.valueOf(performanceId), schedule, (key, hash) -> {
-            if (performances.findHallId(performanceId).isEmpty()) {
-                throw new BusinessException(EventErrorCode.PERFORMANCE_NOT_FOUND);
-            }
-            return insert(performanceId, null, schedule, prices -> checkGrades(performanceId, prices), key, hash);
-        });
-    }
-
-    /** 좌석 템플릿 회차. 생성 키가 있어야 한다. */
+    /** 좌석 템플릿 회차를 만든다. 생성 키가 있어야 하고 키당 회차는 하나다. 응답을 잃고 다시 보낸 요청은 오픈 시각이 지났을 수 있어 값 검증보다 키를 먼저 본다. 동시에 온 같은 키는 UNIQUE 제약에서 한쪽이 실패하고, 롤백한 뒤 다시 읽는다. */
     public Creation create(TemplateCreateRequest request, String clientKey) {
         if (clientKey == null) {
             throw invalid("Idempotency-Key 헤더가 필요하다");
         }
-        Schedule schedule = new Schedule(
-                request.startAt().toInstant(),
-                request.saleOpenAt().toInstant(),
-                request.prices(),
-                request.admissionPerSecond(),
-                request.maxActiveUsers());
-        String layoutKey = request.layoutKey();
-        return createOnce(
-                clientKey,
-                "layout:" + layoutKey,
-                schedule,
-                (key, hash) ->
-                        insert(null, layoutKey, schedule, prices -> checkTemplateGrades(layoutKey, prices), key, hash));
-    }
-
-    /**
-     * clientKey가 있으면 키당 회차를 하나만 만든다. 응답을 잃고 다시 보낸 요청은 오픈 시각이 지났을 수 있어 값 검증보다 키를 먼저 본다. 동시에 온 같은 키는 UNIQUE 제약에서 한쪽이 실패하고, 롤백한 뒤 다시
-     * 읽는다.
-     *
-     * @param source 무엇으로 만드는지. 같은 키의 요청을 비교할 때 본문과 함께 본다
-     */
-    private Creation createOnce(
-            String clientKey, String source, Schedule schedule, BiFunction<String, String, SaleSession> insert) {
-        if (clientKey == null) {
-            return new Creation(tx.execute(status -> insert.apply(null, null)), true);
-        }
         String key = normalizeKey(clientKey);
-        String hash = requestHash(source, schedule);
+        String hash = requestHash(request);
         Optional<Creation> existing = replay(key, hash);
         if (existing.isPresent()) {
             return existing.get();
         }
         try {
-            return new Creation(tx.execute(status -> insert.apply(key, hash)), true);
+            return new Creation(tx.execute(status -> insert(request, key, hash)), true);
         } catch (DuplicateKeyException e) {
             return replay(key, hash).orElseThrow(() -> e);
         }
@@ -172,30 +108,25 @@ public class SessionAdminService {
         });
     }
 
-    private SaleSession insert(
-            Long performanceId,
-            String layoutKey,
-            Schedule schedule,
-            Consumer<List<Price>> gradeCheck,
-            String clientKey,
-            String requestHash) {
+    private SaleSession insert(TemplateCreateRequest request, String clientKey, String requestHash) {
         Instant now = clock.instant();
-        if (!schedule.saleOpenAt().isAfter(now)) {
+        Instant startAt = request.startAt().toInstant();
+        Instant saleOpenAt = request.saleOpenAt().toInstant();
+        if (!saleOpenAt.isAfter(now)) {
             throw invalid("판매 오픈 시각은 현재보다 뒤여야 한다");
         }
-        if (!schedule.startAt().isAfter(schedule.saleOpenAt())) {
+        if (!startAt.isAfter(saleOpenAt)) {
             throw invalid("공연 시작은 판매 오픈보다 뒤여야 한다");
         }
-        List<Price> prices = toPrices(schedule.prices());
-        gradeCheck.accept(prices);
+        List<Price> prices = toPrices(request.prices());
+        checkGrades(request.layoutKey(), prices);
         long id = sessions.insert(
-                performanceId,
-                layoutKey,
-                schedule.startAt(),
-                schedule.saleOpenAt(),
+                request.layoutKey(),
+                startAt,
+                saleOpenAt,
                 prices,
-                schedule.admissionPerSecond(),
-                schedule.maxActiveUsers(),
+                request.admissionPerSecond(),
+                request.maxActiveUsers(),
                 clientKey,
                 requestHash,
                 now);
@@ -233,16 +164,10 @@ public class SessionAdminService {
         }
         List<Price> prices = request.prices() == null ? null : toPrices(request.prices());
         if (prices != null) {
-            if (current.layoutKey() != null) {
-                checkTemplateGrades(current.layoutKey(), prices);
-            } else {
-                checkGrades(current.performanceId(), prices);
-            }
+            checkGrades(current.layoutKey(), prices);
         }
         SaleSession next = new SaleSession(
                 id,
-                current.performanceId(),
-                current.venueId(),
                 current.layoutKey(),
                 startAt,
                 saleOpenAt,
@@ -294,23 +219,10 @@ public class SessionAdminService {
         return saved;
     }
 
-    /**
-     * 가격표의 등급은 공연의 등급표(배치의 등급)와 같아야 한다. 배치의 모든 등급에 가격이 있어야 좌석 가격이 비지 않고, 배치에 없는 등급은 어느 좌석에도 붙지 않는다.
-     */
-    private void checkGrades(long performanceId, List<Price> prices) {
-        String guidance = performances.findPriceGuidance(performanceId);
-        Set<String> expected = new HashSet<>();
-        priceParser.parse(guidance).tiers().forEach(t -> expected.add(t.grade()));
-        requireSameGrades(expected, prices);
-    }
-
-    private void checkTemplateGrades(String layoutKey, List<Price> prices) {
+    /** 배치의 모든 등급에 가격이 있어야 좌석 가격이 비지 않고, 배치에 없는 등급은 어느 좌석에도 붙지 않는다. */
+    private void checkGrades(String layoutKey, List<Price> prices) {
         Set<String> expected = new HashSet<>();
         layouts.get(layoutKey).grades().forEach(g -> expected.add(g.name()));
-        requireSameGrades(expected, prices);
-    }
-
-    private static void requireSameGrades(Set<String> expected, List<Price> prices) {
         Set<String> given = new HashSet<>();
         prices.forEach(p -> given.add(p.grade()));
         if (!expected.equals(given)) {
@@ -333,7 +245,7 @@ public class SessionAdminService {
     }
 
     private SessionPayload payload(SaleSession session) {
-        return SessionPayload.of(session, properties.zone(), clock.instant());
+        return SessionPayload.of(session, clock.getZone(), clock.instant());
     }
 
     private static List<Price> toPrices(List<PriceRequest> requests) {
@@ -359,18 +271,18 @@ public class SessionAdminService {
     }
 
     /** 같은 요청인지 가리는 값. 표기만 다른 시각(오프셋)과 가격 순서는 같은 요청으로 본다. */
-    private static String requestHash(String source, Schedule schedule) {
+    private static String requestHash(TemplateCreateRequest request) {
         StringBuilder body = new StringBuilder()
-                .append(source)
+                .append("layout:" + request.layoutKey())
                 .append('\n')
-                .append(schedule.startAt())
+                .append(request.startAt().toInstant())
                 .append('\n')
-                .append(schedule.saleOpenAt())
+                .append(request.saleOpenAt().toInstant())
                 .append('\n')
-                .append(schedule.admissionPerSecond())
+                .append(request.admissionPerSecond())
                 .append('\n')
-                .append(schedule.maxActiveUsers());
-        schedule.prices().stream()
+                .append(request.maxActiveUsers());
+        request.prices().stream()
                 .map(p -> p.grade() + '=' + p.price())
                 .sorted()
                 .forEach(p -> body.append('\n').append(p));

@@ -6,21 +6,17 @@ import type {
   Hold,
   Order,
   OrderDetail,
-  PerformanceDetail,
   QueueEntry,
   ReservationPage,
   ReservationStatus,
   SeatInfo,
-  SessionDetail,
   SeatStatus,
   TokenResponse,
   UserInfo,
 } from './types'
 
 export const api = {
-  performance: (id: string) => request<PerformanceDetail>(`/performances/${encodeURIComponent(id)}`),
 
-  session: (id: number | string) => request<SessionDetail>(`/sessions/${id}`),
 
 
   enterQueue: (sessionId: string) =>

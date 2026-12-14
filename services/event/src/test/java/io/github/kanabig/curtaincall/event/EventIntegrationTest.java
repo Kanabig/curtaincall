@@ -18,15 +18,7 @@ public abstract class EventIntegrationTest {
         jdbc.update("DELETE FROM outbox");
         jdbc.update("DELETE FROM processed_event");
         jdbc.update("DELETE FROM session");
-        jdbc.update("DELETE FROM sale_performance");
         jdbc.update("DELETE FROM hall_seat");
         jdbc.update("DELETE FROM hall_layout");
-        jdbc.update("DELETE FROM hall");
-        jdbc.update("DELETE FROM venue_fetch_failure");
-        jdbc.update("DELETE FROM venue");
-        jdbc.update("DELETE FROM performance");
-        jdbc.update("DELETE FROM kopis_call_log");
-        jdbc.update("DELETE FROM kopis_sync_run");
-        jdbc.update("DELETE FROM kopis_sync_lock");
     }
 }

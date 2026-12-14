@@ -23,16 +23,14 @@ class SessionEventContractTest {
     private static SessionPayload payload(SaleState status) {
         return new SessionPayload(
                 101L,
-                7L,
-                "FC000123-01",
                 "2026-12-24T19:30:00+09:00",
                 "2026-12-01T20:00:00+09:00",
                 List.of(new PriceItem("R", 99000), new PriceItem("S", 66000)),
                 200,
                 5000,
                 status,
-                null,
-                null,
+                "SMALL@1",
+                "SMALL",
                 Map.of(),
                 null);
     }
@@ -41,8 +39,6 @@ class SessionEventContractTest {
         SessionPayload p = payload(SaleState.SUSPENDED);
         return new SessionPayload(
                 p.sessionId(),
-                p.performanceId(),
-                p.venueId(),
                 p.startAt(),
                 p.saleOpenAt(),
                 p.prices(),
@@ -63,26 +59,6 @@ class SessionEventContractTest {
     @DisplayName("SessionCreated")
     void created() {
         EventContract.assertMatches("SessionCreated", write("SessionCreated", payload(SaleState.SCHEDULED)));
-    }
-
-    @Test
-    @DisplayName("SessionCreated(좌석 템플릿 회차): performanceId·venueId가 없다")
-    void createdFromTemplate() {
-        SessionPayload template = new SessionPayload(
-                101L,
-                null,
-                null,
-                "2026-12-24T19:30:00+09:00",
-                "2026-12-01T20:00:00+09:00",
-                List.of(new PriceItem("1층석", 10000)),
-                10,
-                100,
-                SaleState.SCHEDULED,
-                "SMALL@1",
-                "SMALL",
-                Map.of(),
-                null);
-        EventContract.assertMatches("SessionCreatedFromTemplate", write("SessionCreated", template));
     }
 
     @Test
