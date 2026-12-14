@@ -4,11 +4,10 @@ import { api } from '../api'
 import { ApiError, errorMessage, onTokenChange, tokenStore } from '../api/client'
 import type { QueueEntry } from '../api/types'
 import { Modal } from '../components/Modal'
-import { serverOffset } from './lobby'
+import { roundTitle, serverOffset } from './lobby'
 import { NO_CLOCK, type RoundClock } from './releaseView'
 import { entryTokens } from '../entryToken'
 import { isTerminalQueueError, retryDelay } from '../queuePolling'
-import { useSessionTitle } from '../sessionInfo'
 import { lobbyPath, seatPath } from './paths'
 import QueueScreen, { type QueueViewState } from './QueueScreen'
 
@@ -17,7 +16,6 @@ export default function QueuePage() {
   const navigate = useNavigate()
   const location = useLocation()
   const expiredFromSeat = Boolean((location.state as { expired?: boolean } | null)?.expired)
-  const session = useSessionTitle(sessionId)
   const [signedIn, setSignedIn] = useState(() => tokenStore.get() !== null)
   const [view, setView] = useState<QueueViewState>(expiredFromSeat ? { kind: 'expired' } : { kind: 'loading' })
   // 0이면 아직 들어가지 않는다. 입장 시간이 끝나 돌아온 참가자는 버튼을 눌러야 다시 들어간다
@@ -189,7 +187,7 @@ export default function QueuePage() {
         error={error}
         initialAhead={initialAhead}
         now={now}
-        title={session?.title}
+        title={roundTitle(sessionId)}
         clock={clock}
         onTakeSeat={() => navigate(seatPath(sessionId), { replace: true, state: { released: true } })}
         onCancel={() => setConfirm(true)}

@@ -9,11 +9,11 @@ import { Button } from '../components/ui'
 import { entryTokens } from '../entryToken'
 import { won } from '../format'
 import { holdStore } from '../holdStore'
-import { MAX_SEATS, acceptStatus, buildLayout, exhaustion, formatCountdown, remainingSeconds, stateOf, toSets, toggleSeat } from '../seatGrid'
+import { acceptStatus, buildLayout, exhaustion, formatCountdown, remainingSeconds, stateOf, toSets, toggleSeat } from '../seatGrid'
 import { floorsOf, needsSectionPicker, quotaLeft, rebase, sectionsOf, seatLabel, summarize } from '../seatSections'
 import { RELEASED_TITLE } from './releaseView'
 import { isUrgent } from './holdTimer'
-import { currentRules } from './lobby'
+import { currentRules, roundTitle } from './lobby'
 import { queuePath } from './paths'
 import { EXPIRED_DESC, EXPIRED_TITLE, exhaustionText, limitMessage, lostMessage, releaseMissedMessage } from './seatMessages'
 
@@ -152,16 +152,17 @@ export default function PracticeSeatPage() {
   const grades = useMemo(() => [...new Set((seats ?? []).map((s) => s.grade))], [seats])
   const bySeat = useMemo(() => new Map((seats ?? []).map((s) => [s.seatId, s])), [seats])
   const soldOut = useMemo(() => exhaustion(seats ?? [], sets, hold !== null), [seats, sets, hold])
-  const left = quotaLeft(booked, selected.length)
+  const maxTickets = currentRules().maxTickets
+  const left = quotaLeft(maxTickets, booked, selected.length)
   const exhausted = exhaustionText(soldOut)
 
   const onPick = (seatId: number) => {
     if (!seats || hold) return
-    const r = toggleSeat(selected, seatId, stateOf(sets, seatId), MAX_SEATS - booked)
+    const r = toggleSeat(selected, seatId, stateOf(sets, seatId), maxTickets - booked)
     chooseSeats(r.selected)
     setLostIds([])
     setMessage(
-      r.rejected === 'LIMIT' ? limitMessage(booked, selected.length) : r.rejected === 'UNAVAILABLE' ? '이미 선택할 수 없는 좌석이에요.' : null,
+      r.rejected === 'LIMIT' ? limitMessage(maxTickets, booked, selected.length) : r.rejected === 'UNAVAILABLE' ? '이미 선택할 수 없는 좌석이에요.' : null,
     )
   }
 
@@ -233,7 +234,7 @@ export default function PracticeSeatPage() {
         <Link to={back} aria-label="라운드로">←</Link>
         <div>
           <h1>좌석 선택</h1>
-          <span>연습 라운드 · 1인 {MAX_SEATS}매까지</span>
+          <span>{roundTitle(sessionId)} · 1인 {maxTickets}매까지</span>
         </div>
         <span className="entry-time">입장 시간 {formatCountdown(entryLeft)}</span>
       </header>

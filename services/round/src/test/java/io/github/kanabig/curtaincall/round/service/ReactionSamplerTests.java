@@ -3,6 +3,7 @@ package io.github.kanabig.curtaincall.round.service;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.github.kanabig.curtaincall.round.config.RoundProperties.Bot;
+import io.github.kanabig.curtaincall.round.config.ScaleProperties;
 import io.github.kanabig.curtaincall.round.domain.ReactionProfile;
 import java.time.Duration;
 import java.time.Instant;
@@ -43,7 +44,8 @@ class ReactionSamplerTests {
     @Test
     @DisplayName("뛰는 봇의 반응 간격 분포를 요약한다")
     void profile() {
-        RoundRun run = new RoundRun(1, 1, Instant.now(), 4);
+        RoundRun run =
+                new RoundRun(1, 1, Instant.now(), new ScaleProperties.Settings("SMALL@1", 4, 30, 200, null, null));
         long[] values = {100, 300, 900, 4000};
         System.arraycopy(values, 0, run.reactionMillis, 0, 4);
         run.botLimit = 3;

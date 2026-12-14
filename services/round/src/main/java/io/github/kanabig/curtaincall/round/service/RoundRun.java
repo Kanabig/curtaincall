@@ -1,5 +1,6 @@
 package io.github.kanabig.curtaincall.round.service;
 
+import io.github.kanabig.curtaincall.round.config.ScaleProperties;
 import io.github.kanabig.curtaincall.round.domain.ReactionProfile;
 import java.time.Instant;
 import java.util.Arrays;
@@ -16,6 +17,9 @@ public class RoundRun {
     final long roundId;
     final long sessionId;
     final Instant saleOpenAt;
+    /** 이 라운드 크기의 설정. */
+    final ScaleProperties.Settings settings;
+
     final int bots;
     /** 봇별 반응 간격(ms). 봇 번호 n의 값은 n-1번 칸. 0이면 아직 정해지지 않았다. */
     final long[] reactionMillis;
@@ -59,11 +63,12 @@ public class RoundRun {
     volatile boolean done;
     volatile Future<?> task;
 
-    RoundRun(long roundId, long sessionId, Instant saleOpenAt, int bots) {
+    RoundRun(long roundId, long sessionId, Instant saleOpenAt, ScaleProperties.Settings settings) {
         this.roundId = roundId;
         this.sessionId = sessionId;
         this.saleOpenAt = saleOpenAt;
-        this.bots = bots;
+        this.settings = settings;
+        this.bots = settings.bots();
         this.botLimit = bots;
         this.reactionMillis = new long[bots];
     }

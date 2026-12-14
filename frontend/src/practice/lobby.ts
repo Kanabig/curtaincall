@@ -52,6 +52,45 @@ export function currentRules(): Rules {
   return DEFAULT_RULES
 }
 
+const ROUND_KEY = 'practice.round'
+
+/** 화면 머리글에 쓰는 라운드 정보. 대기실 응답에서 회차가 정해지면 기억한다 */
+interface RoundInfo {
+  sessionId: number
+  roundId: number
+  scale: LobbyResponse['scale']
+}
+
+let roundCache: RoundInfo | null = null
+
+export function saveRound(r: Pick<LobbyResponse, 'sessionId' | 'roundId' | 'scale'>) {
+  if (r.sessionId == null || r.roundId == null) return
+  roundCache = { sessionId: r.sessionId, roundId: r.roundId, scale: r.scale }
+  try {
+    sessionStorage.setItem(ROUND_KEY, JSON.stringify(roundCache))
+  } catch {
+    // 저장소를 못 쓰면 이 탭의 메모리 값만 쓴다
+  }
+}
+
+function savedRound(): RoundInfo | null {
+  if (roundCache) return roundCache
+  try {
+    const raw = sessionStorage.getItem(ROUND_KEY)
+    return raw ? (JSON.parse(raw) as RoundInfo) : null
+  } catch {
+    return null
+  }
+}
+
+const SCALE_NAMES: Record<LobbyResponse['scale'], string> = { SMALL: '소형' }
+
+/** "소형 라운드 #12". 대기실을 거치지 않았거나 다른 회차면 번호 없이 */
+export function roundTitle(sessionId: string | number): string {
+  const r = savedRound()
+  return r && String(r.sessionId) === String(sessionId) ? `${SCALE_NAMES[r.scale]} 라운드 #${r.roundId}` : '연습 라운드'
+}
+
 export type LobbyView =
   | { kind: 'ready' } // 대기실 열림, 오픈 전
   | { kind: 'idleServer' } // 열린 라운드 없음, 곧 열림

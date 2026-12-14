@@ -49,10 +49,10 @@ describe('seatGrid', () => {
 
   it('선택은 4매까지, 점유·판매 좌석은 고를 수 없고, 다시 누르면 해제된다', () => {
     let sel: number[] = []
-    for (const id of [1, 2, 3, 4]) sel = toggleSeat(sel, id, 'FREE').selected
-    expect(toggleSeat(sel, 5, 'FREE')).toEqual({ selected: [1, 2, 3, 4], rejected: 'LIMIT' })
-    expect(toggleSeat([1], 9, 'HELD')).toEqual({ selected: [1], rejected: 'UNAVAILABLE' })
-    expect(toggleSeat(sel, 2, 'FREE').selected).toEqual([1, 3, 4])
+    for (const id of [1, 2, 3, 4]) sel = toggleSeat(sel, id, 'FREE', 4).selected
+    expect(toggleSeat(sel, 5, 'FREE', 4)).toEqual({ selected: [1, 2, 3, 4], rejected: 'LIMIT' })
+    expect(toggleSeat([1], 9, 'HELD', 4)).toEqual({ selected: [1], rejected: 'UNAVAILABLE' })
+    expect(toggleSeat(sel, 2, 'FREE', 4).selected).toEqual([1, 3, 4])
   })
 
   it('남은 시간 표시', () => {

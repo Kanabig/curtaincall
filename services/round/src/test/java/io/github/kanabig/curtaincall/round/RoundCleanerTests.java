@@ -10,6 +10,7 @@ import io.github.kanabig.curtaincall.round.domain.Phase;
 import io.github.kanabig.curtaincall.round.repository.RoundRepository;
 import io.github.kanabig.curtaincall.round.service.RoundCleaner;
 import io.github.kanabig.curtaincall.round.service.RoundEnded;
+import io.github.kanabig.curtaincall.round.service.RoundEngine;
 import io.github.kanabig.curtaincall.testsupport.TestContainersConfig;
 import java.io.IOException;
 import java.time.Duration;
@@ -28,6 +29,7 @@ import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 /** [RND-8] 끝난 라운드의 회차 정리. 엔진·정리 스케줄러는 꺼 두고 직접 부른다. */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
@@ -48,7 +50,6 @@ class RoundCleanerTests {
     @DynamicPropertySource
     static void properties(DynamicPropertyRegistry registry) {
         registry.add("round.enabled", () -> "true");
-        registry.add("round.performance-id", () -> "0");
         registry.add("round.gateway-url", GATEWAY::url);
         registry.add("round.admin-email", () -> FakeGateway.ADMIN_EMAIL);
         registry.add("round.admin-password", () -> FakeGateway.ADMIN_PASSWORD);
@@ -70,6 +71,10 @@ class RoundCleanerTests {
 
     @Autowired
     RoundProperties roundProperties;
+
+    /** 스케줄된 tick이 라운드를 만들지 않게 막는다. 여기서는 라운드 행을 직접 만든다. */
+    @MockitoBean
+    RoundEngine engine;
 
     @Autowired
     JdbcTemplate jdbc;

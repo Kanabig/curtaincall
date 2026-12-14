@@ -8,10 +8,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import io.github.kanabig.curtaincall.round.config.RoundProperties;
+import io.github.kanabig.curtaincall.round.config.ScaleProperties;
 import io.github.kanabig.curtaincall.round.domain.Phase;
 import io.github.kanabig.curtaincall.round.repository.LobbyRepository;
 import io.github.kanabig.curtaincall.round.repository.RoundRepository;
 import io.github.kanabig.curtaincall.round.service.BotSwarm;
+import io.github.kanabig.curtaincall.round.service.LayoutCatalog;
 import io.github.kanabig.curtaincall.round.service.LobbyService;
 import io.github.kanabig.curtaincall.round.service.ResultCollector;
 import io.github.kanabig.curtaincall.round.service.RoundEngine;
@@ -60,15 +62,14 @@ class LobbyTests {
         registry.add("round.gateway-url", GATEWAY::url);
         registry.add("round.admin-email", () -> FakeGateway.ADMIN_EMAIL);
         registry.add("round.admin-password", () -> FakeGateway.ADMIN_PASSWORD);
-        registry.add("round.performance-id", () -> "5");
-        registry.add("round.bots", () -> "20");
+        registry.add("round.scales.small.bots", () -> "20");
         registry.add("round.bot.reaction-median", () -> "150ms");
         registry.add("round.min-lead", () -> "1s");
-        registry.add("round.phases.waiting", () -> "3s");
-        registry.add("round.phases.open", () -> "20s");
-        registry.add("round.phases.sold-out", () -> "1s");
-        registry.add("round.phases.release", () -> "1s");
-        registry.add("round.phases.result", () -> "1s");
+        registry.add("round.scales.small.phases.waiting", () -> "3s");
+        registry.add("round.scales.small.phases.open", () -> "20s");
+        registry.add("round.scales.small.phases.sold-out", () -> "1s");
+        registry.add("round.scales.small.phases.release", () -> "1s");
+        registry.add("round.scales.small.phases.result", () -> "1s");
         registry.add("round.lobby.participant-ttl", () -> "30s");
     }
 
@@ -104,6 +105,12 @@ class LobbyTests {
     @Autowired
     RoundProperties properties;
 
+    @Autowired
+    ScaleProperties scales;
+
+    @Autowired
+    LayoutCatalog layouts;
+
     @BeforeEach
     void clean() {
         jdbc.update("DELETE FROM round");
@@ -119,11 +126,7 @@ class LobbyTests {
                 p.adminEmail(),
                 p.adminPassword(),
                 true,
-                p.performanceId(),
-                p.phases(),
-                p.bots(),
-                p.admissionPerSecond(),
-                p.maxActiveUsers(),
+                p.rules(),
                 p.showOffset(),
                 p.createRetryDelay(),
                 p.minLead(),
@@ -132,6 +135,8 @@ class LobbyTests {
                 p.result());
         return new RoundEngine(
                 live,
+                scales,
+                layouts,
                 rounds,
                 sessions,
                 lobbyService,
@@ -248,7 +253,7 @@ class LobbyTests {
                 .andExpect(jsonPath("$.serverTime").isString())
                 .andExpect(jsonPath("$.participants").value(2))
                 .andExpect(jsonPath("$.bots").value(18))
-                .andExpect(jsonPath("$.rules.seats").value(70))
+                .andExpect(jsonPath("$.rules.seats").value(30))
                 .andExpect(jsonPath("$.rules.maxTickets").value(4))
                 .andExpect(jsonPath("$.rules.holdTtlSeconds").value(300))
                 .andExpect(jsonPath("$.rules.entryTtlSeconds").value(600))

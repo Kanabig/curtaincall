@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { ApiError } from '../api/client'
 import type { LobbyResponse } from '../api/types'
-import { DEFAULT_RULES, IDLE_STOP_MS, adapt, currentRules, formatCountdown, formatSeconds, isIdle, lobbyErrorKind, needsRejoin, remainingMs, saveRules, serverOffset } from './lobby'
+import { DEFAULT_RULES, IDLE_STOP_MS, adapt, currentRules, formatCountdown, formatSeconds, isIdle, lobbyErrorKind, needsRejoin, remainingMs, roundTitle, saveRound, saveRules, serverOffset } from './lobby'
 
 const base: LobbyResponse = {
   scale: 'SMALL',
@@ -86,5 +86,13 @@ describe('규칙 표기', () => {
     saveRules({ ...DEFAULT_RULES, holdSeconds: 45 })
     expect(currentRules().holdSeconds).toBe(45)
     saveRules(DEFAULT_RULES)
+  })
+})
+
+describe('roundTitle', () => {
+  it('대기실에서 받은 회차면 크기와 번호를 붙인다', () => {
+    saveRound({ sessionId: 9, roundId: 12, scale: 'SMALL' })
+    expect(roundTitle('9')).toBe('소형 라운드 #12')
+    expect(roundTitle(10)).toBe('연습 라운드')
   })
 })

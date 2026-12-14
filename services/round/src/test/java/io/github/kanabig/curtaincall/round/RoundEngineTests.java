@@ -56,15 +56,14 @@ class RoundEngineTests {
         registry.add("round.result.reservation-url", INTERNALS::url);
         registry.add("round.result.queue-url", INTERNALS::url);
         registry.add("round.result.collect-delay", () -> "0s");
-        registry.add("round.performance-id", () -> "5");
-        registry.add("round.bots", () -> "20");
+        registry.add("round.scales.small.bots", () -> "20");
         registry.add("round.bot.reaction-median", () -> "150ms");
         registry.add("round.min-lead", () -> "1s");
-        registry.add("round.phases.waiting", () -> "3s");
-        registry.add("round.phases.open", () -> "20s");
-        registry.add("round.phases.sold-out", () -> "1s");
-        registry.add("round.phases.release", () -> "1s");
-        registry.add("round.phases.result", () -> "1s");
+        registry.add("round.scales.small.phases.waiting", () -> "3s");
+        registry.add("round.scales.small.phases.open", () -> "20s");
+        registry.add("round.scales.small.phases.sold-out", () -> "1s");
+        registry.add("round.scales.small.phases.release", () -> "1s");
+        registry.add("round.scales.small.phases.result", () -> "1s");
         registry.add("round.tick-millis", () -> "100");
         registry.add("round.lobby.participant-ttl", () -> "10m");
     }
@@ -106,6 +105,13 @@ class RoundEngineTests {
         assertThat(outcomes).hasSizeGreaterThanOrEqualTo(3).allMatch("COMPLETED"::equals);
         // 라운드마다 회차를 새로 만들고 끝나면 닫는다
         assertThat(GATEWAY.createRequests.size()).isGreaterThanOrEqualTo(3);
+        var request = GATEWAY.createRequests.getFirst();
+        assertThat(request.path("layoutKey").asString()).isEqualTo("SMALL@1");
+        // 가격을 설정하지 않으면 템플릿의 모든 등급에 기본 가격을 붙인다
+        assertThat(request.path("prices"))
+                .extracting(price -> price.path("grade").asString() + "="
+                        + price.path("price").asInt())
+                .containsExactly("VIP=10000", "R=10000");
         assertThat(GATEWAY.closes.get()).isGreaterThanOrEqualTo(3);
         assertThat(GATEWAY.doubleSold.get()).isZero();
         // 봇 계정은 사용자 ID와 함께 남고(봇 20명과 매진 감시용 계정 0번), 끝난 라운드마다 결과 요약이 하나씩 저장된다

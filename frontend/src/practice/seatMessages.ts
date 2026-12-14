@@ -1,9 +1,9 @@
-import { MAX_SEATS, type Exhaustion } from '../seatGrid'
+import type { Exhaustion } from '../seatGrid'
 
-/** 1인 한도를 넘겨 고르려 할 때 안내. booked는 이 회차에서 이미 확보한 좌석 수 */
-export function limitMessage(booked: number, selected: number): string {
-  if (booked <= 0) return `이 회차는 1인 ${MAX_SEATS}매까지예요.`
-  return `이 회차는 1인 ${MAX_SEATS}매까지예요. 이미 확보한 ${booked}석과 고른 ${selected}석을 합쳐 ${MAX_SEATS}매라 더 고를 수 없어요.`
+/** 1인 한도를 넘겨 고르려 할 때 안내. max는 라운드 규칙의 최대 매수, booked는 이 회차에서 이미 확보한 좌석 수 */
+export function limitMessage(max: number, booked: number, selected: number): string {
+  if (booked <= 0) return `이 회차는 1인 ${max}매까지예요.`
+  return `이 회차는 1인 ${max}매까지예요. 이미 확보한 ${booked}석과 고른 ${selected}석을 합쳐 ${max}매라 더 고를 수 없어요.`
 }
 
 /** 고르던 좌석을 다른 참가자가 먼저 잡았을 때 안내. 빠진 좌석 이름만 받는다 */

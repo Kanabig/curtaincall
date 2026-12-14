@@ -2,7 +2,9 @@ package io.github.kanabig.curtaincall.round.service;
 
 import io.github.kanabig.curtaincall.round.client.ResultRecordsClient;
 import io.github.kanabig.curtaincall.round.config.RoundProperties;
+import io.github.kanabig.curtaincall.round.config.ScaleProperties;
 import io.github.kanabig.curtaincall.round.domain.Round;
+import io.github.kanabig.curtaincall.round.domain.Scale;
 import io.github.kanabig.curtaincall.round.repository.ResultRepository;
 import io.github.kanabig.curtaincall.round.repository.RoundRepository;
 import java.util.List;
@@ -21,13 +23,19 @@ public class ResultCollector {
     private static final int BATCH = 5;
 
     private final RoundProperties properties;
+    private final ScaleProperties scales;
     private final RoundRepository rounds;
     private final ResultRepository results;
     private final ResultRecordsClient records;
 
     public ResultCollector(
-            RoundProperties properties, RoundRepository rounds, ResultRepository results, ResultRecordsClient records) {
+            RoundProperties properties,
+            ScaleProperties scales,
+            RoundRepository rounds,
+            ResultRepository results,
+            ResultRecordsClient records) {
         this.properties = properties;
+        this.scales = scales;
         this.rounds = rounds;
         this.results = results;
         this.records = records;
@@ -35,7 +43,7 @@ public class ResultCollector {
 
     /** 결과 단계에 들어가 대기 시간이 지났거나 이미 끝난 라운드 중 아직 모으지 못한 것을 모은다. */
     public void collectPending() {
-        long resultMillis = properties.phases().result().toMillis();
+        long resultMillis = scales.of(Scale.SMALL).phases().result().toMillis();
         long delayMillis = properties.result().collectDelay().toMillis();
         List<Round> pending = rounds.findUncollected(properties.result().maxAttempts(), BATCH);
         for (Round round : pending) {

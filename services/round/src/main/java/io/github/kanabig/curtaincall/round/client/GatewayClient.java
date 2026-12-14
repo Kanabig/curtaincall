@@ -50,18 +50,12 @@ public class GatewayClient {
     }
 
     // ---- event (관리자)
-    public ApiResponse performance(long performanceId) {
-        return send("GET", "/api/v1/performances/" + performanceId, null, null, null);
+    public ApiResponse layout(String layoutKey) {
+        return send("GET", "/api/v1/layouts/" + layoutKey, null, null, null);
     }
 
-    public ApiResponse createSession(
-            String adminToken, long performanceId, String idempotencyKey, Map<String, Object> body) {
-        return send(
-                "POST",
-                "/api/v1/admin/performances/" + performanceId + "/sessions",
-                adminToken,
-                Map.of("Idempotency-Key", idempotencyKey),
-                body);
+    public ApiResponse createSession(String adminToken, String idempotencyKey, Map<String, Object> body) {
+        return send("POST", "/api/v1/admin/sessions", adminToken, Map.of("Idempotency-Key", idempotencyKey), body);
     }
 
     public ApiResponse findSession(String adminToken, String idempotencyKey) {

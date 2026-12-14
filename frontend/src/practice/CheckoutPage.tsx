@@ -11,10 +11,10 @@ import { won } from '../format'
 import { holdStore } from '../holdStore'
 import { TEST_CARDS, checkoutStore, idempotency } from '../orderFlow'
 import { formatCountdown, remainingSeconds } from '../seatGrid'
-import { useSeats, useShow } from '../showInfo'
-import { seatLabel, shortWhen } from '../ticket'
+import { useSeats } from '../showInfo'
+import { seatLabel } from '../ticket'
 import { isUrgent } from './holdTimer'
-import { currentRules } from './lobby'
+import { currentRules, roundTitle } from './lobby'
 import { EXPIRED_PANEL_DESC, LATE_PANEL, PRACTICE_NOTE, PRACTICE_PATHS } from './orderMessages'
 
 
@@ -29,7 +29,6 @@ export default function PracticeCheckoutPage() {
   const [busy, setBusy] = useState(false)
   const [expired, setExpired] = useState(false)
   const [now, setNow] = useState(() => Date.now())
-  const show = useShow(sessionId)
   const seats = useSeats(sessionId, hold?.seatIds ?? [])
 
   useEffect(() => {
@@ -139,9 +138,6 @@ export default function PracticeCheckoutPage() {
   }
 
   const entryLeft = remainingSeconds(entryTokens.get(sessionId)?.expiresAt ?? 0, now)
-  const perf = show?.performance
-  const startAt = show?.session.startAt
-  const meta = [perf?.genre, perf?.runtime, perf?.age].filter(Boolean).join(' · ')
   const payable = !!order && !busy && !tooLate
 
   return (
@@ -155,11 +151,8 @@ export default function PracticeCheckoutPage() {
       <div className="checkout-body">
         <div className="checkout-main">
           <section className="card show-card">
-            {perf?.poster ? <img src={perf.poster} alt="" /> : <div className="poster-fallback" aria-hidden="true" />}
             <div>
-              {meta && <span className="hint">{meta}</span>}
-              <strong>{perf?.name ?? '공연 정보를 불러오는 중'}</strong>
-              {startAt && <span>{shortWhen(startAt)}{perf?.facilityName ? ` · ${perf.facilityName}` : ''}</span>}
+              <strong>{roundTitle(sessionId)}</strong>
               {entryLeft > 0 && <span className="hint">입장 시간 {formatCountdown(entryLeft)} 남음</span>}
             </div>
           </section>

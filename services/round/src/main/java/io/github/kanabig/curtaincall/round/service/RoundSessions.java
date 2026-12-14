@@ -4,6 +4,8 @@ import io.github.kanabig.curtaincall.common.web.error.BusinessException;
 import io.github.kanabig.curtaincall.round.client.ApiResponse;
 import io.github.kanabig.curtaincall.round.client.GatewayClient;
 import io.github.kanabig.curtaincall.round.config.RoundProperties;
+import io.github.kanabig.curtaincall.round.config.ScaleProperties;
+import io.github.kanabig.curtaincall.round.domain.Scale;
 import io.github.kanabig.curtaincall.round.error.RoundErrorCode;
 import io.github.kanabig.curtaincall.round.error.UpstreamErrorCode;
 import java.time.Clock;
@@ -27,29 +29,40 @@ public class RoundSessions {
 
     private static final Logger log = LoggerFactory.getLogger(RoundSessions.class);
 
-    private static final int PRICE = 10_000;
+    private static final int DEFAULT_PRICE = 10_000;
 
     private final GatewayClient gateway;
     private final RoundProperties properties;
+    private final ScaleProperties scales;
+    private final LayoutCatalog layouts;
     private final Clock clock;
     private final ReentrantLock adminLock = new ReentrantLock();
     private volatile String adminToken;
     private volatile Instant adminTokenExpiresAt = Instant.EPOCH;
 
-    public RoundSessions(GatewayClient gateway, RoundProperties properties, Clock clock) {
+    public RoundSessions(
+            GatewayClient gateway,
+            RoundProperties properties,
+            ScaleProperties scales,
+            LayoutCatalog layouts,
+            Clock clock) {
         this.gateway = gateway;
         this.properties = properties;
+        this.scales = scales;
+        this.layouts = layouts;
         this.clock = clock;
         // 설정이 틀리면 라운드마다 실패하지 않고 기동에서 드러나게 한다
         requireCancelWindow();
     }
 
     private void requireCancelWindow() {
-        var phases = properties.phases();
-        Duration roundLength = phases.open().plus(phases.soldOut()).plus(phases.release());
-        if (properties.showOffset().compareTo(Duration.ofHours(24).plus(roundLength)) < 0) {
-            throw new IllegalStateException(
-                    "round.show-offset은 24시간 + 오픈~취소표 구간 길이 이상이어야 한다: " + properties.showOffset());
+        for (Scale scale : Scale.values()) {
+            var phases = scales.of(scale).phases();
+            Duration roundLength = phases.open().plus(phases.soldOut()).plus(phases.release());
+            if (properties.showOffset().compareTo(Duration.ofHours(24).plus(roundLength)) < 0) {
+                throw new IllegalStateException(
+                        "round.show-offset은 24시간 + 오픈~취소표 구간 길이 이상이어야 한다: " + properties.showOffset());
+            }
         }
     }
 
@@ -62,24 +75,26 @@ public class RoundSessions {
     }
 
     /**
-     * 공연의 등급마다 가격을 하나씩 붙여 회차를 만든다. 공연은 이미 등록돼 있어야 한다. 같은 {@code key}로 다시 부르면 처음 만든 회차를 돌려받는다.
+     * 좌석 템플릿의 등급마다 가격을 하나씩 붙여 회차를 만든다. 같은 {@code key}로 다시 부르면 처음 만든 회차를 돌려받는다.
      */
-    public long create(long performanceId, Instant saleOpenAt, String key) {
-        ApiResponse detail = gateway.performance(performanceId);
-        if (!detail.ok()) {
-            throw upstream(detail);
-        }
-        List<Map<String, Object>> prices = new ArrayList<>();
-        detail.body().path("grades").forEach(grade -> prices.add(Map.of("grade", grade.asString(), "price", PRICE)));
+    public long create(Scale scale, Instant saleOpenAt, String key) {
+        ScaleProperties.Settings settings = scales.of(scale);
+        LayoutCatalog.Layout layout = layouts.load(scale)
+                .orElseThrow(() -> new CreationUnknownException("좌석 템플릿을 읽지 못했다: " + settings.layoutKey()));
+        List<Map<String, Object>> prices = layout.grades().stream()
+                .map(grade -> Map.<String, Object>of(
+                        "grade", grade, "price", settings.prices().getOrDefault(grade, DEFAULT_PRICE)))
+                .toList();
 
         Map<String, Object> body = new HashMap<>();
+        body.put("layoutKey", layout.key());
         body.put("startAt", showStartAt(saleOpenAt).toString());
         body.put("saleOpenAt", saleOpenAt.toString());
         body.put("prices", prices);
-        body.put("admissionPerSecond", properties.admissionPerSecond());
-        body.put("maxActiveUsers", properties.maxActiveUsers());
+        body.put("admissionPerSecond", settings.admissionPerSecond());
+        body.put("maxActiveUsers", settings.maxActiveUsers());
 
-        ApiResponse response = asAdmin(token -> gateway.createSession(token, performanceId, key, body));
+        ApiResponse response = asAdmin(token -> gateway.createSession(token, key, body));
         if (response.ioError() || response.status() >= 500) {
             throw new CreationUnknownException(response.status() + " " + response.code());
         }
@@ -197,7 +212,7 @@ public class RoundSessions {
         return adminToken;
     }
 
-    /** event가 거절한 사유를 그대로 전한다(공연 미등록 409 등). 응답을 못 받았으면 503. */
+    /** event가 거절한 사유를 그대로 전한다(등급 불일치 400 등). 응답을 못 받았으면 503. */
     private static BusinessException upstream(ApiResponse response) {
         if (response.ioError() || response.status() >= 500 && response.code() == null) {
             return new BusinessException(RoundErrorCode.ROUND_UNAVAILABLE, "라운드 회차를 만들지 못했다");
