@@ -49,7 +49,6 @@ public class AuthFilter implements GlobalFilter, Ordered {
             new PublicRoute(HttpMethod.POST, "/api/v1/auth/guest"),
             new PublicRoute(HttpMethod.POST, "/api/v1/auth/refresh"),
             new PublicRoute(HttpMethod.POST, "/api/v1/auth/logout"),
-            new PublicRoute(HttpMethod.GET, "/api/v1/performances"),
             new PublicRoute(HttpMethod.GET, "/api/v1/performances/{id:[0-9]+}"),
             new PublicRoute(HttpMethod.GET, "/api/v1/sessions/{id:[0-9]+}"),
             new PublicRoute(HttpMethod.GET, "/api/v1/sessions/{id:[0-9]+}/seat-map"),

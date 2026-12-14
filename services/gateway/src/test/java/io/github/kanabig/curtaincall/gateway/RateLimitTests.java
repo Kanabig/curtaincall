@@ -142,10 +142,10 @@ class RateLimitTests {
     @DisplayName("공개 경로는 IP 한도만 받는다")
     void publicPathIpLimit() {
         for (int i = 0; i < 6; i++) {
-            client.get().uri("/api/v1/performances").exchange().expectStatus().isOk();
+            client.get().uri("/api/v1/sessions/1").exchange().expectStatus().isOk();
         }
         client.get()
-                .uri("/api/v1/performances")
+                .uri("/api/v1/sessions/1")
                 .exchange()
                 .expectStatus()
                 .isEqualTo(429)
@@ -168,14 +168,14 @@ class RateLimitTests {
     void forwardedForIgnoredByDefault() {
         for (int i = 0; i < 6; i++) {
             client.get()
-                    .uri("/api/v1/performances")
+                    .uri("/api/v1/sessions/1")
                     .header("X-Forwarded-For", "10.0.0." + i)
                     .exchange()
                     .expectStatus()
                     .isOk();
         }
         client.get()
-                .uri("/api/v1/performances")
+                .uri("/api/v1/sessions/1")
                 .header("X-Forwarded-For", "10.9.9.9")
                 .exchange()
                 .expectStatus()
@@ -206,7 +206,7 @@ class RateLimitTests {
         assertThat(counter("gateway.ratelimit.rejected", "ip:poll")).isEqualTo(before + 1);
         // 폴링이 막힌 뒤에도 일반 요청은 자기 한도(6)를 그대로 쓴다
         for (int i = 0; i < 6; i++) {
-            client.get().uri("/api/v1/performances").exchange().expectStatus().isOk();
+            client.get().uri("/api/v1/sessions/1").exchange().expectStatus().isOk();
         }
         assertThat(redis.keys("gateway:rl:ip:poll:*").count().block()).isEqualTo(1);
     }
@@ -215,9 +215,9 @@ class RateLimitTests {
     @DisplayName("일반 요청이 IP 한도를 다 써도 폴링은 막히지 않는다")
     void pollingSurvivesExhaustedIpBucket() {
         for (int i = 0; i < 6; i++) {
-            client.get().uri("/api/v1/performances").exchange().expectStatus().isOk();
+            client.get().uri("/api/v1/sessions/1").exchange().expectStatus().isOk();
         }
-        client.get().uri("/api/v1/performances").exchange().expectStatus().isEqualTo(429);
+        client.get().uri("/api/v1/sessions/1").exchange().expectStatus().isEqualTo(429);
         String token = token("poll-ok");
         client.get()
                 .uri("/api/v1/queue/sessions/1/entries/me")
@@ -244,7 +244,7 @@ class RateLimitTests {
         assertThat(counter("gateway.ratelimit.rejected", "ip:guest")).isEqualTo(before + 1);
         // 일반 버킷(burst 6)은 발급 요청이 쓰지 않았다
         for (int i = 0; i < 6; i++) {
-            client.get().uri("/api/v1/performances").exchange().expectStatus().isOk();
+            client.get().uri("/api/v1/sessions/1").exchange().expectStatus().isOk();
         }
         assertThat(redis.keys("gateway:rl:ip:guest:*").count().block()).isEqualTo(1);
     }
@@ -271,7 +271,7 @@ class RateLimitTests {
                 .exists(HttpHeaders.RETRY_AFTER);
         assertThat(counter("gateway.ratelimit.rejected", "ip:lobby")).isEqualTo(before + 1);
         for (int i = 0; i < 6; i++) {
-            client.get().uri("/api/v1/performances").exchange().expectStatus().isOk();
+            client.get().uri("/api/v1/sessions/1").exchange().expectStatus().isOk();
         }
         assertThat(redis.keys("gateway:rl:ip:lobby:*").count().block()).isEqualTo(1);
     }

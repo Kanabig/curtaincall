@@ -1,12 +1,8 @@
 package io.github.kanabig.curtaincall.event.service;
 
 import io.github.kanabig.curtaincall.common.web.error.BusinessException;
-import io.github.kanabig.curtaincall.common.web.error.CommonErrorCode;
 import io.github.kanabig.curtaincall.event.config.KopisProperties;
-import io.github.kanabig.curtaincall.event.dto.Category;
-import io.github.kanabig.curtaincall.event.dto.PerformanceQueryDtos.Filter;
 import io.github.kanabig.curtaincall.event.dto.PerformanceQueryDtos.PerformanceDetail;
-import io.github.kanabig.curtaincall.event.dto.PerformanceQueryDtos.PerformancePage;
 import io.github.kanabig.curtaincall.event.dto.PerformanceQueryDtos.PriceItem;
 import io.github.kanabig.curtaincall.event.dto.PerformanceQueryDtos.SessionDetail;
 import io.github.kanabig.curtaincall.event.dto.PerformanceQueryDtos.SessionItem;
@@ -21,19 +17,14 @@ import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
-import java.util.Objects;
 import org.springframework.stereotype.Service;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
-/** [EVT-4, EVT-5] 공연·회차 조회. 읽기 전용이고 KOPIS 상태와 무관하게 DB의 마지막 동기화 결과를 돌려준다. */
+/** [EVT-5] 공연·회차 조회. 읽기 전용이고 KOPIS 상태와 무관하게 DB의 마지막 동기화 결과를 돌려준다. */
 @Service
 public class PerformanceQueryService {
-
-    public static final int DEFAULT_SIZE = 20;
-    public static final int MAX_SIZE = 100;
-    private static final int MAX_KEYWORD = 100;
 
     private final PerformanceQueryRepository performances;
     private final SessionRepository sessions;
@@ -55,65 +46,6 @@ public class PerformanceQueryService {
         this.clock = clock;
         this.mapper = mapper;
         this.priceParser = priceParser;
-    }
-
-    /** [ADM-1] 관리자용 목록. 조건은 state·keyword만 받고 나머지는 걸지 않는다. */
-    public PerformancePage listForAdmin(PerformanceState state, String keyword, int page, int size) {
-        return list(new Filter(null, null, null, null, state, null, null, null, keyword, null), page, size);
-    }
-
-    public PerformancePage list(Filter filter, int page, int size) {
-        if (page < 0 || size < 1 || size > MAX_SIZE) {
-            throw new BusinessException(CommonErrorCode.INVALID_REQUEST, "page는 0 이상, size는 1~%d".formatted(MAX_SIZE));
-        }
-        if (filter.from() != null && filter.to() != null && filter.from().isAfter(filter.to())) {
-            throw new BusinessException(CommonErrorCode.INVALID_REQUEST, "from이 to보다 늦다");
-        }
-        if (filter.maxPrice() != null && filter.maxPrice() < 0) {
-            throw new BusinessException(CommonErrorCode.INVALID_REQUEST, "maxPrice는 0 이상");
-        }
-        Filter f = normalize(filter);
-        Instant now = clock.instant();
-        return new PerformancePage(
-                performances.list(f, page, size, now, properties.zone()), page, size, performances.count(f, now));
-    }
-
-    private static Filter normalize(Filter f) {
-        String keyword = blankToNull(f.keyword());
-        if (keyword != null && keyword.length() > MAX_KEYWORD) {
-            throw new BusinessException(CommonErrorCode.INVALID_REQUEST, "keyword는 %d자 이하".formatted(MAX_KEYWORD));
-        }
-        if (f.categories() != null && f.categories().contains(Category.FESTIVAL)) {
-            throw new BusinessException(CommonErrorCode.INVALID_REQUEST, "FESTIVAL은 조건으로 쓸 수 없다");
-        }
-        return new Filter(
-                distinct(stripped(f.regions())),
-                distinct(stripped(f.genres())),
-                f.from(),
-                f.to(),
-                f.state(),
-                distinct(f.saleStates()),
-                distinct(f.categories()),
-                f.maxPrice(),
-                keyword,
-                f.sort());
-    }
-
-    private static List<String> stripped(List<String> values) {
-        return values == null
-                ? null
-                : values.stream().map(PerformanceQueryService::blankToNull).toList();
-    }
-
-    /** 빈 값을 빼고 중복을 없앤다. */
-    private static <T> List<T> distinct(List<T> values) {
-        return values == null
-                ? List.of()
-                : values.stream().filter(Objects::nonNull).distinct().toList();
-    }
-
-    private static String blankToNull(String s) {
-        return s == null || s.isBlank() ? null : s.strip();
     }
 
     public PerformanceDetail get(long id) {

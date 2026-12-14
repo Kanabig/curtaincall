@@ -73,16 +73,12 @@ class RateLimitRecoveryTests {
         docker.pauseContainerCmd(REDIS.getContainerId()).exec();
         try {
             // 첫 요청이 타임아웃으로 서킷을 연다
-            client.get().uri("/api/v1/performances").exchange().expectStatus().isOk();
+            client.get().uri("/api/v1/sessions/1").exchange().expectStatus().isOk();
             double failopen = failopenCount();
 
             long start = System.nanoTime();
             for (int i = 0; i < 5; i++) {
-                client.get()
-                        .uri("/api/v1/performances")
-                        .exchange()
-                        .expectStatus()
-                        .isOk();
+                client.get().uri("/api/v1/sessions/1").exchange().expectStatus().isOk();
             }
             assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(Duration.ofMillis(450));
             // 건너뛴 요청도 센다
@@ -98,7 +94,7 @@ class RateLimitRecoveryTests {
         await().atMost(Duration.ofSeconds(15))
                 .pollInterval(Duration.ofMillis(200))
                 .untilAsserted(() -> client.get()
-                        .uri("/api/v1/performances")
+                        .uri("/api/v1/sessions/1")
                         .exchange()
                         .expectStatus()
                         .isEqualTo(429));

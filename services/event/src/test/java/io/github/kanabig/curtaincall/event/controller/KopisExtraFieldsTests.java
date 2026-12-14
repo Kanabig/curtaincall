@@ -4,7 +4,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import io.github.kanabig.curtaincall.event.EventIntegrationTest;
 import io.github.kanabig.curtaincall.event.service.KopisSyncService;
-import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -68,30 +67,6 @@ class KopisExtraFieldsTests extends EventIntegrationTest {
         JsonNode creative = get("/api/v1/performances/" + saleId("PF305735"));
         assertThat(texts(creative.get("categories"))).containsExactly("CREATIVE");
         assertThat(creative.get("cast").asText()).startsWith("권오현, 김찬우");
-    }
-
-    @Test
-    @DisplayName("목록: 하위 분류 조건은 여러 값이 OR이고 응답에 싣는다")
-    void listByCategory() {
-        assertThat(ids("?category=CHILD")).containsExactly("PF305718");
-        assertThat(ids("?category=CREATIVE")).containsExactly("PF305735");
-        assertThat(ids("?category=CHILD&category=CREATIVE")).containsExactlyInAnyOrder("PF305718", "PF305735");
-        assertThat(ids("?category=CHILD,CREATIVE&region=서울특별시")).containsExactly("PF305735");
-        assertThat(ids("?category=VISIT,LICENSE,DAEHAKRO")).isEmpty();
-        JsonNode item =
-                get("/api/v1/performances?category=CHILD").get("content").get(0);
-        assertThat(texts(item.get("categories"))).containsExactly("CHILD");
-    }
-
-    private List<String> ids(String query) {
-        List<String> out = new ArrayList<>();
-        get("/api/v1/performances" + query)
-                .get("content")
-                .forEach(n -> out.add(jdbc.queryForObject(
-                        "SELECT mt20id FROM sale_performance WHERE id = ?",
-                        String.class,
-                        n.get("id").asLong())));
-        return out;
     }
 
     private long saleId(String mt20id) {
