@@ -11,4 +11,5 @@ public record Round(
         Long sessionId,
         String outcome,
         Instant soldOutAt,
-        ReactionProfile reaction) {}
+        ReactionProfile reaction,
+        String sessionKey) {}

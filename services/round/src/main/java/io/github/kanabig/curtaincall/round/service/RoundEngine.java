@@ -23,7 +23,7 @@ import org.springframework.stereotype.Service;
 /**
  * [RND-1~3] 라운드 순환 엔진. 대기실 → 오픈 → 매진 → 취소표 구간 → 결과를 고정 주기로 돌고 결과가 끝나면 다음 대기실을 연다.
  *
- * <p>상태는 round 행의 phase와 phase_ends_at에 있고 전이는 조건부 UPDATE다. 부수 효과(봇 시작·중지, 회차 중지)는 전이에 성공한 쪽만 한다. 봇 집계는 메모리에만 있어서 재시작 뒤에는 이어 갈 수 없다. 오픈 전이면 봇을
+ * <p>상태는 round 행의 phase와 phase_ends_at에 있고 전이는 조건부 UPDATE다. 부수 효과(봇 시작·중지, 회차 닫기)는 전이에 성공한 쪽만 한다. 봇 집계는 메모리에만 있어서 재시작 뒤에는 이어 갈 수 없다. 오픈 전이면 봇을
  * 다시 띄워 이어 가고, 이미 열렸으면 결과 단계로 정리한다(outcome ABORTED). 결과 집계는 서버 기록만 쓰므로 재시작과 무관하게 결과 단계 라운드를 모은다.
  */
 @Service
@@ -247,13 +247,18 @@ public class RoundEngine {
         }
         long sessionId;
         try {
-            sessionId = sessions.create(properties.performanceId(), round.saleOpenAt());
+            String key = rounds.ensureSessionKey(id);
+            sessionId = sessions.create(properties.performanceId(), round.saleOpenAt(), key);
+        } catch (RoundSessions.CreationUnknownException e) {
+            // 다음 tick이 같은 키로 다시 요청한다. 대기실 시간이 다 되면 위에서 실패로 끝난다
+            log.info("회차 생성 응답을 받지 못해 다시 요청한다 round={} {}", id, e.getMessage());
+            return false;
         } catch (RuntimeException e) {
             failRound(round, null, "회차 생성 실패 " + e.getMessage());
             return false;
         }
         if (!rounds.attachSession(id, sessionId)) {
-            sessions.suspend(sessionId);
+            sessions.close(sessionId);
             return false;
         }
         startBots(rounds.find(id).orElse(round));
@@ -283,7 +288,7 @@ public class RoundEngine {
         if (rounds.end(round.id(), round.phase(), FAILED)) {
             count(round.phase(), Phase.ENDED);
             if (sessionId != null) {
-                sessions.suspend(sessionId);
+                sessions.close(sessionId);
             }
             RoundRun run = runs.remove(round.id());
             if (run != null) {
@@ -315,7 +320,7 @@ public class RoundEngine {
         return false;
     }
 
-    /** 결과 단계로 옮기고, 옮긴 쪽이 봇과 판매를 멈춘다. */
+    /** 결과 단계로 옮기고, 옮긴 쪽이 봇을 멈추고 회차를 닫는다. */
     private void toResult(Round round, Phase from, String outcome) {
         RoundRun running = runs.get(round.id());
         if (running != null && running.reactionProfile() != null) {
@@ -332,7 +337,7 @@ public class RoundEngine {
             log.info("라운드 결과 {}", run.summary());
         }
         if (round.sessionId() != null) {
-            sessions.suspend(round.sessionId());
+            sessions.close(round.sessionId());
         }
         log.info("라운드 결과 단계 round={} outcome={}", round.id(), outcome);
     }

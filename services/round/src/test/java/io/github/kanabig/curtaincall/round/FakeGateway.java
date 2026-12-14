@@ -41,7 +41,14 @@ class FakeGateway implements AutoCloseable {
     final List<String> paths = new CopyOnWriteArrayList<>();
     final List<JsonNode> createRequests = new CopyOnWriteArrayList<>();
     final AtomicInteger signUps = new AtomicInteger();
-    final AtomicInteger suspends = new AtomicInteger();
+    final AtomicInteger closes = new AtomicInteger();
+    /** Idempotency-Key → 만든 회차. 삭제하면 빠진다. */
+    final Map<String, Long> sessionsByKey = new ConcurrentHashMap<>();
+    /** 생성 요청에 실려 온 키(재요청 포함). */
+    final List<String> createKeys = new CopyOnWriteArrayList<>();
+    /** 처음 N번의 생성은 회차를 만들고 응답 없이 연결을 끊는다. */
+    final AtomicInteger dropCreateResponses = new AtomicInteger();
+
     final java.util.List<Long> deletedSessions = new java.util.concurrent.CopyOnWriteArrayList<>();
     volatile int deleteStatus = 204;
     /** 회차 삭제 응답을 이만큼 늦춘다. */
@@ -109,9 +116,11 @@ class FakeGateway implements AutoCloseable {
                 performance(ex, path);
             } else if (method.equals("POST") && path.matches("/api/v1/admin/performances/\\d+/sessions")) {
                 createSession(ex, body, user, path);
-            } else if (method.equals("POST") && path.matches("/api/v1/admin/sessions/\\d+/suspend")) {
-                suspends.incrementAndGet();
-                send(ex, 204, null);
+            } else if (method.equals("POST") && path.matches("/api/v1/admin/sessions/\\d+/close")) {
+                closes.incrementAndGet();
+                send(ex, 200, Map.of("status", "CLOSING"));
+            } else if (method.equals("GET") && path.equals("/api/v1/admin/sessions")) {
+                findSession(ex);
             } else if (method.equals("DELETE") && path.matches("/api/v1/admin/sessions/\\d+")) {
                 if (deleteDelayMillis > 0) {
                     try {
@@ -121,7 +130,9 @@ class FakeGateway implements AutoCloseable {
                     }
                 }
                 if (deleteStatus < 300 || deleteStatus == 404) {
-                    deletedSessions.add(Long.parseLong(path.substring(path.lastIndexOf('/') + 1)));
+                    long id = Long.parseLong(path.substring(path.lastIndexOf('/') + 1));
+                    deletedSessions.add(id);
+                    sessionsByKey.values().removeIf(created -> created == id);
                 }
                 send(
                         ex,
@@ -205,6 +216,13 @@ class FakeGateway implements AutoCloseable {
             send(ex, 409, problem("PERFORMANCE_NOT_REGISTERED"));
             return;
         }
+        String key = ex.getRequestHeaders().getFirst("Idempotency-Key");
+        createKeys.add(key);
+        if (sessionsByKey.containsKey(key)) {
+            send(ex, 200, Map.of("sessionId", sessionsByKey.get(key)));
+            return;
+        }
+        sessionsByKey.put(key, SESSION_ID);
         createRequests.add(body);
         openAt = Instant.parse(body.path("saleOpenAt").asString());
         synchronized (lock) {
@@ -217,7 +235,20 @@ class FakeGateway implements AutoCloseable {
         }
         Map<String, Object> response = new HashMap<>();
         response.put("sessionId", SESSION_ID);
+        if (dropCreateResponses.getAndUpdate(n -> Math.max(0, n - 1)) > 0) {
+            ex.close();
+            return;
+        }
         send(ex, 201, response);
+    }
+
+    private void findSession(HttpExchange ex) throws IOException {
+        Long id = sessionsByKey.get(ex.getRequestURI().getQuery().replace("clientKey=", ""));
+        if (id == null) {
+            send(ex, 404, problem("SESSION_NOT_FOUND"));
+            return;
+        }
+        send(ex, 200, Map.of("sessionId", id));
     }
 
     private void seatMap(HttpExchange ex) throws IOException {

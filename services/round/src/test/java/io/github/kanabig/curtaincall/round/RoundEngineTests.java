@@ -104,9 +104,9 @@ class RoundEngineTests {
         List<String> outcomes =
                 jdbc.queryForList("SELECT outcome FROM round WHERE phase = 'ENDED' ORDER BY id", String.class);
         assertThat(outcomes).hasSizeGreaterThanOrEqualTo(3).allMatch("COMPLETED"::equals);
-        // 라운드마다 회차를 새로 만들고 끝나면 판매를 중지한다
+        // 라운드마다 회차를 새로 만들고 끝나면 닫는다
         assertThat(GATEWAY.createRequests.size()).isGreaterThanOrEqualTo(3);
-        assertThat(GATEWAY.suspends.get()).isGreaterThanOrEqualTo(3);
+        assertThat(GATEWAY.closes.get()).isGreaterThanOrEqualTo(3);
         assertThat(GATEWAY.doubleSold.get()).isZero();
         // 봇 계정은 사용자 ID와 함께 남고(봇 20명과 매진 감시용 계정 0번), 끝난 라운드마다 결과 요약이 하나씩 저장된다
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM bot_account", Integer.class))

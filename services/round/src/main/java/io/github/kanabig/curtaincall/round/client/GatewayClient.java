@@ -54,12 +54,22 @@ public class GatewayClient {
         return send("GET", "/api/v1/performances/" + performanceId, null, null, null);
     }
 
-    public ApiResponse createSession(String adminToken, long performanceId, Map<String, Object> body) {
-        return send("POST", "/api/v1/admin/performances/" + performanceId + "/sessions", adminToken, null, body);
+    public ApiResponse createSession(
+            String adminToken, long performanceId, String idempotencyKey, Map<String, Object> body) {
+        return send(
+                "POST",
+                "/api/v1/admin/performances/" + performanceId + "/sessions",
+                adminToken,
+                Map.of("Idempotency-Key", idempotencyKey),
+                body);
     }
 
-    public ApiResponse suspendSession(String adminToken, long sessionId) {
-        return send("POST", "/api/v1/admin/sessions/" + sessionId + "/suspend", adminToken, null, null);
+    public ApiResponse findSession(String adminToken, String idempotencyKey) {
+        return send("GET", "/api/v1/admin/sessions?clientKey=" + idempotencyKey, adminToken, null, null);
+    }
+
+    public ApiResponse closeSession(String adminToken, long sessionId) {
+        return send("POST", "/api/v1/admin/sessions/" + sessionId + "/close", adminToken, null, null);
     }
 
     public ApiResponse deleteSession(String adminToken, long sessionId) {
