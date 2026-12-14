@@ -21,8 +21,6 @@ K6_IMAGE="grafana/k6:2.4.0"
 
 cd "$(dirname "$0")/../.."
 set -a; . ./.env; set +a
-# 측정은 샘플 공연(PF305718)을 등록하므로 기동 때 적재를 켠다(기본값은 꺼짐)
-export KOPIS_BOOTSTRAP=true
 # 이미지를 커밋 SHA로 태그해 다른 프로젝트의 빌드에 덮어써지지 않게 한다. 작업 트리가 더럽거나 추적하지 않는 소스가 있으면 SHA와 이미지가 어긋나므로 멈춘다
 if [ -n "$(git status --porcelain --untracked-files=no)" ] && [ "${ALLOW_DIRTY:-0}" != "1" ]; then
     echo "작업 트리에 커밋하지 않은 변경이 있다. 커밋하거나 ALLOW_DIRTY=1로 실행한다" >&2; exit 1
@@ -37,7 +35,6 @@ inside() { docker run --rm --network "${PROJECT}_default" curlimages/curl:8.11.1
 if [ "$FRESH" = "1" ]; then
     compose down -v --remove-orphans > /dev/null 2>&1 || true
     compose up -d --build --wait
-    mysql_root -N event_db < perf/open-sale/seed-event.sql
 else
     compose up -d --wait
 fi
@@ -49,14 +46,12 @@ login="$(curl -fs -X POST "$GW/api/v1/auth/login" -H 'Content-Type: application/
 ADMIN_TOKEN="$(echo "$login" | sed 's/.*"accessToken":"\([^"]*\)".*/\1/')"
 admin() { curl -fs -H "Authorization: Bearer $ADMIN_TOKEN" -H 'Content-Type: application/json' "$@"; }
 
-# 공연 등록(fixture)과 회차 생성. 오픈 시각은 지금부터 OPEN_DELAY초 뒤
-admin -X POST "$GW/api/v1/admin/performances" -d '{"kopisId":"PF305718"}' > "$OUT/performance.json" || true
-PERF_ID="$(sed 's/.*"id":\([0-9]*\).*/\1/' "$OUT/performance.json")"
+# 1만 석 좌석 템플릿(PERF10K@1, 100열 x 100석)으로 회차 생성. 오픈 시각은 지금부터 OPEN_DELAY초 뒤
 OPEN_AT_MS=$(( ($(date +%s) + OPEN_DELAY) * 1000 ))
 OPEN_AT_ISO="$(date -d "@$((OPEN_AT_MS / 1000))" +%Y-%m-%dT%H:%M:%S%:z)"
 START_AT_ISO="$(date -d "@$((OPEN_AT_MS / 1000 + 30 * 86400))" +%Y-%m-%dT%H:%M:%S%:z)"
-admin -X POST "$GW/api/v1/admin/performances/${PERF_ID}/sessions" \
-    -d "{\"startAt\":\"${START_AT_ISO}\",\"saleOpenAt\":\"${OPEN_AT_ISO}\",\"prices\":[{\"grade\":\"전석\",\"price\":10000}],\"admissionPerSecond\":${ADMISSION},\"maxActiveUsers\":${MAX_ACTIVE}}" \
+admin -X POST "$GW/api/v1/admin/sessions" -H "Idempotency-Key: $(cat /proc/sys/kernel/random/uuid)" \
+    -d "{\"layoutKey\":\"PERF10K@1\",\"startAt\":\"${START_AT_ISO}\",\"saleOpenAt\":\"${OPEN_AT_ISO}\",\"prices\":[{\"grade\":\"전석\",\"price\":10000}],\"admissionPerSecond\":${ADMISSION},\"maxActiveUsers\":${MAX_ACTIVE}}" \
     | tee "$OUT/session.json"
 echo
 SESSION_ID="$(sed 's/.*"sessionId":\([0-9]*\).*/\1/' "$OUT/session.json")"
@@ -153,9 +148,9 @@ sed "s/session_id = 1/session_id = ${SESSION_ID}/g; s/session_id=1/session_id=${
 echo "--- 주문 단계 정합성 (위반 수, 확정 주문과 좌석 재고 대응)"
 { echo "SET @SID = ${SESSION_ID};"; cat perf/open-sale/verify.sql; } \
     | compose exec -T mysql sh -c 'mysql -uroot -p"$MYSQL_ROOT_PASSWORD" -t reservation_db 2>/dev/null' | tee "$OUT/verify-orders.txt"
-# 위반 수가 0이 아니거나 검사가 돌지 않았으면 실패로 끝낸다
+# 위반 수가 0이 아니거나 검사가 돌지 않았으면 실패로 끝낸다. n은 verify.sql의 검사 행 수다(좌석 재고 5, 주문 4)
 SEAT_VIOLATIONS="$(sed "s/session_id = 1/session_id = ${SESSION_ID}/g; s/session_id=1/session_id=${SESSION_ID}/g" perf/seat-hold/verify.sql \
-    | compose exec -T mysql sh -c 'mysql -uroot -p"$MYSQL_ROOT_PASSWORD" -N reservation_db 2>/dev/null' | awk -F'\t' '{s+=$NF; n++} END{if (n==4) print s; else print "ERR"}')"
+    | compose exec -T mysql sh -c 'mysql -uroot -p"$MYSQL_ROOT_PASSWORD" -N reservation_db 2>/dev/null' | awk -F'\t' '{s+=$NF; n++} END{if (n==5) print s; else print "ERR"}')"
 ORDER_VIOLATIONS="$({ echo "SET @SID = ${SESSION_ID};"; cat perf/open-sale/verify.sql; } \
     | compose exec -T mysql sh -c 'mysql -uroot -p"$MYSQL_ROOT_PASSWORD" -N reservation_db 2>/dev/null' | awk -F'\t' '{s+=$NF; n++} END{if (n==4) print s; else print "ERR"}')"
 echo "SELECT status, COUNT(*) AS n FROM seat_inventory WHERE session_id=${SESSION_ID} GROUP BY status;
