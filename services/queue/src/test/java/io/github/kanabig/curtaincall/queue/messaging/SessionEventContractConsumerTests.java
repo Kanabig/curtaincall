@@ -12,7 +12,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ObjectNode;
 
-/** event.session의 performanceId·venueId를 읽지 않는다. 두 필드는 KOPIS를 지울 때 버전을 올리지 않고 뺀다. */
+/** 지금 발행하는 event.session에는 performanceId·venueId가 없다. compaction 토픽에 남은 옛 레코드에는 있어 있어도 결과가 같아야 한다. */
 class SessionEventContractConsumerTests {
 
     private final ObjectMapper mapper = new ObjectMapper();
@@ -20,25 +20,25 @@ class SessionEventContractConsumerTests {
 
     @ParameterizedTest
     @ValueSource(strings = {"SessionCreated", "SessionUpdated", "SessionClosing", "SessionClosed"})
-    @DisplayName("performanceId·venueId가 없어도 결과가 같다")
+    @DisplayName("performanceId·venueId가 있는 옛 레코드도 결과가 같다")
     void ignoresPerformanceFields(String golden) {
         String original = EventContract.golden(golden);
-        ObjectNode stripped = (ObjectNode) mapper.readTree(original);
-        ObjectNode payload = (ObjectNode) stripped.get("payload");
-        assertThat(payload.remove("performanceId")).isNotNull();
-        assertThat(payload.remove("venueId")).isNotNull();
+        ObjectNode old = (ObjectNode) mapper.readTree(original);
+        ObjectNode payload = (ObjectNode) old.get("payload");
+        payload.put("performanceId", 7);
+        payload.put("venueId", "FC000123-01");
 
-        assertThat(listener.parse(stripped.toString())).isEqualTo(listener.parse(original));
+        assertThat(listener.parse(old.toString())).isEqualTo(listener.parse(original));
     }
 
     @Test
     @DisplayName("좌석 템플릿 회차의 SessionCreated로 conf를 만든다")
     void readsTemplateSession() {
-        SessionConf conf = listener.parse(EventContract.golden("SessionCreatedFromTemplate"));
+        SessionConf conf = listener.parse(EventContract.golden("SessionCreated"));
 
         assertThat(conf.type()).isEqualTo(Type.UPSERT);
         assertThat(conf.sessionId()).isEqualTo(101);
-        assertThat(conf.admissionPerSecond()).isEqualTo(10);
-        assertThat(conf.maxActiveUsers()).isEqualTo(100);
+        assertThat(conf.admissionPerSecond()).isEqualTo(200);
+        assertThat(conf.maxActiveUsers()).isEqualTo(5000);
     }
 }

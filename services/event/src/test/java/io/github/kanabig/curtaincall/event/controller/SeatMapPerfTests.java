@@ -1,6 +1,7 @@
 package io.github.kanabig.curtaincall.event.controller;
 
 import io.github.kanabig.curtaincall.event.EventIntegrationTest;
+import io.github.kanabig.curtaincall.event.service.LayoutTemplateService;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -8,7 +9,7 @@ import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Arrays;
-import java.util.Map;
+import java.util.UUID;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.slf4j.Logger;
@@ -22,6 +23,7 @@ import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
+import tools.jackson.databind.JsonNode;
 
 /**
  * [EVT-10] 1만 석 좌석 배치도의 응답 크기와 시간. 기본 빌드에서는 빠지고 다음 명령으로 돌린다.
@@ -34,11 +36,7 @@ import org.springframework.http.MediaType;
 @AutoConfigureTestRestTemplate
 @SpringBootTest(
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-        properties = {
-            "curtaincall.kopis.scheduler.enabled=false",
-            "curtaincall.kopis.bootstrap=false",
-            "curtaincall.outbox.relay.auto-start=false"
-        })
+        properties = {"curtaincall.outbox.relay.auto-start=false"})
 class SeatMapPerfTests extends EventIntegrationTest {
 
     private static final Logger log = LoggerFactory.getLogger(SeatMapPerfTests.class);
@@ -50,34 +48,29 @@ class SeatMapPerfTests extends EventIntegrationTest {
     @Autowired
     TestRestTemplate rest;
 
+    @Autowired
+    LayoutTemplateService templates;
+
     @Test
     void measureTenThousandSeats() throws Exception {
-        jdbc.update(
-                "INSERT INTO hall (mt13id, mt10id, name, seat_scale, disabled_seat_scale) VALUES ('H-10K', 'F1', 'h', 10000, 100)");
-        jdbc.update(
-                "INSERT INTO performance (mt20id, name, mt10id, mt13id, start_date, end_date, detail_status, created_at, updated_at)"
-                        + " VALUES ('PF1', 'p', 'F1', 'H-10K', '2026-12-01', '2026-12-31', 'DONE', NOW(6), NOW(6))");
+        // 테이블을 비운 뒤라 기동 때 만든 템플릿을 다시 만든다
+        templates.afterSingletonsInstantiated();
         HttpHeaders admin = new HttpHeaders();
         admin.setContentType(MediaType.APPLICATION_JSON);
         admin.set("X-User-Role", "ADMIN");
-        rest.exchange(
-                "/api/v1/admin/performances",
-                HttpMethod.POST,
-                new HttpEntity<>(Map.of("kopisId", "PF1"), admin),
-                String.class);
+        admin.set("Idempotency-Key", UUID.randomUUID().toString());
         Instant open = Instant.now().plus(Duration.ofDays(1));
-        String session = "{\"startAt\":\"" + open.plus(Duration.ofDays(7)) + "\",\"saleOpenAt\":\"" + open
-                + "\",\"prices\":[{\"grade\":\"VIP\",\"price\":150000},{\"grade\":\"R\",\"price\":120000},"
-                + "{\"grade\":\"S\",\"price\":90000},{\"grade\":\"A\",\"price\":60000}],"
+        String session = "{\"layoutKey\":\"PERF10K@1\",\"startAt\":\"" + open.plus(Duration.ofDays(7))
+                + "\",\"saleOpenAt\":\"" + open + "\",\"prices\":[{\"grade\":\"전석\",\"price\":90000}],"
                 + "\"admissionPerSecond\":50,\"maxActiveUsers\":500}";
-        rest.exchange(
-                "/api/v1/admin/performances/1/sessions",
-                HttpMethod.POST,
-                new HttpEntity<>(session, admin),
-                String.class);
+        long id = rest.exchange(
+                        "/api/v1/admin/sessions", HttpMethod.POST, new HttpEntity<>(session, admin), JsonNode.class)
+                .getBody()
+                .get("sessionId")
+                .asLong();
 
         HttpClient client = HttpClient.newHttpClient();
-        URI uri = URI.create("http://localhost:" + port + "/api/v1/sessions/1/seat-map");
+        URI uri = URI.create("http://localhost:" + port + "/api/v1/sessions/" + id + "/seat-map");
         long start = System.nanoTime();
         HttpResponse<byte[]> cold =
                 client.send(HttpRequest.newBuilder(uri).build(), HttpResponse.BodyHandlers.ofByteArray());

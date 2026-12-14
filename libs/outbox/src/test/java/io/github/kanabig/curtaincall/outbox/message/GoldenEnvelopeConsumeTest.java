@@ -55,7 +55,6 @@ class GoldenEnvelopeConsumeTest {
         switch (name) {
             case "SessionCreated", "SessionUpdated", "SessionSuspended" -> {
                 assertThat(p.get("sessionId").isIntegralNumber()).isTrue();
-                assertThat(p.get("venueId").isTextual()).isTrue();
                 assertThat(p.get("admissionPerSecond").isInt()).isTrue();
                 assertThat(p.get("maxActiveUsers").isInt()).isTrue();
                 assertThat(p.get("prices").isArray()).isTrue();

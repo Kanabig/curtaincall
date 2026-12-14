@@ -107,7 +107,6 @@ wait_order() { # wait_order 주문 토큰 기대상태(정규식) [초]
     echo "$s"; return 1
 }
 
-
 # 사용자별 속도 제한(초당 10, 버스트 20)에 걸리지 않도록 호출 사이에 간격을 둔다(PROBE_GAP초)
 probe() { # probe 횟수 METHOD PATH 토큰 파일 → 파일에 "상태코드 초"를 한 줄씩 남긴다
     local n="$1" f="$5" code
@@ -144,7 +143,6 @@ new_buyer() { # new_buyer 회차 번호 → "access토큰 입장토큰"(1인 4�
     echo "$t $(enter_token "$1" "$t")"
 }
 
-sql_event() { compose exec -T mysql sh -c "mysql -uroot -p\"\$MYSQL_ROOT_PASSWORD\" --default-character-set=utf8mb4 -N event_db -e \"$1\" 2>/dev/null" | tr -d '\r'; }
 
 metric() { # metric 서비스 포트 정규식 → 일치하는 줄(없으면 빈 문자열)
     compose exec -T "$1" curl -s "http://localhost:$2/actuator/prometheus" | grep -E "$3" || true
@@ -155,7 +153,6 @@ restore_all() {
     compose start redis > /dev/null 2>&1 || true
     local pg; pg="http://localhost:${MOCK_PG_HOST_PORT:-$(grep -s '^MOCK_PG_HOST_PORT=' .env | cut -d= -f2)}"
     curl -s -X DELETE "$pg/pg/admin/faults" > /dev/null 2>&1 || true
-    compose exec -T kopis-stub python -c "import urllib.request;urllib.request.urlopen('http://localhost:9000/__mode/ok')" > /dev/null 2>&1 || true
 }
 
 # 판정은 파일로 남긴다. run.sh는 이 파일이 PASS가 아니면(없는 경우 포함) 실패로 끝낸다
@@ -163,7 +160,7 @@ exit_status() {
     if [ "${FAILED:-0}" = 0 ]; then echo PASS > "$OUT/verdict"; say "PASS"; else echo FAIL > "$OUT/verdict"; say "FAIL"; return 1; fi
 }
 
-# ---- 시나리오. 순서: dlt → redis → pg → kopis. 기대와 판정 기준은 각 시나리오 머리말에 있다 ----
+# ---- 시나리오. 순서: dlt → redis → pg. 기대와 판정 기준은 각 시나리오 머리말에 있다 ----
 
 # 기대: event.session 불량 메시지가 소비자별 DLT(.queue.DLT, .reservation.DLT)에 쌓이고 DLT 발행 실패 로그가 없다.
 # 기존 버그(reservation에 event.session DLT 미선언)는 토픽 목록·발행 실패 로그에 남는다. 수정 전 커밋에서 같은 스크립트를 돌리면 FAIL이어야 한다.
@@ -372,63 +369,3 @@ scenario_pg() {
     exit_status
 }
 
-# 기대: KOPIS가 5xx·깨진 XML·타임아웃이어도 동기화 실행이 끝까지 기록되고(RUNNING에 머물지 않음), 5xx·타임아웃은 FAILED와 error, 깨진 XML은
-# FAILED·PARTIAL 또는 parse_failures>0이며 호출 수(calls)가 장부에 남는다. 공연 수는 그대로, 회차 조회 200, 대기열·점유·결제 요청이 정상이다.
-# 단독 실행도 되도록 전체 스택을 띄운다(override로 event가 스텁을 본다).
-# 복구(ok) 뒤 동기화가 다시 SUCCESS 또는 PARTIAL로 끝나고 공연 수가 줄지 않는다. 읽기 타임아웃 3초(override)와 재시도를 감안해 실행당 최대 90초 기다린다.
-scenario_kopis() {
-    FAILED=0
-    COMPOSE_FILES=(-f compose.yml -f perf/fault/kopis-override.yml)
-    compose up -d --build --wait  # event만이 아니라 gateway·예매 경로 서비스도 필요하다(단독 실행 대비)
-    local admin sid a ta before mode row o seat=0
-    admin=$(admin_login)
-    stub() { compose exec -T kopis-stub python -c "import urllib.request;print(urllib.request.urlopen('http://localhost:9000/__mode/$1').read().decode())"; }
-    count_runs() { sql_event "SELECT COUNT(*) FROM kopis_sync_run"; }
-    count_perf() { sql_event "SELECT COUNT(*) FROM performance"; }
-    run_sync() { # run_sync 대기초 → 끝난 마지막 실행 행(status calls parse_failures error). 시작·종료가 확인되지 않으면 비운다
-        local c0 i status; c0=$(count_runs)
-        api POST /api/v1/admin/kopis/sync "$admin" "" > /dev/null
-        [ "$(last_code)" = 202 ] || return 0
-        for i in $(seq 1 "$1"); do
-            if [ "$(count_runs)" -gt "${c0:-0}" ]; then
-                status=$(sql_event "SELECT status FROM kopis_sync_run ORDER BY id DESC LIMIT 1")
-                [ -n "$status" ] && [ "$status" != RUNNING ] && break
-            fi
-            sleep 1
-        done
-        [ -n "${status:-}" ] && [ "$status" != RUNNING ] && sql_event "SELECT status, calls, parse_failures, IFNULL(error, '') FROM kopis_sync_run ORDER BY id DESC LIMIT 1"
-    }
-    stub ok > /dev/null
-    say "정상 동기화로 기준 데이터 적재"
-    row=$(run_sync 90)
-    check_re "정상 동기화가 끝났다" '^(SUCCESS|PARTIAL)' "$row"
-    before=$(count_perf)
-    check_re "기준 공연 수" '^[1-9][0-9]*$' "$before"
-    sid=$(make_session 15); wait_open 15
-    check_re "회차 ID" '^[0-9]+$' "$sid"
-    a=$(signup_login "fault-kopis-$$@example.com")
-    check_re "준비: 회차·사용자" '^.+$' "$sid$a"
-    local seats; read -ra seats <<< "$(seat_ids "$sid" 3)"
-    check "준비: 좌석 ID 수" 3 "${#seats[@]}"
-    for mode in 5xx broken timeout; do
-        say "KOPIS $mode"; stub "$mode" > /dev/null
-        row=$(run_sync 90); echo "$mode: $row" | tee -a "$OUT/sync-runs.txt"
-        case "$mode" in
-            broken) check_re "동기화 실행 결과($mode)" '^(FAILED|PARTIAL)|^[A-Z]+[[:space:]]+[0-9]+[[:space:]]+[1-9]' "$row" ;;
-            *) check_re "동기화가 FAILED로 끝나고 error가 남았다($mode)" '^FAILED[[:space:]]+[0-9]+[[:space:]]+[0-9]+[[:space:]]+.+' "$row" ;;
-        esac
-        check_re "호출 수가 장부에 남았다($mode)" '^[A-Z]+[[:space:]]+[1-9]' "$row"
-        check "공연 수 유지($mode)" "$before" "$(count_perf)"
-        check "회차 조회 200($mode)" 200 "$(curl -s -o /dev/null -w '%{http_code}' "$gw/api/v1/sessions/$sid")"
-        ta=$(enter_token "$sid" "$a")
-        check_re "대기열·입장 정상($mode)" '^.+$' "$ta"
-        o=$(purchase "$sid" "$a" "$ta" "${seats[$seat]}"); seat=$((seat + 1))
-        [ -n "$o" ] && [[ "$o" != *:* ]] && ok "점유·주문·결제 요청 정상($mode)" || bad "예매 경로 실패($mode): $o"
-    done
-    say "복구"
-    stub ok > /dev/null
-    row=$(run_sync 90)
-    check_re "복구 뒤 동기화가 끝났다" '^(SUCCESS|PARTIAL)' "$row"
-    [ "$(count_perf)" -ge "$before" ] && ok "복구 뒤 공연 수 $(count_perf) >= $before" || bad "복구 뒤 공연 수가 줄었다: $before → $(count_perf)"
-    exit_status
-}

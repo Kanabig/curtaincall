@@ -24,7 +24,7 @@ public class LayoutQueryService {
         this.seats = seats;
     }
 
-    /** 공연장 배치(등급 없음)는 템플릿이 아니라 LAYOUT_NOT_FOUND다. */
+    /** 없는 키는 LAYOUT_NOT_FOUND다. */
     public LayoutView get(String key) {
         List<SectionCount> counts = seats.countTemplateSections(key);
         // DB 비교는 대소문자를 가리지 않으므로 저장한 키와 글자까지 같은지 본다

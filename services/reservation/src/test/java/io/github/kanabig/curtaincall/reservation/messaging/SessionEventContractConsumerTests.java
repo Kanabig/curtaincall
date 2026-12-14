@@ -20,7 +20,7 @@ import org.springframework.kafka.core.KafkaTemplate;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ObjectNode;
 
-/** event.session의 performanceId·venueId를 읽지 않는다. 두 필드는 KOPIS를 지울 때 버전을 올리지 않고 뺀다. */
+/** 지금 발행하는 event.session에는 performanceId·venueId가 없다. compaction 토픽에 남은 옛 레코드에는 있어 있어도 결과가 같아야 한다. */
 @SpringBootTest(
         properties = {
             "spring.kafka.listener.auto-startup=true",
@@ -31,8 +31,8 @@ import tools.jackson.databind.node.ObjectNode;
         })
 class SessionEventContractConsumerTests extends InventoryIntegrationTest {
 
-    private static final long WITH_FIELDS = 701;
-    private static final long WITHOUT_FIELDS = 702;
+    private static final long OLD_RECORD = 701;
+    private static final long CURRENT = 702;
 
     @Autowired
     KafkaTemplate<String, String> kafka;
@@ -44,14 +44,14 @@ class SessionEventContractConsumerTests extends InventoryIntegrationTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"SessionCreated", "SessionUpdated", "SessionClosing", "SessionClosed"})
-    @DisplayName("performanceId·venueId가 없어도 같은 상태 행이 남는다")
+    @DisplayName("performanceId·venueId가 있는 옛 레코드도 같은 상태 행이 남는다")
     void ignoresPerformanceFields(String golden) throws Exception {
-        send(golden, WITH_FIELDS, false);
-        send(golden, WITHOUT_FIELDS, true);
+        send(golden, OLD_RECORD, true);
+        send(golden, CURRENT, false);
 
         await().atMost(Duration.ofSeconds(20))
                 .untilAsserted(() -> assertThat(rows()).isEqualTo(2));
-        assertThat(row(WITHOUT_FIELDS)).isEqualTo(row(WITH_FIELDS));
+        assertThat(row(OLD_RECORD)).isEqualTo(row(CURRENT));
     }
 
     @Test
@@ -59,7 +59,7 @@ class SessionEventContractConsumerTests extends InventoryIntegrationTest {
     void templateSessionBecomesReady() throws Exception {
         when(eventClient.fetchSeatMap(101)).thenReturn(seatMap(70));
 
-        kafka.send("event.session", "101", EventContract.golden("SessionCreatedFromTemplate"))
+        kafka.send("event.session", "101", EventContract.golden("SessionCreated"))
                 .get();
         await().atMost(Duration.ofSeconds(20))
                 .untilAsserted(() -> assertThat(rows()).isEqualTo(1));
@@ -69,15 +69,15 @@ class SessionEventContractConsumerTests extends InventoryIntegrationTest {
         assertThat(inventoryCount(101)).isEqualTo(70);
     }
 
-    private void send(String golden, long sessionId, boolean strip) throws Exception {
+    private void send(String golden, long sessionId, boolean oldRecord) throws Exception {
         ObjectNode envelope = (ObjectNode) mapper.readTree(EventContract.golden(golden));
         envelope.put("eventId", UUID.randomUUID().toString());
         envelope.put("aggregateId", String.valueOf(sessionId));
         ObjectNode payload = (ObjectNode) envelope.get("payload");
         payload.put("sessionId", sessionId);
-        if (strip) {
-            assertThat(payload.remove("performanceId")).isNotNull();
-            assertThat(payload.remove("venueId")).isNotNull();
+        if (oldRecord) {
+            payload.put("performanceId", 7);
+            payload.put("venueId", "FC000123-01");
         }
         kafka.send("event.session", String.valueOf(sessionId), envelope.toString())
                 .get();

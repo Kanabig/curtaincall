@@ -4,7 +4,7 @@
 
 - 1만 명이 동시에 들어오는 판매 오픈을 Redis 대기열과 입장 토큰으로 받는다
 - 좌석 점유는 MySQL 조건부 UPDATE로 처리하고, 부하 중 초과 판매 0을 검증한다
-- 결제는 오케스트레이션 Saga와 Outbox로 묶고, PG·Redis·외부 API 장애가 예매 경로로 번지지 않게 격리한다
+- 결제는 오케스트레이션 Saga와 Outbox로 묶고, PG·Redis 장애가 예매 경로로 번지지 않게 격리한다
 
 서비스는 gateway, user, event, queue, reservation, payment로 나뉘고 서비스마다 DB 스키마를 따로 쓴다. 결제는 가짜 PG(mock-pg)와 연동한다. 예매 메일을 보내는 notification과 자연어 검색 변환 search-assist는 v1.0.0까지의 기능이고 이후 제거했다.
 
@@ -40,9 +40,7 @@ docker compose up -d --build --wait
 
 - 브라우저에서 http://localhost:5173 을 연다.
 - 서비스 지표는 Grafana(http://localhost:3000, admin / `.env`의 `GRAFANA_ADMIN_PASSWORD`)의 "서비스 공통 지표" 대시보드에서 본다.
-- KOPIS API 키 없이 뜬다. 키가 없으면 KOPIS 호출 대신 저장한 응답 파일(fixture)을 읽는다. 단 키가 없으면 공연이 DB에 들어가지 않는다. 저장소의 샘플 공연 3건을 넣으려면 `.env`에 `KOPIS_BOOTSTRAP=true`를 두고 띄운다.
-- 다른 공연으로 시험하려면 응답 파일을 저장하고 `KOPIS_FIXTURE_DIR`로 지정한다. 저장은 `KOPIS_API_KEY=... scripts/kopis-save.sh <디렉터리>`(호출 수 상한 `MAX_CALLS` 기본 50, 이미 받은 파일은 건너뜀. KOPIS 하루 100회 한도에서 event의 호출 장부와 별개로 센다. GNU date 필요). 디렉터리를 컨테이너에 마운트하고 그 컨테이너 안 경로를 `KOPIS_FIXTURE_DIR`에 쓴다. 저장한 응답에는 KOPIS 출처 표기 의무가 따른다.
-- 화면 E2E는 `E2E` 워크플로가 키 없는 기본값으로 돌린다. 로컬 실행은 `frontend/README.md`를 본다.
+- 화면 E2E는 `E2E` 워크플로가 `.env.example` 기본값으로 돌린다. 로컬 실행은 `frontend/README.md`를 본다.
 - 빌드 없이 띄우려면 `.env`에 `IMAGE_REGISTRY=ghcr.io/kanabig/curtaincall`, `IMAGE_TAG=latest`를 넣고 `docker compose up -d --no-build --wait`.
 
 ## 시연 스택
@@ -86,10 +84,9 @@ scripts/dlt-replay.sh -n 5 reservation payment.payment.DLT   # 주문이 REFUNDE
 
 소비자가 `processed_event`로 중복을 건너뛰므로 같은 메시지를 두 번 다시 넣어도 환불은 한 번만 반영된다.
 
-## 데이터 출처
+## 데이터
 
-- 공연·공연장 정보: (재)예술경영지원센터 공연예술통합전산망(www.kopis.or.kr)
-- 좌석 배치, 등급·가격, 회차, 판매 오픈 시각은 객석 수를 기준으로 만든 시연용 데이터다.
+좌석 배치와 등급은 설정의 좌석 템플릿으로, 가격·회차·판매 오픈 시각은 라운드 설정으로 만든 시연용 데이터다.
 
 ## 알려진 한계
 

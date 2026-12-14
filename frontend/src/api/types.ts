@@ -1,7 +1,4 @@
-export type PerformanceState = 'UPCOMING' | 'ONGOING' | 'ENDED'
 export type SaleState = 'SCHEDULED' | 'ON_SALE' | 'SUSPENDED' | 'CLOSED'
-
-export type Category = 'CHILD' | 'VISIT' | 'LICENSE' | 'CREATIVE' | 'DAEHAKRO' | 'FESTIVAL'
 
 export interface PriceItem {
   grade: string
@@ -16,50 +13,6 @@ export interface SessionItem {
   prices: PriceItem[]
   admissionPerSecond: number
   maxActiveUsers: number
-}
-
-export interface SessionDetail extends SessionItem {
-  performanceId: number
-}
-
-export interface PerformanceDetail {
-  id: number
-  name: string
-  genre: string | null
-  area: string | null
-  state: PerformanceState
-  startDate: string
-  endDate: string
-  openRun: boolean
-  facilityName: string | null
-  poster: string | null
-  runtime: string | null
-  age: string | null
-  priceGuidance: string | null
-  dateGuidance: string | null
-  /** 회차 등록 때 가격을 받아야 하는 등급. 안내문을 읽지 못한 공연은 빈 목록 */
-  grades: string[]
-  sessions: SessionItem[]
-  cast: string | null
-  producer: string | null
-  introImages: string[]
-  categories: Category[]
-  venue: VenueInfo | null
-}
-
-/** 공연장 시설. 확인되지 않은 항목은 null */
-export interface VenueInfo {
-  phone: string | null
-  website: string | null
-  parkingLot: boolean | null
-  accessibility: { elevator: boolean | null; parking: boolean | null; restroom: boolean | null; ramp: boolean | null } | null
-  amenities: {
-    cafe: boolean | null
-    restaurant: boolean | null
-    store: boolean | null
-    playroom: boolean | null
-    nursingRoom: boolean | null
-  } | null
 }
 
 export interface TokenResponse {

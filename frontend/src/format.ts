@@ -1,11 +1,5 @@
-import type { PerformanceState, SaleState } from './api/types'
+import type { SaleState } from './api/types'
 import type { Tone } from './components/ui'
-
-export const STATE_LABEL: Record<PerformanceState, string> = {
-  UPCOMING: '공연예정',
-  ONGOING: '공연중',
-  ENDED: '공연완료',
-}
 
 export const SALE_LABEL: Record<SaleState, string> = {
   SCHEDULED: '판매 예정',

@@ -45,5 +45,5 @@ perf/open-sale/results*/
 perf/saga-convergence/results*/
 perf/fault/results/
 
-# 시연 스택이 읽는 KOPIS 응답 저장 디렉터리
+# 로컬 시연 데이터
 /demo/
