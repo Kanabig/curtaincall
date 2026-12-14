@@ -29,13 +29,15 @@ public class ConditionalUpdateSeatHoldStrategy implements SeatHoldStrategy {
     private final SeatHoldRepository repository;
     private final HoldProperties properties;
     private final TransactionTemplate tx;
+    private final SessionFence fence;
     private final Clock clock = Clock.systemUTC();
 
     public ConditionalUpdateSeatHoldStrategy(
-            SeatHoldRepository repository, HoldProperties properties, TransactionTemplate tx) {
+            SeatHoldRepository repository, HoldProperties properties, TransactionTemplate tx, SessionFence fence) {
         this.repository = repository;
         this.properties = properties;
         this.tx = tx;
+        this.fence = fence;
     }
 
     @Override
@@ -43,6 +45,8 @@ public class ConditionalUpdateSeatHoldStrategy implements SeatHoldStrategy {
         // 사전 확인: 이미 유효 점유·판매된 좌석이 있으면 한도 행을 쓰지 않고 바로 거절한다. 최적화일 뿐이고 최종 판정은 아래 조건부 UPDATE가 한다
         List<Long> taken = repository.findUnavailable(sessionId, seatIds, clock.instant());
         if (!taken.isEmpty()) {
+            // 닫힌 회차는 좌석 사정과 상관없이 같은 오류를 준다
+            fence.requireOpen(sessionId);
             throw conflict(sessionId, seatIds, taken);
         }
         repository.ensureQuotaRow(userId, sessionId);
@@ -55,8 +59,11 @@ public class ConditionalUpdateSeatHoldStrategy implements SeatHoldStrategy {
     }
 
     private SeatHold doHold(long sessionId, long userId, List<Long> seatIds) {
-        // 이 트랜잭션의 첫 문장이어야 한다. 이후의 일관된 읽기(스냅샷)가 락을 얻은 뒤에 만들어져 같은 사용자의 앞선 점유가 보인다
-        repository.lockQuotaRow(userId, sessionId);
+        // 잠금 읽기 두 문장이 먼저여야 한다. 이후의 일관된 읽기(스냅샷)가 락을 얻은 뒤에 만들어져 같은 사용자의 앞선 점유가 보인다
+        fence.requireOpen(sessionId);
+        if (!repository.lockQuotaRow(userId, sessionId)) {
+            throw new BusinessException(ReservationErrorCode.SESSION_NOT_ON_SALE, "회차 재고가 방금 준비됐다. 다시 시도한다");
+        }
         Instant now = clock.instant();
         int owned = repository.countOwned(sessionId, userId, now);
         if (owned + seatIds.size() > properties.purchaseLimit()) {

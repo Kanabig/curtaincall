@@ -14,6 +14,7 @@ import io.github.kanabig.curtaincall.reservation.repository.OrderSeatRepository;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -33,6 +34,7 @@ public class OrderService {
     private final OrderEvents events;
     private final IdempotentRequests idempotency;
     private final OrderProperties properties;
+    private final SessionFence fence;
     private final Clock clock;
 
     public OrderService(
@@ -41,13 +43,15 @@ public class OrderService {
             OrderEvents events,
             IdempotentRequests idempotency,
             OrderProperties properties,
-            Clock clock) {
+            Clock clock,
+            SessionFence fence) {
         this.orders = orders;
         this.seats = seats;
         this.events = events;
         this.idempotency = idempotency;
         this.properties = properties;
         this.clock = clock;
+        this.fence = fence;
     }
 
     public OrderResponse createOrder(long userId, Long entrySessionId, String idempotencyKey, String holdId) {
@@ -88,6 +92,8 @@ public class OrderService {
     }
 
     private OrderResponse create(long userId, Long entrySessionId, String holdId) {
+        // 주문의 회차는 입장 토큰의 회차와 같아야 하므로(아래 검사) 좌석을 읽기 전에 그 회차를 잠근다. 토큰이 없으면 아래에서 거절한다
+        SessionFence.Gate session = lockEntrySession(entrySessionId);
         List<HeldSeat> held = seats.lockByHold(holdId);
         // 좌석 락을 잡은 뒤에 확인해야 앞선 트랜잭션이 커밋한 주문이 보인다(잠금 읽기 전에 읽으면 RR 읽기 뷰가 먼저 잡힌다)
         if (orders.existsByHold(holdId)) {
@@ -100,6 +106,7 @@ public class OrderService {
             throw new BusinessException(ReservationErrorCode.HOLD_NOT_FOUND);
         }
         EntrySession.require(entrySessionId, held.get(0).sessionId());
+        session.requireOpen();
         Instant now = clock.instant();
         Instant expiresAt = earliestExpiry(held);
         if (!expiresAt.isAfter(now)) {
@@ -127,11 +134,13 @@ public class OrderService {
     }
 
     private PaymentStartedResponse beginPayment(long userId, Long entrySessionId, String orderId, String cardToken) {
+        SessionFence.Gate session = lockEntrySession(entrySessionId);
         Order order = orders.lock(orderId).orElseThrow(OrderService::notFound);
         if (order.userId() != userId) {
             throw notFound();
         }
         EntrySession.require(entrySessionId, order.sessionId());
+        session.requireOpen();
         if (order.status() != OrderStatus.PENDING_PAYMENT) {
             throw new BusinessException(ReservationErrorCode.ORDER_NOT_PAYABLE);
         }
@@ -189,6 +198,11 @@ public class OrderService {
 
     private Instant minExpiry(Instant now) {
         return properties.paymentHoldExtension().isZero() ? null : now.plus(properties.paymentHoldExtension());
+    }
+
+    /** 토큰이 없으면 빈 상태를 돌려주고, 거절은 뒤의 {@link EntrySession#require}가 한다. */
+    private SessionFence.Gate lockEntrySession(Long entrySessionId) {
+        return entrySessionId == null ? new SessionFence.Gate(Optional.empty()) : fence.lock(entrySessionId);
     }
 
     private static Instant earliestExpiry(List<HeldSeat> held) {

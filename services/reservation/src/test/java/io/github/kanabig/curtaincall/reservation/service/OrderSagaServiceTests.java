@@ -1,11 +1,8 @@
 package io.github.kanabig.curtaincall.reservation.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import io.github.kanabig.curtaincall.common.web.error.BusinessException;
 import io.github.kanabig.curtaincall.reservation.OrderIntegrationTest;
-import io.github.kanabig.curtaincall.reservation.error.ReservationErrorCode;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.sql.Timestamp;
 import java.time.Instant;
@@ -54,29 +51,6 @@ class OrderSagaServiceTests extends OrderIntegrationTest {
         assertThat(payload.get("amount").asLong()).isEqualTo(220_000);
         assertThat(payload.get("seatIds")).hasSize(2);
         assertThat(orderService.get(USER, orderId).paymentStatus()).isEqualTo("APPROVED");
-    }
-
-    @Test
-    @DisplayName("판매 중지 뒤의 새 점유는 거절하고, 중지 전에 잡은 좌석은 주문·결제·확정된다")
-    void suspensionBlocksOnlyNewHolds() {
-        String heldBeforeSuspend = hold(USER, 1L, 2L).holdId();
-
-        inventoryService.suspend(SESSION, null);
-
-        assertThatThrownBy(() -> hold(USER + 1, 3L))
-                .isInstanceOfSatisfying(
-                        BusinessException.class,
-                        e -> assertThat(e.errorCode()).isEqualTo(ReservationErrorCode.SESSION_NOT_ON_SALE));
-        assertThat(seatsWithStatus("HELD")).isEqualTo(2);
-
-        String orderId = orderService
-                .createOrder(USER, SESSION, key(), heldBeforeSuspend)
-                .orderId();
-        orderService.startPayment(USER, SESSION, orderId, key(), "tok_approve");
-        approved(orderId);
-
-        assertThat(status(orderId)).isEqualTo("CONFIRMED");
-        assertThat(seatsWithStatus("SOLD")).isEqualTo(2);
     }
 
     @Test

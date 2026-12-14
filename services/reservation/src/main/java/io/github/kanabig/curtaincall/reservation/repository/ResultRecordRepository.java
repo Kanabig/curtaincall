@@ -68,26 +68,36 @@ public class ResultRecordRepository {
                 sessionId);
     }
 
-    /** 집계를 더한다. 처음 시각은 더 이른 쪽을 남긴다. */
-    public void addHoldStats(HoldStats delta) {
-        jdbc.update(
-                "INSERT INTO user_hold_stats (session_id, user_id, attempts, successes, conflicts, limit_exceeded,"
-                        + " first_attempt_at, first_success_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
-                        + " ON DUPLICATE KEY UPDATE attempts = attempts + VALUES(attempts),"
-                        + " successes = successes + VALUES(successes), conflicts = conflicts + VALUES(conflicts),"
-                        + " limit_exceeded = limit_exceeded + VALUES(limit_exceeded),"
-                        + " first_attempt_at = LEAST(first_attempt_at, VALUES(first_attempt_at)),"
-                        + " first_success_at = CASE WHEN first_success_at IS NULL THEN VALUES(first_success_at)"
-                        + " WHEN VALUES(first_success_at) IS NULL THEN first_success_at"
-                        + " ELSE LEAST(first_success_at, VALUES(first_success_at)) END",
-                delta.sessionId(),
-                delta.userId(),
-                delta.attempts(),
-                delta.successes(),
-                delta.conflicts(),
-                delta.limitExceeded(),
-                Timestamp.from(delta.firstAttemptAt()),
-                delta.firstSuccessAt() == null ? null : Timestamp.from(delta.firstSuccessAt()));
+    /**
+     * 집계를 더한다. 처음 시각은 더 이른 쪽을 남긴다. 회차가 판매 중이거나 닫히는 중일 때만 쓴다. 닫기가 끝났거나 지워진 회차에 늦게 도착한 집계가 행을 남기지 않게 한다.
+     *
+     * @return 쓰지 않았으면 false
+     */
+    public boolean addHoldStats(HoldStats delta) {
+        return jdbc.update(
+                        "INSERT INTO user_hold_stats (session_id, user_id, attempts, successes, conflicts, limit_exceeded,"
+                                + " first_attempt_at, first_success_at) SELECT session_id, ?, ?, ?, ?, ?, ?, ?"
+                                + " FROM session_stock WHERE session_id = ? AND status IN ('READY', 'CLOSING')"
+                                + " ON DUPLICATE KEY UPDATE"
+                                + " user_hold_stats.attempts = user_hold_stats.attempts + VALUES(attempts),"
+                                + " user_hold_stats.successes = user_hold_stats.successes + VALUES(successes),"
+                                + " user_hold_stats.conflicts = user_hold_stats.conflicts + VALUES(conflicts),"
+                                + " user_hold_stats.limit_exceeded = user_hold_stats.limit_exceeded + VALUES(limit_exceeded),"
+                                + " user_hold_stats.first_attempt_at ="
+                                + " LEAST(user_hold_stats.first_attempt_at, VALUES(first_attempt_at)),"
+                                + " user_hold_stats.first_success_at = CASE"
+                                + " WHEN user_hold_stats.first_success_at IS NULL THEN VALUES(first_success_at)"
+                                + " WHEN VALUES(first_success_at) IS NULL THEN user_hold_stats.first_success_at"
+                                + " ELSE LEAST(user_hold_stats.first_success_at, VALUES(first_success_at)) END",
+                        delta.userId(),
+                        delta.attempts(),
+                        delta.successes(),
+                        delta.conflicts(),
+                        delta.limitExceeded(),
+                        Timestamp.from(delta.firstAttemptAt()),
+                        delta.firstSuccessAt() == null ? null : Timestamp.from(delta.firstSuccessAt()),
+                        delta.sessionId())
+                > 0;
     }
 
     public List<HoldStats> holdStats(long sessionId) {

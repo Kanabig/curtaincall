@@ -1,7 +1,10 @@
 package io.github.kanabig.curtaincall.reservation.service;
 
+import io.github.kanabig.curtaincall.common.web.metrics.MetricNames;
 import io.github.kanabig.curtaincall.reservation.entity.HoldStats;
 import io.github.kanabig.curtaincall.reservation.repository.ResultRecordRepository;
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.MeterRegistry;
 import jakarta.annotation.PreDestroy;
 import java.time.Clock;
 import java.time.Instant;
@@ -25,7 +28,7 @@ public class HoldStatsRecorder {
 
     private record Key(long sessionId, long userId) {}
 
-    private static final class Counter {
+    private static final class Tally {
         int attempts;
         int successes;
         int conflicts;
@@ -38,10 +41,14 @@ public class HoldStatsRecorder {
 
     private final ResultRecordRepository repository;
     private final Clock clock = Clock.systemUTC();
-    private volatile Map<Key, Counter> buffer = new ConcurrentHashMap<>();
+    private final Counter dropped;
+    private volatile Map<Key, Tally> buffer = new ConcurrentHashMap<>();
 
-    public HoldStatsRecorder(ResultRecordRepository repository) {
+    public HoldStatsRecorder(ResultRecordRepository repository, MeterRegistry meterRegistry) {
         this.repository = repository;
+        this.dropped = Counter.builder(MetricNames.HOLD_STATS_DROPPED)
+                .description("닫기가 끝났거나 지워진 회차라서 버린 점유 집계 수")
+                .register(meterRegistry);
     }
 
     /** @param result 점유 결과: success, conflict, limit_exceeded, 그 밖은 시도로만 센다 */
@@ -49,7 +56,7 @@ public class HoldStatsRecorder {
         Instant now = clock.instant();
         Key key = new Key(sessionId, userId);
         while (true) {
-            Counter c = buffer.computeIfAbsent(key, k -> new Counter());
+            Tally c = buffer.computeIfAbsent(key, k -> new Tally());
             synchronized (c) {
                 if (c.drained) {
                     continue;
@@ -60,7 +67,7 @@ public class HoldStatsRecorder {
         }
     }
 
-    private static void apply(Counter c, String result, Instant now) {
+    private static void apply(Tally c, String result, Instant now) {
         c.attempts++;
         if (c.firstAttemptAt == null) {
             c.firstAttemptAt = now;
@@ -78,10 +85,13 @@ public class HoldStatsRecorder {
         }
     }
 
-    /** 모은 집계를 DB에 더한다. 실패한 항목은 버리지 않고 다음 주기로 넘긴다. */
+    /**
+     * 모은 집계를 DB에 더한다. 실패한 항목은 버리지 않고 다음 주기로 넘긴다. 스케줄러, 결과 조회, 닫기 판정이 부르므로 한 번에 하나만 돈다. 겹치면 뒤의 호출이 앞의 쓰기가 끝나기 전에
+     * 돌아간다.
+     */
     @Scheduled(fixedDelayString = "${curtaincall.hold.stats-flush-interval:2s}")
-    public void flush() {
-        Map<Key, Counter> drained = buffer;
+    public synchronized void flush() {
+        Map<Key, Tally> drained = buffer;
         buffer = new ConcurrentHashMap<>();
         List<HoldStats> failed = new ArrayList<>();
         drained.forEach((key, c) -> {
@@ -99,7 +109,10 @@ public class HoldStatsRecorder {
                         c.firstSuccessAt);
             }
             try {
-                repository.addHoldStats(delta);
+                if (!repository.addHoldStats(delta)) {
+                    dropped.increment();
+                    log.info("닫기가 끝난 회차의 점유 집계를 버린다: sessionId={}, userId={}", key.sessionId(), key.userId());
+                }
             } catch (RuntimeException e) {
                 log.warn("점유 집계를 반영하지 못했다. 다음 주기에 다시 한다: sessionId={}, userId={}", key.sessionId(), key.userId(), e);
                 failed.add(delta);
@@ -109,7 +122,7 @@ public class HoldStatsRecorder {
     }
 
     private void putBack(HoldStats d) {
-        Counter c = buffer.computeIfAbsent(new Key(d.sessionId(), d.userId()), k -> new Counter());
+        Tally c = buffer.computeIfAbsent(new Key(d.sessionId(), d.userId()), k -> new Tally());
         synchronized (c) {
             c.attempts += d.attempts();
             c.successes += d.successes();

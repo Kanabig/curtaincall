@@ -36,6 +36,9 @@ import org.springframework.transaction.support.TransactionTemplate;
 class SeatInventoryServiceTests extends InventoryIntegrationTest {
 
     @Autowired
+    SessionFence fence;
+
+    @Autowired
     SeatInventoryService service;
 
     @Autowired
@@ -93,7 +96,8 @@ class SeatInventoryServiceTests extends InventoryIntegrationTest {
         assertThat(jdbc.queryForObject("SELECT status FROM session_stock WHERE session_id = 5", String.class))
                 .isEqualTo("DELETING");
         assertThat(inventoryCount(5L)).isEqualTo(50);
-        assertThatThrownBy(() -> service.requireOnSale(5L)).isInstanceOf(BusinessException.class);
+        Boolean open = tx.execute(status -> fence.lock(5L).open());
+        assertThat(open).isFalse();
     }
 
     @Test

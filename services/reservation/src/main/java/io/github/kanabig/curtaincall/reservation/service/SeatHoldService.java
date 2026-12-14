@@ -17,7 +17,6 @@ import org.springframework.stereotype.Service;
 @Service
 public class SeatHoldService {
 
-    private final SeatInventoryService inventoryService;
     private final SeatHoldStrategy strategy;
     private final SeatHoldRepository repository;
     private final HoldProperties properties;
@@ -25,13 +24,11 @@ public class SeatHoldService {
     private final HoldStatsRecorder statsRecorder;
 
     public SeatHoldService(
-            SeatInventoryService inventoryService,
             SeatHoldStrategy strategy,
             SeatHoldRepository repository,
             HoldProperties properties,
             MeterRegistry meterRegistry,
             HoldStatsRecorder statsRecorder) {
-        this.inventoryService = inventoryService;
         this.strategy = strategy;
         this.repository = repository;
         this.properties = properties;
@@ -40,8 +37,6 @@ public class SeatHoldService {
     }
 
     public SeatHold hold(long sessionId, long userId, List<Long> requestedSeatIds) {
-        // 재고가 준비되지 않았거나 판매 중지된 회차는 가장 먼저 거절한다. 이미 잡은 점유의 주문·결제는 이 검사를 거치지 않는다
-        inventoryService.requireOnSale(sessionId);
         List<Long> seatIds = normalize(requestedSeatIds);
 
         long start = System.nanoTime();
@@ -51,16 +46,19 @@ public class SeatHoldService {
             result = "success";
             return hold;
         } catch (BusinessException e) {
-            result = resultOf(e);
+            // 판매 중이 아닌 회차의 요청은 점유 시도로 세지 않는다
+            result = e.errorCode() == ReservationErrorCode.SESSION_NOT_ON_SALE ? null : resultOf(e);
             throw e;
         } finally {
-            // 메모리 카운터만 올린다. DB 쓰기는 HoldStatsRecorder가 주기적으로 모아서 한다
-            statsRecorder.record(sessionId, userId, result);
-            Timer.builder(MetricNames.SEAT_HOLD)
-                    .tag(MetricNames.TAG_RESULT, result)
-                    .publishPercentileHistogram()
-                    .register(meterRegistry)
-                    .record(System.nanoTime() - start, TimeUnit.NANOSECONDS);
+            if (result != null) {
+                // 메모리 카운터만 올린다. DB 쓰기는 HoldStatsRecorder가 주기적으로 모아서 한다
+                statsRecorder.record(sessionId, userId, result);
+                Timer.builder(MetricNames.SEAT_HOLD)
+                        .tag(MetricNames.TAG_RESULT, result)
+                        .publishPercentileHistogram()
+                        .register(meterRegistry)
+                        .record(System.nanoTime() - start, TimeUnit.NANOSECONDS);
+            }
         }
     }
 

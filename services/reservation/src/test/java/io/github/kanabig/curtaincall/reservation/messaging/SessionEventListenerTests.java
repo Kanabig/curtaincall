@@ -199,6 +199,20 @@ class SessionEventListenerTests extends InventoryIntegrationTest {
                 .isTrue();
     }
 
+    @Test
+    @DisplayName("SessionClosing은 중지와 같이 닫힘을 남기고 closingVersion을 저장한다")
+    void closingKeepsVersion() throws Exception {
+        String closing = sessionSuspended(461L)
+                .replace("SessionSuspended", "SessionClosing")
+                .replace("\"startAt\"", "\"closingVersion\":9,\"startAt\"");
+        kafkaTemplate.send("event.session", "461", closing).get();
+        awaitMarker(499L);
+
+        assertThat(suspendedOf(461L)).isTrue();
+        assertThat(jdbc.queryForObject("SELECT closing_version FROM session_stock WHERE session_id = 461", Long.class))
+                .isEqualTo(9L);
+    }
+
     private static String withStatus(String envelope, String status) {
         // 끝의 "}}"를 떼고 payload 마지막 필드로 status를 붙인다
         return envelope.substring(0, envelope.length() - 2) + ",\"status\":\"" + status + "\"}}";

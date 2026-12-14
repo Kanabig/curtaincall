@@ -26,13 +26,15 @@ public class PessimisticLockSeatHoldStrategy implements SeatHoldStrategy {
     private final SeatHoldRepository repository;
     private final HoldProperties properties;
     private final TransactionTemplate tx;
+    private final SessionFence fence;
     private final Clock clock = Clock.systemUTC();
 
     public PessimisticLockSeatHoldStrategy(
-            SeatHoldRepository repository, HoldProperties properties, TransactionTemplate tx) {
+            SeatHoldRepository repository, HoldProperties properties, TransactionTemplate tx, SessionFence fence) {
         this.repository = repository;
         this.properties = properties;
         this.tx = tx;
+        this.fence = fence;
     }
 
     @Override
@@ -42,8 +44,11 @@ public class PessimisticLockSeatHoldStrategy implements SeatHoldStrategy {
     }
 
     private SeatHold doHold(long sessionId, long userId, List<Long> seatIds) {
-        // 이 트랜잭션의 첫 문장: 같은 사용자의 요청을 직렬화하고, 이후 읽기가 락 뒤의 상태를 보게 한다
-        repository.lockQuotaRow(userId, sessionId);
+        // 잠금 읽기 두 문장이 먼저여야 한다. 이후의 일관된 읽기(스냅샷)가 락을 얻은 뒤에 만들어져 같은 사용자의 앞선 점유가 보인다
+        fence.requireOpen(sessionId);
+        if (!repository.lockQuotaRow(userId, sessionId)) {
+            throw new BusinessException(ReservationErrorCode.SESSION_NOT_ON_SALE, "회차 재고가 방금 준비됐다. 다시 시도한다");
+        }
         Instant now = clock.instant();
         int owned = repository.countOwned(sessionId, userId, now);
         if (owned + seatIds.size() > properties.purchaseLimit()) {

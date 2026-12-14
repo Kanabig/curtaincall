@@ -3,8 +3,10 @@ package io.github.kanabig.curtaincall.reservation.config;
 import io.github.kanabig.curtaincall.common.web.metrics.MetricNames;
 import io.github.kanabig.curtaincall.reservation.repository.SeatInventoryRepository;
 import io.github.kanabig.curtaincall.reservation.repository.SessionCleanupRepository;
+import io.github.kanabig.curtaincall.reservation.repository.SessionCloseRepository;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.binder.MeterBinder;
+import java.time.Instant;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
@@ -26,6 +28,15 @@ public class StockMetricsConfig {
                     .description("가장 오래된 PENDING 회차의 대기 시간")
                     .register(registry);
         };
+    }
+
+    @Bean
+    MeterBinder stalledClosingMetrics(SessionCloseRepository repository, CleanupProperties properties) {
+        return registry -> Gauge.builder(
+                        MetricNames.SESSION_CLOSING_STALLED,
+                        () -> repository.countClosingSince(Instant.now().minus(properties.closingStall())))
+                .description("닫혔는데 진행 중인 일이 오래 끝나지 않는 회차 수")
+                .register(registry);
     }
 
     @Bean

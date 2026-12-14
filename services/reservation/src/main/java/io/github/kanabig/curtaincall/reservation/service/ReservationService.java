@@ -45,6 +45,7 @@ public class ReservationService {
     private final OrderEvents events;
     private final IdempotentRequests idempotency;
     private final Clock clock;
+    private final SessionFence fence;
 
     public ReservationService(
             OrderRepository orders,
@@ -52,13 +53,15 @@ public class ReservationService {
             SeatInventoryRepository inventory,
             OrderEvents events,
             IdempotentRequests idempotency,
-            Clock clock) {
+            Clock clock,
+            SessionFence fence) {
         this.orders = orders;
         this.reservations = reservations;
         this.inventory = inventory;
         this.events = events;
         this.idempotency = idempotency;
         this.clock = clock;
+        this.fence = fence;
     }
 
     public CancelResponse cancel(long userId, String reservationId, String idempotencyKey) {
@@ -94,13 +97,16 @@ public class ReservationService {
         if (found.userId() != userId) {
             throw notFound();
         }
-        // 잠금 순서는 Saga와 같다: 주문 → 예매 → 좌석
+        // 잠금 순서: 회차 → 주문 → 예매 → 좌석
+        SessionFence.Gate session = fence.lock(found.sessionId());
         Order order = orders.lock(found.orderId()).orElseThrow(ReservationService::notFound);
         Reservation reservation = reservations.lockByOrder(found.orderId()).orElseThrow(ReservationService::notFound);
         if (reservation.status() != ReservationStatus.CONFIRMED) {
             // 이미 환불 중이거나 끝났다. 다른 키로 다시 와도 명령을 또 보내지 않고 현재 상태를 돌려준다
             return new CancelResponse(reservationId, reservation.status());
         }
+        // 닫힌 회차에서는 새 환불을 시작하지 않는다
+        session.requireOpen();
         requireBeforeDeadline(reservation);
         if (!reservations.transition(reservationId, ReservationStatus.CONFIRMED, ReservationStatus.CANCEL_REQUESTED)) {
             throw new IllegalStateException("예매 상태가 바뀌었다: " + reservationId);
