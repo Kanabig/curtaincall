@@ -47,24 +47,18 @@ admin_login() {
     api POST /api/v1/auth/login "" "{\"email\":\"$email\",\"password\":\"$password\"}" | jq -r '.accessToken // empty'
 }
 
-# 판매 오픈이 $1초 뒤인 회차를 만들고 ID를 출력한다. fixture 공연(PF305720, 가격 등급 1층석)을 쓴다.
-# PF305718·PF305735는 객석 수가 없는 공연장이라 등록할 수 없어(HALL_NO_SEAT_SCALE 등) 쓰지 않는다. 등록이 거절되면 KOPIS 동기화를 한 번 돌리고 다시 시도한다.
-# 실패하면 아무것도 출력하지 않는다(호출한 쪽의 check가 잡는다).
+# 판매 오픈이 $1초 뒤인 70석 회차(좌석 템플릿 SMALL@1, 등급 1층석)를 만들고 ID를 출력한다.
+# 실패하면 stdout에는 아무것도 출력하지 않는다(호출한 쪽의 check가 잡는다).
 make_session() {
-    local open_in="${1:-20}" admin perf start open sid body
+    local open_in="${1:-20}" admin start open sid body
     admin=$(admin_login)
     [ -n "$admin" ] && [ "$admin" != null ] || return 0
-    perf=$(api POST /api/v1/admin/performances "$admin" '{"kopisId":"PF305720"}' | jq -r '.id // empty')
-    if [ -z "$perf" ]; then
-        api POST /api/v1/admin/kopis/sync "$admin" "" > /dev/null; sleep 20
-        perf=$(api POST /api/v1/admin/performances "$admin" '{"kopisId":"PF305720"}' | jq -r '.id // empty')
-    fi
-    [ -n "$perf" ] || return 0
     open=$(date -d "+${open_in} seconds" --iso-8601=seconds)
     start=$(date -d "+3 days" --iso-8601=seconds)
-    body=$(api POST "/api/v1/admin/performances/$perf/sessions" "$admin" \
-        "{\"startAt\":\"$start\",\"saleOpenAt\":\"$open\",\"prices\":[{\"grade\":\"1층석\",\"price\":10000}],\"admissionPerSecond\":50,\"maxActiveUsers\":300}")
-    sid=$(echo "$body" | jq -r '.sessionId // .id // empty')
+    body=$(api POST /api/v1/admin/sessions "$admin" \
+        "{\"layoutKey\":\"SMALL@1\",\"startAt\":\"$start\",\"saleOpenAt\":\"$open\",\"prices\":[{\"grade\":\"1층석\",\"price\":10000}],\"admissionPerSecond\":50,\"maxActiveUsers\":300}" \
+        "Idempotency-Key: $(cat /proc/sys/kernel/random/uuid)")
+    sid=$(echo "$body" | jq -r '.sessionId // empty')
     [ "$(last_code)" = 201 ] && echo "$sid" || echo "make_session 실패($(last_code)): $body" >&2
 }
 

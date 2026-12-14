@@ -13,7 +13,7 @@
 //   SESSION_ID      회차 ID
 //   OPEN_AT_MS      판매 오픈 시각(epoch ms). VU가 이때까지 기다린 뒤 진입한다
 //   ACCESS_SECRET, ENTRY_SECRET   서명 키(.env의 JWT_ACCESS_SECRET, JWT_ENTRY_SECRET)
-//   SEAT_BASE       첫 좌석 ID. 좌석은 100열 x 100석, 좌석 ID = SEAT_BASE + 열 * 100 + 번호 - 1 (perf/open-sale/seed-event.sql)
+//   SEAT_BASE       첫 좌석 ID. 좌석은 100열 x 100석, 좌석 ID = SEAT_BASE + 열 * 100 + 번호 - 1 (좌석 템플릿 PERF10K@1)
 //   [flow]  USERS(10000)  SPREAD_MS(1000, 진입 시각 분산)  THINK_MS(1500)  MAX_HOLD_ATTEMPTS(10)  MAX_WAIT_S(900)  PAY(1)
 //   [nfr7]  BOOK_RATE(50)  DURATION(60s)  POLLERS(0)  PAY(0)
 import http from 'k6/http';
