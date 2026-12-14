@@ -26,7 +26,7 @@ done
 shift $((OPTIND - 1))
 [ "$#" -eq 2 ] || { sed -n 2,14p "$0"; exit 2; }
 svc="$1" topic="$2"
-case "$svc" in reservation) port=8084 ;; payment) port=8085 ;; queue) port="" ;; *) echo "지원하지 않는 서비스: $svc" >&2; exit 2 ;; esac
+case "$svc" in event) port=8082 ;; reservation) port=8084 ;; payment) port=8085 ;; queue) port="" ;; *) echo "지원하지 않는 서비스: $svc" >&2; exit 2 ;; esac
 compose() { docker compose ${PROJECT:+-p "$PROJECT"} -f "$FILE" "$@"; }
 
 confirm() {
@@ -72,7 +72,7 @@ count=$(echo "$selected" | jq 'length')
 
 echo "다시 넣을 메시지 $count건 ($svc, $topic)"
 echo "$selected" | jq -r '
-    (["위치", "원래 토픽", "키(주문 id)", "실패 원인"] | @tsv),
+    (["위치", "원래 토픽", "키(주문·회차 id)", "실패 원인"] | @tsv),
     (.[] | ["\(.partition):\(.offset)", .originalTopic // "-", .key // "-", ((.exception // "-") | gsub("\n"; " ") | .[0:100])] | @tsv)' \
     | column -t -s $'\t'
 confirm
