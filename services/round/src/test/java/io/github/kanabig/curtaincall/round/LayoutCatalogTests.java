@@ -22,11 +22,25 @@ class LayoutCatalogTests {
     private static LayoutCatalog catalog(String gatewayUrl, Map<String, String> scaleSettings) {
         Map<String, String> source = new java.util.HashMap<>(scaleSettings);
         source.put("round.gateway-url", gatewayUrl);
+        source.putIfAbsent("round.scales.small.layout-key", "SMALL@1");
+        source.put("round.scales.medium.layout-key", "MEDIUM@1");
+        source.put("round.scales.large.layout-key", "LARGE@1");
         Binder binder = new Binder(new MapConfigurationPropertySource(source));
         RoundProperties properties = binder.bindOrCreate("round", RoundProperties.class);
         ScaleProperties scales = binder.bindOrCreate("round.scales", ScaleProperties.class);
         return new LayoutCatalog(
                 new GatewayClient(HttpClient.newHttpClient(), new ObjectMapper(), properties), properties, scales);
+    }
+
+    @Test
+    @DisplayName("크기별 설정이 하나라도 빠지면 바인딩이 실패한다")
+    void missingScaleSettingFails() {
+        Binder binder = new Binder(new MapConfigurationPropertySource(Map.of(
+                "round.scales.small.layout-key", "SMALL@1",
+                "round.scales.medium.layout-key", "MEDIUM@1")));
+        org.assertj.core.api.Assertions.assertThatThrownBy(
+                        () -> binder.bindOrCreate("round.scales", ScaleProperties.class))
+                .hasRootCauseMessage("round.scales.large 설정이 없다");
     }
 
     @Test

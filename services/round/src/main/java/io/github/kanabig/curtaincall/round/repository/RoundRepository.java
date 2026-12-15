@@ -3,6 +3,7 @@ package io.github.kanabig.curtaincall.round.repository;
 import io.github.kanabig.curtaincall.round.domain.Phase;
 import io.github.kanabig.curtaincall.round.domain.ReactionProfile;
 import io.github.kanabig.curtaincall.round.domain.Round;
+import io.github.kanabig.curtaincall.round.domain.Scale;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -27,7 +28,7 @@ import org.springframework.stereotype.Repository;
 public class RoundRepository {
 
     private static final String COLUMNS =
-            "id, phase, phase_ends_at, sale_open_at, session_id, outcome, sold_out_at, reaction_profile, session_key";
+            "id, scale, phase, phase_ends_at, sale_open_at, session_id, outcome, sold_out_at, reaction_profile, session_key";
     /** 끝난 라운드의 결과를 모으는 기간. 회차 정리의 {@code collectGrace}는 이보다 짧을 수 없다. */
     public static final Duration COLLECT_WINDOW = Duration.ofHours(1);
 
@@ -39,9 +40,11 @@ public class RoundRepository {
         this.jdbc = jdbc;
     }
 
-    /** 끝나지 않은 라운드. 유니크 제약 때문에 최대 하나다. */
-    public Optional<Round> findActive() {
-        return jdbc.query("SELECT " + COLUMNS + " FROM round WHERE active_slot = 1", MAPPER).stream()
+    /** 크기별로 끝나지 않은 라운드. 유니크 제약 때문에 크기마다 최대 하나다. */
+    public Optional<Round> findActive(Scale scale) {
+        return jdbc
+                .query("SELECT " + COLUMNS + " FROM round WHERE active_slot = 1 AND scale = ?", MAPPER, scale.name())
+                .stream()
                 .findFirst();
     }
 
@@ -65,18 +68,19 @@ public class RoundRepository {
     /**
      * 대기실을 연다. 끝나지 않은 라운드가 있으면 유니크 제약이 막아 empty. 오픈 시각 = 대기실 종료 시각.
      */
-    public Optional<Round> createWaiting(long waitingMillis) {
+    public Optional<Round> createWaiting(Scale scale, long waitingMillis) {
         GeneratedKeyHolder keys = new GeneratedKeyHolder();
         try {
             jdbc.update(
                     con -> {
                         PreparedStatement ps = con.prepareStatement(
-                                "INSERT INTO round (phase, phase_ends_at, sale_open_at) VALUES ('WAITING',"
+                                "INSERT INTO round (scale, phase, phase_ends_at, sale_open_at) VALUES (?, 'WAITING',"
                                         + " TIMESTAMPADD(MICROSECOND, ?, CURRENT_TIMESTAMP(6)),"
                                         + " TIMESTAMPADD(MICROSECOND, ?, CURRENT_TIMESTAMP(6)))",
                                 Statement.RETURN_GENERATED_KEYS);
-                        ps.setLong(1, waitingMillis * 1000);
+                        ps.setString(1, scale.name());
                         ps.setLong(2, waitingMillis * 1000);
+                        ps.setLong(3, waitingMillis * 1000);
                         return ps;
                     },
                     keys);
@@ -250,6 +254,7 @@ public class RoundRepository {
         boolean noSession = rs.wasNull();
         return new Round(
                 rs.getLong("id"),
+                Scale.valueOf(rs.getString("scale")),
                 Phase.valueOf(rs.getString("phase")),
                 rs.getObject("phase_ends_at", LocalDateTime.class).toInstant(ZoneOffset.UTC),
                 rs.getObject("sale_open_at", LocalDateTime.class).toInstant(ZoneOffset.UTC),

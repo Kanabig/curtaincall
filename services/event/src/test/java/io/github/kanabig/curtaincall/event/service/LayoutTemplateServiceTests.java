@@ -24,7 +24,7 @@ class LayoutTemplateServiceTests extends EventIntegrationTest {
     HallSeatRepository repository;
 
     @Test
-    @DisplayName("설정의 SMALL@1과 PERF10K@1을 만들고, 다시 기동해도 늘지 않는다")
+    @DisplayName("설정의 템플릿을 모두 만들고, 다시 기동해도 늘지 않는다")
     void createsConfiguredTemplates() {
         service.afterSingletonsInstantiated();
         service.afterSingletonsInstantiated();
@@ -37,8 +37,10 @@ class LayoutTemplateServiceTests extends EventIntegrationTest {
             assertThat(s.spec().row()).isEqualTo("R100");
             assertThat(s.spec().number()).isEqualTo(100);
         });
+        assertThat(repository.findSeatRows("MEDIUM@1")).hasSize(500);
+        assertThat(repository.findSeatRows("LARGE@1")).hasSize(3_000);
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM hall_seat", Integer.class))
-                .isEqualTo(10_070);
+                .isEqualTo(13_570);
     }
 
     @Test

@@ -1,5 +1,6 @@
 package io.github.kanabig.curtaincall.round.repository;
 
+import io.github.kanabig.curtaincall.round.domain.Scale;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
@@ -13,26 +14,31 @@ public class LobbyRepository {
         this.jdbc = jdbc;
     }
 
-    /** 참가 등록. 이미 있으면 확인 시각만 갱신한다. 사용자당 한 행이다. */
-    public void join(long userId) {
+    /** 참가 등록. 이미 있으면 확인 시각만 갱신한다. 사용자·크기당 한 행이다. */
+    public void join(long userId, Scale scale) {
         jdbc.update(
-                "INSERT INTO lobby_participant (user_id) VALUES (?)"
+                "INSERT INTO lobby_participant (user_id, scale) VALUES (?, ?)"
                         + " ON DUPLICATE KEY UPDATE last_seen_at = CURRENT_TIMESTAMP(6)",
-                userId);
+                userId,
+                scale.name());
     }
 
     /** 참가 확인. 참가한 적 있는 사용자만 갱신하고, 갱신했으면 true. */
-    public boolean touch(long userId) {
-        return jdbc.update("UPDATE lobby_participant SET last_seen_at = CURRENT_TIMESTAMP(6) WHERE user_id = ?", userId)
+    public boolean touch(long userId, Scale scale) {
+        return jdbc.update(
+                        "UPDATE lobby_participant SET last_seen_at = CURRENT_TIMESTAMP(6) WHERE user_id = ? AND scale = ?",
+                        userId,
+                        scale.name())
                 == 1;
     }
 
     /** 마지막 확인이 {@code ttlMillis} 안인 참가자 수. */
-    public int countActive(long ttlMillis) {
+    public int countActive(Scale scale, long ttlMillis) {
         Integer count = jdbc.queryForObject(
-                "SELECT COUNT(*) FROM lobby_participant"
-                        + " WHERE last_seen_at > TIMESTAMPADD(MICROSECOND, ?, CURRENT_TIMESTAMP(6))",
+                "SELECT COUNT(*) FROM lobby_participant WHERE scale = ?"
+                        + " AND last_seen_at > TIMESTAMPADD(MICROSECOND, ?, CURRENT_TIMESTAMP(6))",
                 Integer.class,
+                scale.name(),
                 -ttlMillis * 1000);
         return count == null ? 0 : count;
     }

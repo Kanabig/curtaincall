@@ -5,6 +5,7 @@ import java.time.Instant;
 /** round 행. 시각은 모두 UTC. */
 public record Round(
         long id,
+        Scale scale,
         Phase phase,
         Instant phaseEndsAt,
         Instant saleOpenAt,

@@ -9,6 +9,7 @@ import io.github.kanabig.curtaincall.round.config.ScaleProperties;
 import io.github.kanabig.curtaincall.round.domain.Phase;
 import io.github.kanabig.curtaincall.round.domain.ReactionProfile;
 import io.github.kanabig.curtaincall.round.domain.Round;
+import io.github.kanabig.curtaincall.round.domain.Scale;
 import io.github.kanabig.curtaincall.round.dto.MyResultResponse;
 import io.github.kanabig.curtaincall.round.dto.RoundSummaryResponse;
 import io.github.kanabig.curtaincall.round.repository.LobbyRepository;
@@ -137,7 +138,7 @@ class ResultCollectorTests {
 
     /** 결과 단계(COMPLETED)의 라운드를 만든다. 오픈은 10초 전이었고 4초에 매진됐다고 둔다. */
     private Round resultRound(long sessionId) {
-        Round round = rounds.createWaiting(30_000).orElseThrow();
+        Round round = rounds.createWaiting(Scale.SMALL, 30_000).orElseThrow();
         assertThat(rounds.attachSession(round.id(), sessionId)).isTrue();
         jdbc.update(
                 "UPDATE round SET phase = 'RESULT', outcome = 'COMPLETED', sale_open_at = TIMESTAMPADD(SECOND, -10,"
@@ -320,7 +321,7 @@ class ResultCollectorTests {
     @Test
     @DisplayName("재시작 뒤 취소표 구간 라운드가 COMPLETED로 결과 단계에 들어가도 결과를 모은다")
     void collectsCompletedRoundAfterRestart() {
-        Round round = rounds.createWaiting(30_000).orElseThrow();
+        Round round = rounds.createWaiting(Scale.SMALL, 30_000).orElseThrow();
         assertThat(rounds.attachSession(round.id(), 707)).isTrue();
         jdbc.update(
                 "UPDATE round SET phase = 'RELEASE', sale_open_at = TIMESTAMPADD(SECOND, -10, CURRENT_TIMESTAMP(6)),"

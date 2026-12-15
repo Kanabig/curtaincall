@@ -29,14 +29,14 @@ public class LobbyController {
     @PostMapping("/join")
     public LobbyResponse join(
             @RequestHeader("X-User-Id") long userId, @RequestParam(defaultValue = "SMALL") Scale scale) {
-        return view.lobby(scale, lobby.join(userId));
+        return view.lobby(scale, lobby.join(userId, scale));
     }
 
     /** 참가 확인. 참가하지 않은 사용자는 409다. */
     @PostMapping("/heartbeat")
     public LobbyResponse heartbeat(
             @RequestHeader("X-User-Id") long userId, @RequestParam(defaultValue = "SMALL") Scale scale) {
-        return lobby.heartbeat(userId)
+        return lobby.heartbeat(userId, scale)
                 .map(status -> view.lobby(scale, status))
                 .orElseThrow(() -> new BusinessException(RoundErrorCode.NOT_JOINED));
     }

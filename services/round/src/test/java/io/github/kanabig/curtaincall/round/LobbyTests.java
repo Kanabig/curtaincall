@@ -10,6 +10,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import io.github.kanabig.curtaincall.round.config.RoundProperties;
 import io.github.kanabig.curtaincall.round.config.ScaleProperties;
 import io.github.kanabig.curtaincall.round.domain.Phase;
+import io.github.kanabig.curtaincall.round.domain.Round;
+import io.github.kanabig.curtaincall.round.domain.Scale;
 import io.github.kanabig.curtaincall.round.repository.LobbyRepository;
 import io.github.kanabig.curtaincall.round.repository.RoundRepository;
 import io.github.kanabig.curtaincall.round.service.BotSwarm;
@@ -190,7 +192,7 @@ class LobbyTests {
         join(2);
         jdbc.update("UPDATE lobby_participant SET last_seen_at = TIMESTAMPADD(SECOND, -31, CURRENT_TIMESTAMP(6))"
                 + " WHERE user_id = 1");
-        assertThat(lobbyService.participants()).isEqualTo(1);
+        assertThat(lobbyService.participants(Scale.SMALL)).isEqualTo(1);
     }
 
     @Test
@@ -200,7 +202,7 @@ class LobbyTests {
         engine.tick();
         engine.tick();
 
-        assertThat(rounds.findActive()).isEmpty();
+        assertThat(rounds.findActive(Scale.SMALL)).isEmpty();
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM round", Integer.class))
                 .isZero();
         assertThat(GATEWAY.createRequests).isEmpty();
@@ -214,7 +216,7 @@ class LobbyTests {
         join(1);
         RoundEngine engine = engine();
         engine.tick();
-        long first = rounds.findActive().orElseThrow().id();
+        long first = rounds.findActive(Scale.SMALL).orElseThrow().id();
 
         // 참가자가 떠났고 라운드가 결과 단계를 마친다
         jdbc.update("DELETE FROM lobby_participant");
@@ -225,11 +227,11 @@ class LobbyTests {
         engine.tick();
         assertThat(rounds.find(first).orElseThrow().phase()).isEqualTo(Phase.ENDED);
         engine.tick();
-        assertThat(rounds.findActive()).isEmpty();
+        assertThat(rounds.findActive(Scale.SMALL)).isEmpty();
 
         join(2);
         engine.tick();
-        assertThat(rounds.findActive()).hasValueSatisfying(next -> {
+        assertThat(rounds.findActive(Scale.SMALL)).hasValueSatisfying(next -> {
             assertThat(next.id()).isNotEqualTo(first);
             assertThat(next.phase()).isEqualTo(Phase.WAITING);
         });
@@ -258,8 +260,28 @@ class LobbyTests {
                 .andExpect(jsonPath("$.rules.holdTtlSeconds").value(300))
                 .andExpect(jsonPath("$.rules.entryTtlSeconds").value(600))
                 .andExpect(jsonPath("$.rules.minHoldRemainingSeconds").value(30));
-        mvc.perform(post("/api/v1/rounds/lobby/join?scale=MEDIUM").header("X-User-Id", 1))
+        mvc.perform(post("/api/v1/rounds/lobby/join?scale=HUGE").header("X-User-Id", 1))
                 .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    @DisplayName("크기마다 대기실과 라운드가 따로 열리고, 참가자 수도 크기별로 센다")
+    void scalesRunSeparately() throws Exception {
+        join(1);
+        mvc.perform(post("/api/v1/rounds/lobby/join?scale=MEDIUM").header("X-User-Id", 1))
+                .andExpect(status().isOk());
+        mvc.perform(post("/api/v1/rounds/lobby/join?scale=MEDIUM").header("X-User-Id", 2))
+                .andExpect(status().isOk());
+        engine().tick();
+
+        Round small = rounds.findActive(Scale.SMALL).orElseThrow();
+        Round medium = rounds.findActive(Scale.MEDIUM).orElseThrow();
+        assertThat(small.id()).isNotEqualTo(medium.id());
+        assertThat(rounds.findActive(Scale.LARGE)).isEmpty();
+        assertThat(lobbyService.participants(Scale.SMALL)).isEqualTo(1);
+        assertThat(lobbyService.participants(Scale.MEDIUM)).isEqualTo(2);
+        mvc.perform(post("/api/v1/rounds/lobby/heartbeat?scale=LARGE").header("X-User-Id", 1))
+                .andExpect(status().isConflict());
     }
 
     @Test
@@ -268,7 +290,9 @@ class LobbyTests {
         mvc.perform(get("/api/v1/rounds"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.serverTime").isString())
-                .andExpect(jsonPath("$.rounds.length()").value(1))
+                .andExpect(jsonPath("$.rounds.length()").value(3))
+                .andExpect(jsonPath("$.rounds[1].scale").value("MEDIUM"))
+                .andExpect(jsonPath("$.rounds[2].scale").value("LARGE"))
                 .andExpect(jsonPath("$.rounds[0].scale").value("SMALL"))
                 .andExpect(jsonPath("$.rounds[0].phase").value("IDLE"))
                 .andExpect(jsonPath("$.rounds[0].opensInSeconds").doesNotExist())
@@ -304,14 +328,14 @@ class LobbyTests {
         engine.tick();
         jdbc.update("DELETE FROM lobby_participant");
         for (int i = 0; i < participants; i++) {
-            lobbyRepository.join(i + 1);
+            lobbyRepository.join(i + 1, Scale.SMALL);
         }
 
         await().atMost(Duration.ofSeconds(20))
                 .pollInterval(Duration.ofMillis(100))
                 .until(() -> {
                     engine.tick();
-                    return rounds.findActive()
+                    return rounds.findActive(Scale.SMALL)
                             .map(r -> r.phase() != Phase.WAITING)
                             .orElse(false);
                 });

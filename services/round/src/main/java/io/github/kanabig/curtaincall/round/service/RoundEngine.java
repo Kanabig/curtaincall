@@ -37,11 +37,8 @@ public class RoundEngine {
     static final String FAILED = "FAILED";
     private static final java.time.Duration COLLECT_INTERVAL = java.time.Duration.ofSeconds(1);
 
-    /** 지금 여는 크기는 하나다. 크기마다 라운드를 돌리면 round 행에 크기를 둔다. */
-    private static final Scale SCALE = Scale.SMALL;
-
     private final RoundProperties properties;
-    private final ScaleProperties.Settings settings;
+    private final ScaleProperties scales;
     private final LayoutCatalog layouts;
     private final RoundRepository rounds;
     private final RoundSessions sessions;
@@ -54,9 +51,9 @@ public class RoundEngine {
     private final MeterRegistry meters;
     private final ReentrantLock tickLock = new ReentrantLock();
     private final Map<Long, RoundRun> runs = new ConcurrentHashMap<>();
-    private volatile Instant nextCreateAt = Instant.EPOCH;
+    private final Map<Scale, Instant> nextCreateAt = new ConcurrentHashMap<>();
+    private final Map<Scale, Boolean> idle = new ConcurrentHashMap<>();
     private volatile Instant nextCollectAt = Instant.EPOCH;
-    private volatile boolean idle;
 
     public RoundEngine(
             RoundProperties properties,
@@ -72,7 +69,7 @@ public class RoundEngine {
             ApplicationEventPublisher events,
             MeterRegistry meters) {
         this.properties = properties;
-        this.settings = scales.of(SCALE);
+        this.scales = scales;
         this.layouts = layouts;
         this.rounds = rounds;
         this.sessions = sessions;
@@ -102,15 +99,30 @@ public class RoundEngine {
         collectResults();
         tickLock.lock();
         try {
-            Optional<Round> active = rounds.findActive();
-            if (active.isEmpty()) {
-                startNext();
-                return;
+            for (Scale scale : Scale.values()) {
+                try {
+                    tick(scale);
+                } catch (RuntimeException e) {
+                    // 한 크기의 실패가 다른 크기의 순환을 막지 않는다
+                    log.warn("라운드 tick 실패 scale={} {}", scale, e.toString());
+                }
             }
-            advance(active.get());
         } finally {
             tickLock.unlock();
         }
+    }
+
+    private void tick(Scale scale) {
+        Optional<Round> active = rounds.findActive(scale);
+        if (active.isEmpty()) {
+            startNext(scale);
+            return;
+        }
+        advance(active.get());
+    }
+
+    private ScaleProperties.Settings settings(Round round) {
+        return scales.of(round.scale());
     }
 
     /** 결과 집계는 라운드 전이와 따로 돈다. 실패해도 순환을 막지 않는다. */
@@ -127,6 +139,7 @@ public class RoundEngine {
     }
 
     private void advance(Round round) {
+        ScaleProperties.Settings settings = settings(round);
         switch (round.phase()) {
             case WAITING -> tickWaiting(round);
             case OPEN -> tickOpen(round);
@@ -160,38 +173,42 @@ public class RoundEngine {
         }
     }
 
-    private void startNext() {
-        if (clock.instant().isBefore(nextCreateAt)) {
+    private void startNext(Scale scale) {
+        ScaleProperties.Settings settings = scales.of(scale);
+        if (clock.instant().isBefore(nextCreateAt.getOrDefault(scale, Instant.EPOCH))) {
             return;
         }
-        if (lobby.participants() == 0) {
+        if (lobby.participants(scale) == 0) {
             // 유휴. 참가자가 생기면 다음 tick에 대기실이 열린다
-            if (!idle) {
-                idle = true;
-                log.info("참가자가 없어 순환을 멈춘다");
+            if (!idle.getOrDefault(scale, false)) {
+                idle.put(scale, true);
+                log.info("참가자가 없어 순환을 멈춘다 scale={}", scale);
             }
             return;
         }
-        if (idle) {
-            idle = false;
-            log.info("참가자가 들어와 순환을 다시 시작한다");
+        if (idle.getOrDefault(scale, false)) {
+            idle.put(scale, false);
+            log.info("참가자가 들어와 순환을 다시 시작한다 scale={}", scale);
         }
-        if (layouts.load(SCALE).isEmpty()) {
+        if (layouts.load(scale).isEmpty()) {
             return;
         }
-        Optional<Round> created = rounds.createWaiting(millis(settings.phases().waiting()));
+        Optional<Round> created =
+                rounds.createWaiting(scale, millis(settings.phases().waiting()));
         if (created.isEmpty()) {
             return;
         }
         count(null, Phase.WAITING);
         log.info(
-                "라운드 대기실 열림 round={} saleOpenAt={}",
+                "라운드 대기실 열림 scale={} round={} saleOpenAt={}",
+                scale,
                 created.get().id(),
                 created.get().saleOpenAt());
         tickWaiting(created.get());
     }
 
     private void tickWaiting(Round round) {
+        ScaleProperties.Settings settings = settings(round);
         long id = round.id();
         if (round.sessionId() == null && !prepareSession(round)) {
             return;
@@ -214,7 +231,7 @@ public class RoundEngine {
         }
         if (due) {
             if (run != null) {
-                fixBotLimit(run);
+                fixBotLimit(run, round.scale());
             }
             if (run == null) {
                 toResult(current, Phase.WAITING, ABORTED);
@@ -234,9 +251,9 @@ public class RoundEngine {
     /**
      * 대기실이 끝날 때의 참가 사용자 수로 봇 수를 정한다. 봇 수 = max(0, 목표 경쟁자 수 - 참가자 수). 한 번 정하면 다시 바꾸지 않는다(tick이 반복돼도 전이 전 값이 그대로다).
      */
-    private void fixBotLimit(RoundRun run) {
+    private void fixBotLimit(RoundRun run, Scale scale) {
         if (!run.botLimitFixed) {
-            int people = lobby.participants();
+            int people = lobby.participants(scale);
             run.botLimit = Math.max(0, run.bots - people);
             run.botLimitFixed = true;
             log.info("봇 수 결정 round={} participants={} bots={}", run.roundId, people, run.botLimit);
@@ -253,7 +270,7 @@ public class RoundEngine {
         long sessionId;
         try {
             String key = rounds.ensureSessionKey(id);
-            sessionId = sessions.create(SCALE, round.saleOpenAt(), key);
+            sessionId = sessions.create(round.scale(), round.saleOpenAt(), key);
         } catch (RoundSessions.CreationUnknownException e) {
             // 다음 tick이 같은 키로 다시 요청한다. 대기실 시간이 다 되면 위에서 실패로 끝난다
             log.info("회차 생성 응답을 받지 못해 다시 요청한다 round={} {}", id, e.getMessage());
@@ -288,7 +305,7 @@ public class RoundEngine {
             failRound(round, sessionId, "좌석 배치 조회 실패 " + e.getMessage());
             return;
         }
-        RoundRun run = new RoundRun(round.id(), sessionId, round.saleOpenAt(), settings);
+        RoundRun run = new RoundRun(round.id(), sessionId, round.saleOpenAt(), settings(round));
         run.seats = seats;
         runs.put(round.id(), run);
         swarm.start(run);
@@ -305,12 +322,13 @@ public class RoundEngine {
             if (run != null) {
                 swarm.stop(run);
             }
-            nextCreateAt = clock.instant().plus(properties.createRetryDelay());
+            nextCreateAt.put(round.scale(), clock.instant().plus(properties.createRetryDelay()));
             events.publishEvent(new RoundEnded(round.id()));
         }
     }
 
     private void tickOpen(Round round) {
+        ScaleProperties.Settings settings = settings(round);
         RoundRun run = runs.get(round.id());
         if (run == null) {
             // 재시작으로 봇 집계를 잃었다. 이미 열린 라운드는 이어 갈 수 없어 결과로 정리한다
@@ -333,6 +351,7 @@ public class RoundEngine {
 
     /** 결과 단계로 옮기고, 옮긴 쪽이 봇을 멈추고 회차를 닫는다. */
     private void toResult(Round round, Phase from, String outcome) {
+        ScaleProperties.Settings settings = settings(round);
         RoundRun running = runs.get(round.id());
         if (running != null && running.reactionProfile() != null) {
             rounds.saveReaction(round.id(), running.reactionProfile());
