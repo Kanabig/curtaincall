@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.dao.DuplicateKeyException;
+import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
@@ -32,6 +33,7 @@ public class RoundRepository {
     /** 끝난 라운드의 결과를 모으는 기간. 회차 정리의 {@code collectGrace}는 이보다 짧을 수 없다. */
     public static final Duration COLLECT_WINDOW = Duration.ofHours(1);
 
+    private static final int DEADLOCK_RETRIES = 3;
     private static final RowMapper<Round> MAPPER = RoundRepository::map;
 
     private final JdbcTemplate jdbc;
@@ -69,24 +71,35 @@ public class RoundRepository {
      * 대기실을 연다. 끝나지 않은 라운드가 있으면 유니크 제약이 막아 empty. 오픈 시각 = 대기실 종료 시각.
      */
     public Optional<Round> createWaiting(Scale scale, long waitingMillis) {
-        GeneratedKeyHolder keys = new GeneratedKeyHolder();
-        try {
-            jdbc.update(
-                    con -> {
-                        PreparedStatement ps = con.prepareStatement(
-                                "INSERT INTO round (scale, phase, phase_ends_at, sale_open_at) VALUES (?, 'WAITING',"
-                                        + " TIMESTAMPADD(MICROSECOND, ?, CURRENT_TIMESTAMP(6)),"
-                                        + " TIMESTAMPADD(MICROSECOND, ?, CURRENT_TIMESTAMP(6)))",
-                                Statement.RETURN_GENERATED_KEYS);
-                        ps.setString(1, scale.name());
-                        ps.setLong(2, waitingMillis * 1000);
-                        ps.setLong(3, waitingMillis * 1000);
-                        return ps;
-                    },
-                    keys);
-        } catch (DuplicateKeyException e) {
-            return Optional.empty();
+        // 같은 유니크 키로 동시에 넣으면 InnoDB가 한쪽을 교착으로 되돌린다. 되돌려진 쪽은 다시 넣어 중복 키로 끝나게 한다
+        for (int attempt = 0; ; attempt++) {
+            try {
+                return insertWaiting(scale, waitingMillis);
+            } catch (DuplicateKeyException e) {
+                return Optional.empty();
+            } catch (PessimisticLockingFailureException e) {
+                if (attempt >= DEADLOCK_RETRIES) {
+                    throw e;
+                }
+            }
         }
+    }
+
+    private Optional<Round> insertWaiting(Scale scale, long waitingMillis) {
+        GeneratedKeyHolder keys = new GeneratedKeyHolder();
+        jdbc.update(
+                con -> {
+                    PreparedStatement ps = con.prepareStatement(
+                            "INSERT INTO round (scale, phase, phase_ends_at, sale_open_at) VALUES (?, 'WAITING',"
+                                    + " TIMESTAMPADD(MICROSECOND, ?, CURRENT_TIMESTAMP(6)),"
+                                    + " TIMESTAMPADD(MICROSECOND, ?, CURRENT_TIMESTAMP(6)))",
+                            Statement.RETURN_GENERATED_KEYS);
+                    ps.setString(1, scale.name());
+                    ps.setLong(2, waitingMillis * 1000);
+                    ps.setLong(3, waitingMillis * 1000);
+                    return ps;
+                },
+                keys);
         return find(keys.getKey().longValue());
     }
 
