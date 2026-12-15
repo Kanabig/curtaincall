@@ -18,8 +18,8 @@ import reactor.core.publisher.Mono;
  * gateway가 Redis를 부르는 fail-open 경로(속도 제한, 입장 활동)의 서킷 구현. 인스턴스는 경로마다 하나라 한 경로의 실패가 다른 경로를 끄지 않는다.
  * 상태 게이지 gateway.redis.circuit.state 값은 0 닫힘, 1 열림, 2 반열림(프로브 진행 중).
  *
- * <p>닫힘 → 호출 하나가 실패하면 열림. 열림 → {@code openFor}가 지나면 요청 하나만 프로브(half-open)로 Redis를 부르고, 그 호출이 성공해야만 닫힌다. 열려 있는 동안과
- * 프로브가 나가 있는 동안 나머지 요청은 Redis를 부르지 않고 fail-open한다. 닫혀 있을 때 나간 호출이 서킷이 열린 뒤에 늦게 끝나면 성공이든 실패든 상태를 바꾸지 않는다.
+ * <p>닫힘 → 호출 하나가 실패하면 열림. 열림 → {@code openFor}가 지나면 요청 하나가 프로브(half-open)를 띄우고, 그 호출이 성공해야만 닫힌다. 프로브는 요청과 따로 돌아
+ * 그 요청도 기다리지 않고 fail-open한다(#361). 열려 있는 동안과 프로브가 나가 있는 동안 요청은 Redis를 부르지 않고 fail-open한다. 닫혀 있을 때 나간 호출이 서킷이 열린 뒤에 늦게 끝나면 성공이든 실패든 상태를 바꾸지 않는다.
  * 부하로 응답이 늦어질 때 늦은 성공이 서킷을 바로 닫아 열림·닫힘이 반복되던 문제(#159)를 막는다.
  */
 class RedisCircuit {
@@ -77,39 +77,37 @@ class RedisCircuit {
      */
     <T> Mono<T> call(Supplier<Mono<T>> op, Duration timeout, T fallback, Runnable onFailOpen) {
         return Mono.defer(() -> {
-            boolean probe;
             int s = state.get();
             if (s == CLOSED) {
-                probe = false;
-            } else if (s == OPEN && clock.getAsLong() - probeAt.get() >= 0 && state.compareAndSet(OPEN, HALF_OPEN)) {
-                probe = true;
-            } else {
-                onFailOpen.run();
-                return Mono.just(fallback);
+                return exchange(op, timeout, fallback, onFailOpen, false);
             }
-            long start = clock.getAsLong();
-            return Mono.defer(op)
-                    .timeout(timeout)
-                    .switchIfEmpty(Mono.error(new IllegalStateException("빈 응답")))
-                    .doOnNext(r -> {
-                        record(start, true);
-                        if (probe) {
-                            close();
-                        }
-                    })
-                    .onErrorResume(ex -> {
-                        record(start, false);
-                        onFailOpen.run();
-                        failed(probe, String.valueOf(ex));
-                        return Mono.just(fallback);
-                    })
-                    .doOnCancel(() -> {
-                        // 프로브가 결과 없이 취소되면 HALF_OPEN에 갇히지 않게 실패로 본다
-                        if (probe) {
-                            failed(true, "프로브 취소");
-                        }
-                    });
+            if (s == OPEN && clock.getAsLong() - probeAt.get() >= 0 && state.compareAndSet(OPEN, HALF_OPEN)) {
+                // 프로브는 요청 경로 밖에서 돌린다. 요청이 타임아웃까지 기다리지 않게 이 요청은 바로 fail-open한다
+                exchange(op, timeout, fallback, () -> {}, true).subscribe();
+            }
+            onFailOpen.run();
+            return Mono.just(fallback);
         });
+    }
+
+    private <T> Mono<T> exchange(
+            Supplier<Mono<T>> op, Duration timeout, T fallback, Runnable onFailOpen, boolean probe) {
+        long start = clock.getAsLong();
+        return Mono.defer(op)
+                .timeout(timeout)
+                .switchIfEmpty(Mono.error(new IllegalStateException("빈 응답")))
+                .doOnNext(r -> {
+                    record(start, true);
+                    if (probe) {
+                        close();
+                    }
+                })
+                .onErrorResume(ex -> {
+                    record(start, false);
+                    onFailOpen.run();
+                    failed(probe, String.valueOf(ex));
+                    return Mono.just(fallback);
+                });
     }
 
     boolean isOpen() {
