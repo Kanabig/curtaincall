@@ -54,5 +54,5 @@ def p95(a, b):
 w = [t for t in ts if t >= t0]
 res = [(a, p95(a, b)) for a, b in zip(w[::12], w[12::12])]
 print('\n점유 p95(초, 1분 구간 상한 버킷) 구간 | p95 | 요청 수')
-for a, (p, n) in res: print(f'{D.datetime.utcfromtimestamp(a):%H:%M} | {p} | {int(n)}')
+for a, (p, n) in res: print(f'{D.datetime.fromtimestamp(a, D.timezone.utc):%H:%M} | {p} | {int(n)}')
 print('전체', p95(w[0], w[-1]))
