@@ -38,9 +38,9 @@ class LayoutTemplateServiceTests extends EventIntegrationTest {
             assertThat(s.spec().number()).isEqualTo(100);
         });
         assertThat(repository.findSeatRows("MEDIUM@1")).hasSize(500);
-        assertThat(repository.findSeatRows("LARGE@1")).hasSize(3_000);
+        assertThat(repository.findSeatRows("LARGE@1")).hasSize(1_500);
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM hall_seat", Integer.class))
-                .isEqualTo(13_570);
+                .isEqualTo(12_070);
     }
 
     @Test

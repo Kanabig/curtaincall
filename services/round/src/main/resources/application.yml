@@ -44,7 +44,7 @@ round:
       # 등급별 가격. 비우면 모든 등급에 10,000원. 채우면 등급이 템플릿과 같아야 한다
       # prices:
       #   "[1층석]": 10000
-    # 중형·대형 값은 후보 측정 전의 잠정값이다
+    # 중형·대형의 좌석 수·봇 수·입장 설정은 측정으로 정했다. 봇이 늘수록 1인당 판매 좌석이 줄어 매진되는 규모가 정해진다
     medium:
       layout-key: MEDIUM@1
       phases:
@@ -53,9 +53,9 @@ round:
         sold-out: ${ROUND_SOLD_OUT:5s}
         release: ${ROUND_RELEASE:20s}
         result: ${ROUND_RESULT:20s}
-      bots: ${ROUND_MEDIUM_BOTS:100}
-      admission-per-second: ${ROUND_MEDIUM_ADMISSION_PER_SECOND:60}
-      max-active-users: ${ROUND_MEDIUM_MAX_ACTIVE_USERS:400}
+      bots: ${ROUND_MEDIUM_BOTS:800}
+      admission-per-second: ${ROUND_MEDIUM_ADMISSION_PER_SECOND:200}
+      max-active-users: ${ROUND_MEDIUM_MAX_ACTIVE_USERS:1600}
     large:
       layout-key: LARGE@1
       phases:
@@ -64,9 +64,9 @@ round:
         sold-out: ${ROUND_SOLD_OUT:5s}
         release: ${ROUND_RELEASE:20s}
         result: ${ROUND_RESULT:20s}
-      bots: ${ROUND_LARGE_BOTS:200}
-      admission-per-second: ${ROUND_LARGE_ADMISSION_PER_SECOND:100}
-      max-active-users: ${ROUND_LARGE_MAX_ACTIVE_USERS:800}
+      bots: ${ROUND_LARGE_BOTS:3000}
+      admission-per-second: ${ROUND_LARGE_ADMISSION_PER_SECOND:600}
+      max-active-users: ${ROUND_LARGE_MAX_ACTIVE_USERS:6000}
   bot:
     # 봇마다 반응 간격을 로그정규 분포(중앙값, 로그 표준편차)에서 한 번 뽑는다
     reaction-median: ${ROUND_BOT_REACTION_MEDIAN:600ms}

@@ -47,13 +47,13 @@ curtaincall:
         seats: 70
         grades:
           - { name: 1층석, up-to-depth: 1000 }
-      # 중형·대형은 후보 측정 전의 잠정값이다
+      # 중형·대형 좌석 수는 봇 수와 함께 측정으로 정했다(봇이 늘수록 1인당 판매 좌석이 줄어 매진되는 규모가 정해진다)
       - key: MEDIUM@1
         seats: 500
         grades:
           - { name: 일반석, up-to-depth: 1000 }
       - key: LARGE@1
-        seats: 3000
+        seats: 1500
         grades:
           - { name: 일반석, up-to-depth: 1000 }
       # 부하 측정용 1만 석
