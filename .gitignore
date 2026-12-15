@@ -44,6 +44,7 @@ perf/seat-status/results*/
 perf/open-sale/results*/
 perf/saga-convergence/results*/
 perf/fault/results/
+perf/round-concurrent/results/
 
 # 로컬 시연 데이터
 /demo/
