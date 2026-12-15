@@ -34,6 +34,11 @@ services:
       ROUND_ENTRY_TTL: ${ROUND_ENTRY_TTL:-3m}
       ROUND_MIN_HOLD_REMAINING: ${ROUND_MIN_HOLD_REMAINING:-2s}
 
+  payment:
+    environment:
+      # 승인 지연 3초에서 동시 50건이면 처리량이 초당 16건이라, 크기가 다른 라운드가 동시에 돌 때 승인 격벽이 먼저 찬다
+      PAYMENT_PG_MAXCONCURRENTAPPROVALS: ${ROUND_PG_MAX_APPROVALS:-200}
+
   mock-pg:
     environment:
       # 정상 범위의 승인 지연. 이 동안 점유가 만료되면 좌석 소실과 환불을 겪는다
