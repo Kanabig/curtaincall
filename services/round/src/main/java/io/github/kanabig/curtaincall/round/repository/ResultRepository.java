@@ -4,6 +4,7 @@ import io.github.kanabig.curtaincall.round.domain.ReactionProfile;
 import io.github.kanabig.curtaincall.round.domain.ResultOutcome;
 import io.github.kanabig.curtaincall.round.domain.RoundSummary;
 import io.github.kanabig.curtaincall.round.domain.RoundSummary.TopEntry;
+import io.github.kanabig.curtaincall.round.domain.Scale;
 import io.github.kanabig.curtaincall.round.domain.UserResult;
 import io.github.kanabig.curtaincall.round.domain.UserResult.HistoryEntry;
 import java.sql.ResultSet;
@@ -51,10 +52,11 @@ public class ResultRepository {
             jdbc.update("DELETE FROM round_result WHERE round_id = ?", id);
             jdbc.update("DELETE FROM round_summary WHERE round_id = ?", id);
             jdbc.update(
-                    "INSERT INTO round_summary (round_id, session_id, outcome, sale_open_at, sold_out_millis, user_count,"
+                    "INSERT INTO round_summary (round_id, scale, session_id, outcome, sale_open_at, sold_out_millis, user_count,"
                             + " bot_count, confirmed_count, refunded_count, cancelled_count, missed_count, reaction_json,"
-                            + " top_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                            + " top_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     id,
+                    summary.scale().name(),
                     summary.sessionId(),
                     summary.outcome(),
                     time(summary.saleOpenAt()),
@@ -123,6 +125,7 @@ public class ResultRepository {
         Long soldOutMillis = rs.wasNull() ? null : soldOut;
         return new RoundSummary(
                 rs.getLong("round_id"),
+                Scale.valueOf(rs.getString("scale")),
                 rs.getLong("session_id"),
                 rs.getString("outcome"),
                 instant(rs, "sale_open_at"),

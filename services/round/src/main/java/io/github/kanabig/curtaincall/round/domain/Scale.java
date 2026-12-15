@@ -1,6 +1,8 @@
 package io.github.kanabig.curtaincall.round.domain;
 
-/** 라운드 규모. 지금은 소형만 열리고, 중형·대형은 같은 구조에 값만 채워 확장한다. */
+/** 라운드 크기. 크기마다 미종료 라운드가 하나씩 돌고, 설정은 {@code round.scales.<size>}에 있다. */
 public enum Scale {
-    SMALL
+    SMALL,
+    MEDIUM,
+    LARGE
 }

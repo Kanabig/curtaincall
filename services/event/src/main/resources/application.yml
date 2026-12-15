@@ -47,6 +47,15 @@ curtaincall:
         seats: 70
         grades:
           - { name: 1층석, up-to-depth: 1000 }
+      # 중형·대형 좌석 수의 초기값이다. 매진되는 규모를 보며 조정한다
+      - key: MEDIUM@1
+        seats: 500
+        grades:
+          - { name: 일반석, up-to-depth: 1000 }
+      - key: LARGE@1
+        seats: 1500
+        grades:
+          - { name: 일반석, up-to-depth: 1000 }
       # 부하 측정용 1만 석
       - key: PERF10K@1
         sections:

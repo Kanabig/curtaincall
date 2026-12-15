@@ -9,6 +9,7 @@ import io.github.kanabig.curtaincall.round.domain.ReactionProfile;
 import io.github.kanabig.curtaincall.round.domain.ResultOutcome;
 import io.github.kanabig.curtaincall.round.domain.RoundSummary;
 import io.github.kanabig.curtaincall.round.domain.RoundSummary.TopEntry;
+import io.github.kanabig.curtaincall.round.domain.Scale;
 import io.github.kanabig.curtaincall.round.domain.UserResult;
 import io.github.kanabig.curtaincall.round.domain.UserResult.HistoryEntry;
 import java.time.Duration;
@@ -34,6 +35,7 @@ final class ResultAggregator {
 
     record Input(
             long roundId,
+            Scale scale,
             long sessionId,
             String outcome,
             Instant saleOpenAt,
@@ -97,6 +99,7 @@ final class ResultAggregator {
                 : Math.max(0, Duration.between(in.saleOpenAt(), in.soldOutAt()).toMillis());
         RoundSummary summary = new RoundSummary(
                 in.roundId(),
+                in.scale(),
                 in.sessionId(),
                 in.outcome(),
                 in.saleOpenAt(),

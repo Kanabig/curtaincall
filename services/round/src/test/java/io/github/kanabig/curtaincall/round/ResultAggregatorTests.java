@@ -33,6 +33,7 @@ class ResultAggregatorTests {
             Set<Long> bots, List<Hold> holds, List<OrderRecord> orders, List<QueueEntry> entries) {
         return new ResultAggregator.Input(
                 7,
+                io.github.kanabig.curtaincall.round.domain.Scale.SMALL,
                 70,
                 "COMPLETED",
                 OPEN,

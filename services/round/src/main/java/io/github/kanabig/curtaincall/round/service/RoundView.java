@@ -55,7 +55,7 @@ public class RoundView {
     public RoundListResponse list() {
         Instant now = Instant.now(clock);
         List<RoundListResponse.Item> items = Arrays.stream(Scale.values())
-                .map(scale -> item(scale, lobby.status(), now))
+                .map(scale -> item(scale, lobby.status(scale), now))
                 .toList();
         return new RoundListResponse(now, items);
     }

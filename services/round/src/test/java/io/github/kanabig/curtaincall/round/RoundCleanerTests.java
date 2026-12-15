@@ -7,6 +7,7 @@ import static org.awaitility.Awaitility.await;
 import io.github.kanabig.curtaincall.round.config.CleanupProperties;
 import io.github.kanabig.curtaincall.round.config.RoundProperties;
 import io.github.kanabig.curtaincall.round.domain.Phase;
+import io.github.kanabig.curtaincall.round.domain.Scale;
 import io.github.kanabig.curtaincall.round.repository.RoundRepository;
 import io.github.kanabig.curtaincall.round.service.RoundCleaner;
 import io.github.kanabig.curtaincall.round.service.RoundEnded;
@@ -105,7 +106,7 @@ class RoundCleanerTests {
     /** 끝난 라운드 하나를 만든다. 결과 집계가 있으면 summary 행도 둔다. */
     private long endedRound(long sessionId, boolean summary, String endedAgo) {
         jdbc.update("UPDATE round SET active_slot = NULL WHERE active_slot = 1");
-        long id = rounds.createWaiting(30_000).orElseThrow().id();
+        long id = rounds.createWaiting(Scale.SMALL, 30_000).orElseThrow().id();
         rounds.attachSession(id, sessionId);
         jdbc.update(
                 "UPDATE round SET phase = 'ENDED', active_slot = NULL, outcome = 'COMPLETED',"
@@ -125,7 +126,7 @@ class RoundCleanerTests {
     /** 회차를 만들지 못하고 끝난 라운드(FAILED). */
     private long failedRoundWithoutSession() {
         jdbc.update("UPDATE round SET active_slot = NULL WHERE active_slot = 1");
-        long id = rounds.createWaiting(30_000).orElseThrow().id();
+        long id = rounds.createWaiting(Scale.SMALL, 30_000).orElseThrow().id();
         jdbc.update(
                 "UPDATE round SET phase = 'ENDED', active_slot = NULL, outcome = 'FAILED',"
                         + " ended_at = CURRENT_TIMESTAMP(6) WHERE id = ?",
@@ -259,7 +260,7 @@ class RoundCleanerTests {
         long old = endedRound(401, true, "HOUR, -3");
         long recent = endedRound(402, true, "HOUR, -2");
         endedRound(403, true, "HOUR, -1");
-        long active = rounds.createWaiting(1_000).orElseThrow().id();
+        long active = rounds.createWaiting(Scale.SMALL, 1_000).orElseThrow().id();
         rounds.attachSession(active, 404);
 
         assertThat(cleaner.cleanOnce()).as("오픈까지 1초").isEqualTo(1);
@@ -275,7 +276,7 @@ class RoundCleanerTests {
         endedRound(411, true, "HOUR, -3");
         endedRound(412, true, "HOUR, -2");
         endedRound(413, true, "HOUR, -1");
-        long active = rounds.createWaiting(30_000).orElseThrow().id();
+        long active = rounds.createWaiting(Scale.SMALL, 30_000).orElseThrow().id();
         rounds.attachSession(active, 414);
         assertThat(rounds.transition(active, Phase.WAITING, Phase.OPEN, 60_000)).isTrue();
 
@@ -303,7 +304,7 @@ class RoundCleanerTests {
     void targetAppearsWhenRoundEnds() {
         long r1 = endedRound(701, true, "HOUR, -3");
         endedRound(702, true, "HOUR, -2");
-        long active = rounds.createWaiting(30_000).orElseThrow().id();
+        long active = rounds.createWaiting(Scale.SMALL, 30_000).orElseThrow().id();
         rounds.attachSession(active, 703);
 
         assertThat(cleaner.cleanOnce()).as("다음 라운드가 대기실을 열었다").isZero();

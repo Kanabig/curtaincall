@@ -4,7 +4,6 @@ import io.github.kanabig.curtaincall.round.client.ResultRecordsClient;
 import io.github.kanabig.curtaincall.round.config.RoundProperties;
 import io.github.kanabig.curtaincall.round.config.ScaleProperties;
 import io.github.kanabig.curtaincall.round.domain.Round;
-import io.github.kanabig.curtaincall.round.domain.Scale;
 import io.github.kanabig.curtaincall.round.repository.ResultRepository;
 import io.github.kanabig.curtaincall.round.repository.RoundRepository;
 import java.util.List;
@@ -43,10 +42,10 @@ public class ResultCollector {
 
     /** 결과 단계에 들어가 대기 시간이 지났거나 이미 끝난 라운드 중 아직 모으지 못한 것을 모은다. */
     public void collectPending() {
-        long resultMillis = scales.of(Scale.SMALL).phases().result().toMillis();
         long delayMillis = properties.result().collectDelay().toMillis();
         List<Round> pending = rounds.findUncollected(properties.result().maxAttempts(), BATCH);
         for (Round round : pending) {
+            long resultMillis = scales.of(round.scale()).phases().result().toMillis();
             boolean settled = round.phase() != io.github.kanabig.curtaincall.round.domain.Phase.RESULT
                     || rounds.resultSettled(round.id(), resultMillis, delayMillis);
             if (settled) {
@@ -63,6 +62,7 @@ public class ResultCollector {
         try {
             ResultAggregator.Output out = ResultAggregator.aggregate(new ResultAggregator.Input(
                     round.id(),
+                    round.scale(),
                     round.sessionId(),
                     round.outcome(),
                     round.saleOpenAt(),

@@ -2,12 +2,14 @@ package io.github.kanabig.curtaincall.round.dto;
 
 import io.github.kanabig.curtaincall.round.domain.ReactionProfile;
 import io.github.kanabig.curtaincall.round.domain.RoundSummary;
+import io.github.kanabig.curtaincall.round.domain.Scale;
 import java.time.Instant;
 import java.util.List;
 
 /** 라운드 요약. 참가자는 "참가자 N"으로만 보이고, 요청한 사용자의 항목만 {@code me}가 true다. */
 public record RoundSummaryResponse(
         long roundId,
+        Scale scale,
         String outcome,
         Instant saleOpenAt,
         Long soldOutMillis,
@@ -28,6 +30,7 @@ public record RoundSummaryResponse(
                 .toList();
         return new RoundSummaryResponse(
                 s.roundId(),
+                s.scale(),
                 s.outcome(),
                 s.saleOpenAt(),
                 s.soldOutMillis(),

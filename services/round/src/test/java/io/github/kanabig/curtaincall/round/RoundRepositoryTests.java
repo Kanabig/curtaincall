@@ -6,6 +6,7 @@ import io.github.kanabig.curtaincall.round.config.RoundProperties;
 import io.github.kanabig.curtaincall.round.config.ScaleProperties;
 import io.github.kanabig.curtaincall.round.domain.Phase;
 import io.github.kanabig.curtaincall.round.domain.Round;
+import io.github.kanabig.curtaincall.round.domain.Scale;
 import io.github.kanabig.curtaincall.round.repository.LobbyRepository;
 import io.github.kanabig.curtaincall.round.repository.RoundRepository;
 import io.github.kanabig.curtaincall.round.service.BotSwarm;
@@ -128,16 +129,16 @@ class RoundRepositoryTests {
     @Test
     @DisplayName("동시에 대기실을 열어도 끝나지 않은 라운드는 하나만 생긴다")
     void onlyOneActiveRound() throws Exception {
-        List<Optional<Round>> results = concurrently(16, () -> rounds.createWaiting(30_000));
+        List<Optional<Round>> results = concurrently(16, () -> rounds.createWaiting(Scale.SMALL, 30_000));
 
         assertThat(results.stream().filter(Optional::isPresent)).hasSize(1);
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM round", Integer.class))
                 .isEqualTo(1);
 
         // 끝나면 다음 라운드를 만들 수 있다
-        Round first = rounds.findActive().orElseThrow();
+        Round first = rounds.findActive(Scale.SMALL).orElseThrow();
         assertThat(rounds.end(first.id(), Phase.WAITING, "COMPLETED")).isTrue();
-        assertThat(rounds.createWaiting(30_000)).isPresent();
+        assertThat(rounds.createWaiting(Scale.SMALL, 30_000)).isPresent();
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM round", Integer.class))
                 .isEqualTo(2);
     }
@@ -145,7 +146,7 @@ class RoundRepositoryTests {
     @Test
     @DisplayName("같은 전이를 동시에 여러 번 불러도 한 번만 반영된다")
     void transitionAppliesOnce() throws Exception {
-        Round round = rounds.createWaiting(30_000).orElseThrow();
+        Round round = rounds.createWaiting(Scale.SMALL, 30_000).orElseThrow();
 
         List<Boolean> results = concurrently(16, () -> rounds.transition(round.id(), Phase.WAITING, Phase.OPEN, 1_000));
 
@@ -191,7 +192,7 @@ class RoundRepositoryTests {
     @Test
     @DisplayName("재시작 뒤 이미 열린 라운드는 결과로 정리되고(ABORTED) 회차를 닫으며, 끝난 뒤 다음 대기실이 열린다")
     void restartCleansOpenRound() {
-        Round round = rounds.createWaiting(30_000).orElseThrow();
+        Round round = rounds.createWaiting(Scale.SMALL, 30_000).orElseThrow();
         assertThat(rounds.attachSession(round.id(), 99)).isTrue();
         assertThat(rounds.transitionToOpen(round.id(), 60_000)).isTrue();
         int closesBefore = GATEWAY.closes.get();
@@ -207,14 +208,14 @@ class RoundRepositoryTests {
         jdbc.update(
                 "UPDATE round SET phase_ends_at = TIMESTAMPADD(SECOND, -1, CURRENT_TIMESTAMP(6)) WHERE id = ?",
                 round.id());
-        lobbyRepository.join(1);
+        lobbyRepository.join(1, Scale.SMALL);
         RoundEngine engine = restarted();
         engine.tick();
         assertThat(rounds.find(round.id()).orElseThrow().phase()).isEqualTo(Phase.ENDED);
         // 정리 잡이 이 이벤트로 바로 돈다
         assertThat(published).containsExactly(new io.github.kanabig.curtaincall.round.service.RoundEnded(round.id()));
         engine.tick();
-        assertThat(rounds.findActive()).hasValueSatisfying(next -> {
+        assertThat(rounds.findActive(Scale.SMALL)).hasValueSatisfying(next -> {
             assertThat(next.id()).isNotEqualTo(round.id());
             assertThat(next.phase()).isEqualTo(Phase.WAITING);
         });
@@ -223,7 +224,7 @@ class RoundRepositoryTests {
     @Test
     @DisplayName("재시작 때 오픈까지 시간이 남은 대기실은 봇을 다시 띄워 이어 간다")
     void restartResumesWaitingRound() {
-        Round round = rounds.createWaiting(30_000).orElseThrow();
+        Round round = rounds.createWaiting(Scale.SMALL, 30_000).orElseThrow();
         assertThat(rounds.attachSession(round.id(), 99)).isTrue();
 
         restarted().tick();
@@ -235,7 +236,7 @@ class RoundRepositoryTests {
     @Test
     @DisplayName("재시작 때 이미 오픈 시각이 지난 대기실은 정리한다")
     void restartAbortsLateWaitingRound() {
-        Round round = rounds.createWaiting(30_000).orElseThrow();
+        Round round = rounds.createWaiting(Scale.SMALL, 30_000).orElseThrow();
         assertThat(rounds.attachSession(round.id(), 99)).isTrue();
         jdbc.update(
                 "UPDATE round SET phase_ends_at = TIMESTAMPADD(SECOND, -1, CURRENT_TIMESTAMP(6)),"
@@ -250,8 +251,8 @@ class RoundRepositoryTests {
     @Test
     @DisplayName("생성 응답을 잃으면 저장해 둔 키로 다시 요청해 회차 하나가 라운드에 연결된다(재시작해도 같다)")
     void retriesCreationWithSameKey() {
-        lobbyRepository.join(1);
-        Round round = rounds.createWaiting(30_000).orElseThrow();
+        lobbyRepository.join(1, Scale.SMALL);
+        Round round = rounds.createWaiting(Scale.SMALL, 30_000).orElseThrow();
         int keysBefore = GATEWAY.createKeys.size();
         int createdBefore = GATEWAY.createRequests.size();
         GATEWAY.sessionsByKey.clear();

@@ -2,6 +2,7 @@ package io.github.kanabig.curtaincall.round.service;
 
 import io.github.kanabig.curtaincall.round.config.RoundProperties;
 import io.github.kanabig.curtaincall.round.domain.Round;
+import io.github.kanabig.curtaincall.round.domain.Scale;
 import io.github.kanabig.curtaincall.round.repository.LobbyRepository;
 import io.github.kanabig.curtaincall.round.repository.RoundRepository;
 import java.util.Optional;
@@ -24,25 +25,25 @@ public class LobbyService {
     }
 
     /** 참가한다. 여러 번 불러도 한 번만 센다. */
-    public Status join(long userId) {
-        lobby.join(userId);
-        return status();
+    public Status join(long userId, Scale scale) {
+        lobby.join(userId, scale);
+        return status(scale);
     }
 
     /** 참가 확인. 참가한 적 없으면 empty. */
-    public Optional<Status> heartbeat(long userId) {
-        return lobby.touch(userId) ? Optional.of(status()) : Optional.empty();
+    public Optional<Status> heartbeat(long userId, Scale scale) {
+        return lobby.touch(userId, scale) ? Optional.of(status(scale)) : Optional.empty();
     }
 
-    /** 지금 참가 중인 사용자 수. */
-    public int participants() {
-        return lobby.countActive(properties.lobby().participantTtl().toMillis());
+    /** 이 크기의 대기실에 지금 참가 중인 사용자 수. */
+    public int participants(Scale scale) {
+        return lobby.countActive(scale, properties.lobby().participantTtl().toMillis());
     }
 
     /** 현재 라운드와 참가자 수. 열린 라운드가 없으면 유휴이고, 참가자가 있으면 엔진이 곧 대기실을 연다. */
-    public Status status() {
-        Optional<Round> active = rounds.findActive();
-        return new Status(active.orElse(null), participants());
+    public Status status(Scale scale) {
+        Optional<Round> active = rounds.findActive(scale);
+        return new Status(active.orElse(null), participants(scale));
     }
 
     /** 현재 라운드(없으면 유휴)와 참가자 수. */
