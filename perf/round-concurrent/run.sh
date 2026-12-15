@@ -2,7 +2,7 @@
 # 소·중·대 동시 순환 측정. 사용법: perf/round-concurrent/run.sh [프로젝트 이름]
 # 환경변수: SCALES="SMALL MEDIUM LARGE"(입장시킬 크기) DURATION=초(기본 1500) FRESH=1(볼륨까지 지우고 시작)
 #   KEEP_STACK=1(끝난 뒤 스택을 내리지 않는다) LOCK_WAIT_S=초(측정 락을 기다리는 시간, 기본 0) EXTRA_COMPOSE=추가 compose 파일
-# 수집: stats.csv(컨테이너 CPU·메모리, 약 2초 간격), phases.tsv(round 행 0.5초 폴링), prom-*.json(Prometheus 범위 쿼리)
+# 수집: logs/*.log(payment·reservation·round 컨테이너 로그, 종료 시 저장), stats.csv(컨테이너 CPU·메모리, 약 2초 간격), phases.tsv(round 행 0.5초 폴링), prom-*.json(Prometheus 범위 쿼리)
 # 결과는 perf/round-concurrent/results/<시각>/ 에 남기고 커밋하지 않는다.
 set -euo pipefail
 exec 9>/tmp/curtaincall-bench.lock
@@ -22,6 +22,11 @@ compose() { docker compose -p "$PROJECT" -f compose.yml -f compose.demo.yml -f c
 # 종료·실패 어느 쪽이든 백그라운드 수집을 멈추고 스택을 내린다(up 실패도 포함)
 cleanup() {
     kill $(jobs -p) 2>/dev/null || true
+    # 스택을 내리면 로그가 사라지므로 먼저 저장한다(실패한 실행도 포함)
+    mkdir -p "$OUT/logs"
+    for SVC in payment reservation round; do
+        for CID in $(compose ps -a -q "$SVC" 2>/dev/null); do docker logs -t "$CID" > "$OUT/logs/$SVC.log" 2>&1 || true; done
+    done
     pkill -f -- "-p $PROJECT .*exec -T mysql" 2>/dev/null || true
     if [ "${KEEP_STACK:-0}" != "1" ]; then compose down -v --remove-orphans >/dev/null 2>&1 || true; fi
 }
