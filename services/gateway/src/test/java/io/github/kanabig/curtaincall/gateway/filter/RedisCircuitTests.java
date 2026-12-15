@@ -73,7 +73,7 @@ class RedisCircuitTests {
         advance(Duration.ofSeconds(1));
 
         // 처음 열린 시각 기준 2초가 지났으므로 프로브가 나간다
-        assertThat(call(Mono.just("OK")).block()).isEqualTo("OK");
+        assertThat(call(Mono.just("OK")).block()).isEqualTo("FALLBACK");
         assertThat(circuit.isOpen()).isFalse();
     }
 
@@ -84,8 +84,15 @@ class RedisCircuitTests {
         advance(Duration.ofSeconds(2));
 
         Sinks.One<String> probe = Sinks.one();
-        var probeResult = new String[1];
-        call(probe.asMono()).subscribe(r -> probeResult[0] = r);
+        var triggered = new AtomicInteger();
+        // 프로브를 띄운 요청은 프로브 응답을 기다리지 않고 바로 끝난다
+        assertThat(call(Mono.defer(() -> {
+                            triggered.incrementAndGet();
+                            return probe.asMono();
+                        }))
+                        .block(Duration.ofMillis(500)))
+                .isEqualTo("FALLBACK");
+        assertThat(triggered).hasValue(1);
 
         var called = new AtomicInteger();
         for (int i = 0; i < 3; i++) {
@@ -98,8 +105,9 @@ class RedisCircuitTests {
         }
         assertThat(called).hasValue(0);
 
+        assertThat(circuit.isOpen()).isTrue();
+
         probe.tryEmitValue("OK");
-        assertThat(probeResult[0]).isEqualTo("OK");
         assertThat(circuit.isOpen()).isFalse();
         assertThat(call(Mono.just("OK")).block()).isEqualTo("OK");
     }
@@ -117,20 +125,30 @@ class RedisCircuitTests {
         assertThat(circuit.isOpen()).isTrue();
 
         advance(Duration.ofSeconds(1));
-        assertThat(call(Mono.just("OK")).block()).isEqualTo("OK");
+        assertThat(call(Mono.just("OK")).block()).isEqualTo("FALLBACK"); // 프로브
         assertThat(circuit.isOpen()).isFalse();
+        assertThat(call(Mono.just("OK")).block()).isEqualTo("OK");
     }
 
     @Test
-    @DisplayName("프로브가 결과 없이 취소돼도 서킷이 반열림에 갇히지 않는다")
-    void cancelledProbeReopens() {
-        call(Mono.error(new IllegalStateException("timeout"))).block();
+    @DisplayName("프로브가 제한 시간을 넘겨도 요청은 기다리지 않고, 서킷은 다시 열린다")
+    void slowProbeDoesNotBlockRequest() throws InterruptedException {
+        var shortTimeout = Duration.ofMillis(100);
+        circuit.call(() -> Mono.<String>error(new IllegalStateException("timeout")), shortTimeout, "FALLBACK", () -> {})
+                .block();
         advance(Duration.ofSeconds(2));
 
-        call(Sinks.<String>one().asMono()).subscribe().dispose();
-        advance(Duration.ofSeconds(2));
+        long start = System.nanoTime();
+        var result = circuit.call(
+                        () -> Sinks.<String>one().asMono(), shortTimeout, "FALLBACK", failOpen::incrementAndGet)
+                .block();
+        assertThat(result).isEqualTo("FALLBACK");
+        assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(shortTimeout);
 
-        assertThat(call(Mono.just("OK")).block()).isEqualTo("OK");
+        // 프로브가 시간 초과로 실패하면 반열림에 갇히지 않고 다시 열린다
+        Thread.sleep(300);
+        advance(Duration.ofSeconds(2));
+        assertThat(call(Mono.just("OK")).block()).isEqualTo("FALLBACK");
         assertThat(circuit.isOpen()).isFalse();
     }
 
@@ -150,7 +168,7 @@ class RedisCircuitTests {
         call(Mono.just("OK")); // 구독하지 않음
         advance(Duration.ofSeconds(60));
 
-        assertThat(call(Mono.just("OK")).block()).isEqualTo("OK");
+        assertThat(call(Mono.just("OK")).block()).isEqualTo("FALLBACK"); // 프로브
         assertThat(circuit.isOpen()).isFalse();
     }
 
