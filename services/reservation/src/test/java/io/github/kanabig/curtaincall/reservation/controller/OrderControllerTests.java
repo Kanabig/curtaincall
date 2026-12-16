@@ -140,4 +140,45 @@ class OrderControllerTests extends OrderIntegrationTest {
         assertThat(second.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
         assertThat(second.getBody()).containsEntry("code", "ORDER_ALREADY_EXISTS");
     }
+
+    @Test
+    @DisplayName("65자 카드 토큰은 400이고 주문·좌석·outbox·멱등 키에 흔적이 없어 같은 키로 64자를 다시 보내면 202")
+    void cardTokenLength() {
+        var hold = hold(USER, 1L);
+        String orderId = (String) call(HttpMethod.POST, "/api/v1/orders", USER, key(), Map.of("holdId", hold.holdId()))
+                .getBody()
+                .get("orderId");
+        String path = "/api/v1/orders/" + orderId + "/payment";
+        String key = key();
+
+        var rejected = call(HttpMethod.POST, path, USER, key, Map.of("method", "CARD", "cardToken", "a".repeat(65)));
+
+        assertThat(rejected.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(rejected.getBody()).containsEntry("code", "INVALID_REQUEST");
+        assertThat(status(orderId)).isEqualTo("PENDING_PAYMENT");
+        assertThat(outboxTypes(orderId)).isEmpty();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM idempotency_key WHERE idem_key = ?", Integer.class, key))
+                .isZero();
+        assertThat(jdbc.queryForObject(
+                        "SELECT COUNT(*) FROM seat_inventory WHERE hold_id = ? AND pay_locked",
+                        Integer.class,
+                        hold.holdId()))
+                .isZero();
+
+        var accepted = call(HttpMethod.POST, path, USER, key, Map.of("method", "CARD", "cardToken", "a".repeat(64)));
+
+        assertThat(accepted.getStatusCode()).isEqualTo(HttpStatus.ACCEPTED);
+        assertThat(jdbc.queryForObject("SELECT card_token FROM orders WHERE order_id = ?", String.class, orderId))
+                .hasSize(64);
+    }
+
+    @Test
+    @DisplayName("orders.card_token 길이는 payment와 같은 64")
+    void cardTokenColumnLength() {
+        assertThat(jdbc.queryForObject(
+                        "SELECT character_maximum_length FROM information_schema.columns"
+                                + " WHERE table_schema = DATABASE() AND table_name = 'orders' AND column_name = 'card_token'",
+                        Integer.class))
+                .isEqualTo(64);
+    }
 }
