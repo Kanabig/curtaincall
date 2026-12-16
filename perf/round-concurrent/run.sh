@@ -2,7 +2,7 @@
 # 소·중·대 동시 순환 측정. 사용법: perf/round-concurrent/run.sh [프로젝트 이름]
 # 환경변수: SCALES="SMALL MEDIUM LARGE"(입장시킬 크기) DURATION=초(기본 1500) FRESH=1(볼륨까지 지우고 시작)
 #   KEEP_STACK=1(끝난 뒤 스택을 내리지 않는다) LOCK_WAIT_S=초(측정 락을 기다리는 시간, 기본 0) EXTRA_COMPOSE=추가 compose 파일
-# 수집: logs/*.log(payment·reservation·round 컨테이너 로그, 종료 시 저장), stats.csv(컨테이너 CPU·메모리, 약 2초 간격), phases.tsv(round 행 0.5초 폴링), prom-*.json(Prometheus 범위 쿼리)
+# 수집: logs/*.log(gateway·queue·payment·reservation·round 컨테이너 로그, 종료 시 저장), stats.csv(컨테이너 CPU·메모리, 약 2초 간격), phases.tsv(round 행 0.5초 폴링), prom-*.json(Prometheus 범위 쿼리)
 # 결과는 perf/round-concurrent/results/<시각>/ 에 남기고 커밋하지 않는다.
 set -euo pipefail
 exec 9>/tmp/curtaincall-bench.lock
@@ -24,7 +24,7 @@ cleanup() {
     kill $(jobs -p) 2>/dev/null || true
     # 스택을 내리면 로그가 사라지므로 먼저 저장한다(실패한 실행도 포함)
     mkdir -p "$OUT/logs"
-    for SVC in payment reservation round; do
+    for SVC in gateway queue payment reservation round; do
         for CID in $(compose ps -a -q "$SVC" 2>/dev/null); do docker logs -t "$CID" > "$OUT/logs/$SVC.log" 2>&1 || true; done
     done
     pkill -f -- "-p $PROJECT .*exec -T mysql" 2>/dev/null || true
@@ -64,5 +64,5 @@ q 'sum by (le)(http_server_requests_seconds_bucket{application="reservation",uri
 echo "$START $END" > "$OUT/window.txt"
 # 라운드 요약(크기별 매진·확정 수). 스택을 내리기 전에 남긴다
 compose exec -T mysql sh -c 'mysql -uroot -p"$MYSQL_ROOT_PASSWORD" -B -e "SELECT round_id, scale, outcome, sold_out_millis, bot_count, confirmed_count, refunded_count, cancelled_count, missed_count FROM round_db.round_summary ORDER BY round_id" 2>/dev/null' > "$OUT/round-summary.tsv" || true
-compose logs --no-color --since "$((END-START))s" round gateway reservation queue 2>&1 | grep -E "WARN|ERROR" | cut -c1-300 > "$OUT/warn.log" || true
+compose logs --no-color --since "$((END-START))s" round gateway reservation queue 2>&1 | grep -E -A15 "WARN|ERROR" | cut -c1-300 > "$OUT/warn.log" || true
 echo "결과: $OUT"

@@ -15,6 +15,9 @@ spring:
       enabled: true
 server:
   port: 8088
+  tomcat:
+    # gateway의 연결 풀 max-idle-time보다 길어야 한다
+    keep-alive-timeout: 60s
 round:
   # 봇과 관리 호출은 모두 gateway의 공개 경로로만 나간다
   gateway-url: ${ROUND_GATEWAY_URL:http://gateway:8080}

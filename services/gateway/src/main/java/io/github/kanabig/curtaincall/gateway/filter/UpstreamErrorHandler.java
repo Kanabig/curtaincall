@@ -1,7 +1,6 @@
 package io.github.kanabig.curtaincall.gateway.filter;
 
-import java.net.ConnectException;
-import java.net.UnknownHostException;
+import java.io.IOException;
 import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
@@ -27,8 +26,9 @@ public class UpstreamErrorHandler implements WebExceptionHandler {
         if (exchange.getResponse().isCommitted()) {
             return Mono.error(ex);
         }
-        // 연결 실패는 ResponseStatusException으로 감싸지지 않고 그대로 올라온다. 컨테이너가 없어 이름을 해석하지 못한 경우(compose 프로파일이 꺼진 서비스)도 같다
-        if (hasCause(ex, ConnectException.class) || hasCause(ex, UnknownHostException.class)) {
+        // 연결 실패·끊김은 ResponseStatusException으로 감싸지지 않고 그대로 올라온다. 연결 거부, 이름 해석 실패(compose 프로파일이 꺼진 서비스), 응답 전에 닫힌 연결이 모두
+        // IOException이다
+        if (hasCause(ex, IOException.class)) {
             return unavailable(exchange);
         }
         if (!(ex instanceof ResponseStatusException rse)) {

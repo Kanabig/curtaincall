@@ -22,4 +22,5 @@ dependencies {
 // 테스트가 배포 설정을 읽는다. 이 파일만 바뀌어도 다시 돌게 입력으로 둔다
 tasks.named('test') {
     inputs.files(rootProject.file('compose.yml'), rootProject.file('frontend/nginx.conf'))
+    inputs.files(rootProject.fileTree('services') { include '*/src/main/resources/application.yml' })
 }
