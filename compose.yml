@@ -97,6 +97,8 @@ services:
       CURTAINCALL_JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET}
       # queue가 서명한 입장 토큰을 같은 키로 검증한다
       CURTAINCALL_JWT_ENTRY_SECRET: ${JWT_ENTRY_SECRET}
+      # 브라우저 요청은 frontend의 nginx를 거치므로 X-Forwarded-For로 IP 한도를 센다. 호스트의 8080은 루프백에만 연다
+      RATE_LIMIT_TRUST_FORWARDED_FOR: ${RATE_LIMIT_TRUST_FORWARDED_FOR:-true}
     healthcheck:
       <<: *java-health
       # actuator는 외부 포트(8080)와 분리된 관리 포트에서만 연다

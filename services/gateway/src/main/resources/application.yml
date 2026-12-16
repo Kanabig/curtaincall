@@ -80,7 +80,7 @@ curtaincall:
     timeout: 250ms
     # 실패 뒤 이 시간 동안은 Redis를 부르지 않고 통과시킨다
     circuit-open: 2s
-    # gateway가 가장 앞단이면 false. X-Forwarded-For는 클라이언트가 임의로 보낼 수 있다
+    # gateway가 가장 앞단이면 false. X-Forwarded-For는 클라이언트가 임의로 보낼 수 있다. compose는 nginx 뒤라 true로 넣는다
     trust-forwarded-for: ${RATE_LIMIT_TRUST_FORWARDED_FOR:false}
   jwt:
     # 비밀값이라 기본값을 두지 않는다. 환경변수로 넣는다

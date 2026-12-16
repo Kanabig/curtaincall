@@ -18,3 +18,8 @@ dependencies {
     // Reactor Context의 추적 ID를 로그 MDC로 옮긴다
     implementation 'io.micrometer:context-propagation'
 }
+
+// 테스트가 배포 설정을 읽는다. 이 파일만 바뀌어도 다시 돌게 입력으로 둔다
+tasks.named('test') {
+    inputs.files(rootProject.file('compose.yml'), rootProject.file('frontend/nginx.conf'))
+}
