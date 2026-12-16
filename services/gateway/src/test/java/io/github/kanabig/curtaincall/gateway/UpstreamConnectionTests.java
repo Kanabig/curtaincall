@@ -39,7 +39,7 @@ import org.springframework.test.web.reactive.server.WebTestClient;
             "curtaincall.jwt.access-secret=test-access-secret-0123456789abcdef-test",
             "curtaincall.jwt.entry-secret=test-entry-secret-0123456789abcdef-test",
             "management.server.port=0",
-            "spring.cloud.gateway.server.webflux.httpclient.pool.max-idle-time=200ms"
+            "spring.cloud.gateway.server.webflux.httpclient.pool.max-idle-time=500ms"
         })
 class UpstreamConnectionTests {
 
