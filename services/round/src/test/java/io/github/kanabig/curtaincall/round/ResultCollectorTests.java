@@ -26,6 +26,7 @@ import io.github.kanabig.curtaincall.testsupport.TestContainersConfig;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.io.IOException;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
@@ -320,6 +321,25 @@ class ResultCollectorTests {
         collector.collectPending();
 
         assertThat(service.mine(round.id(), 2001).outcome()).isEqualTo("CONFIRMED");
+    }
+
+    @Test
+    @DisplayName("다시 조회할 시각이 되기 전에는 실패한 라운드를 조회하지 않는다")
+    void waitsForRetryTime() {
+        Round round = resultRound(760);
+        records(round, 2001, 2002);
+        rounds.countCollectAttempt(round.id(), Duration.ofMinutes(1));
+        int calls = INTERNALS.calls.get();
+
+        collector.collectPending();
+        assertThat(INTERNALS.calls.get()).isEqualTo(calls);
+
+        jdbc.update(
+                "UPDATE round SET collect_retry_at = TIMESTAMPADD(SECOND, -1, CURRENT_TIMESTAMP(6)) WHERE id = ?",
+                round.id());
+        collector.collectPending();
+
+        assertThat(results.findSummary(round.id())).isPresent();
     }
 
     @Test
