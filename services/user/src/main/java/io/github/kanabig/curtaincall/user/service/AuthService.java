@@ -9,6 +9,7 @@ import io.github.kanabig.curtaincall.user.entity.User;
 import io.github.kanabig.curtaincall.user.error.UserErrorCode;
 import io.github.kanabig.curtaincall.user.repository.UserRepository;
 import io.micrometer.core.instrument.MeterRegistry;
+import java.util.Optional;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -67,6 +68,8 @@ public class AuthService {
      * 401로 응답한다.
      */
     public TokenResponse refresh(String refreshToken) {
+        // 회전하면 기존 토큰이 폐기되므로 실패할 수 있는 DB 조회를 먼저 한다. 조회가 실패하면 같은 토큰으로 다시 올 수 있다
+        Optional<User> owner = refreshTokens.findUserId(refreshToken).flatMap(repository::findById);
         RefreshTokenStore.Rotation rotation = refreshTokens.rotate(refreshToken);
         switch (rotation.outcome()) {
             case REUSED -> {
@@ -84,14 +87,23 @@ public class AuthService {
             default -> {}
         }
         // 탈퇴·삭제된 회원이면 새 토큰을 주지 않는다. 역할은 재발급 시점의 값을 쓴다
-        User user = repository.findById(rotation.userId()).orElse(null);
+        User user = owner.filter(u -> u.getId().equals(rotation.userId())).orElse(null);
         if (user == null) {
             refreshTokens.revoke(rotation.newToken());
             throw new BusinessException(UserErrorCode.INVALID_REFRESH_TOKEN);
         }
-        userService.touchGuest(user.getId());
+        touchGuest(user.getId());
         return new TokenResponse(
                 accessTokenIssuer.issue(user), rotation.newToken(), accessTokenIssuer.expiresInSeconds());
+    }
+
+    /** 활동 시각은 게스트 정리에만 쓴다. 갱신에 실패해도 이미 회전한 토큰은 돌려줘야 한다. */
+    private void touchGuest(long userId) {
+        try {
+            userService.touchGuest(userId);
+        } catch (RuntimeException e) {
+            log.warn("게스트 활동 시각 갱신 실패 userId={}", userId, e);
+        }
     }
 
     /** 이 토큰의 계열을 폐기한다. 없는 토큰이어도 성공으로 본다(멱등). */

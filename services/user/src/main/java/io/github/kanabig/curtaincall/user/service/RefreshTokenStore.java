@@ -1,6 +1,8 @@
 package io.github.kanabig.curtaincall.user.service;
 
+import io.github.kanabig.curtaincall.common.web.error.BusinessException;
 import io.github.kanabig.curtaincall.user.config.UserProperties;
+import io.github.kanabig.curtaincall.user.error.UserErrorCode;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -8,6 +10,11 @@ import java.security.SecureRandom;
 import java.util.Base64;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Optional;
+import java.util.function.Supplier;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataAccessException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.stereotype.Component;
@@ -28,6 +35,8 @@ import org.springframework.stereotype.Component;
  */
 @Component
 public class RefreshTokenStore {
+
+    private static final Logger log = LoggerFactory.getLogger(RefreshTokenStore.class);
 
     static final String KEY_PREFIX = "user:refresh:";
     static final String USED_PREFIX = "user:refresh:used:";
@@ -125,9 +134,22 @@ public class RefreshTokenStore {
     public String issue(long userId) {
         String token = newToken();
         String family = newToken();
-        redis.opsForValue().set(key(token), userId + ":" + family, properties.refreshTtl());
-        redis.opsForValue().set(FAMILY_PREFIX + family, hash(token), properties.refreshTtl());
+        call(() -> {
+            redis.opsForValue().set(key(token), userId + ":" + family, properties.refreshTtl());
+            redis.opsForValue().set(FAMILY_PREFIX + family, hash(token), properties.refreshTtl());
+            return null;
+        });
         return token;
+    }
+
+    /** 지금 쓸 수 있는 토큰의 사용자. 회전 전에 사용자를 조회하는 용도이고 판정은 {@link #rotate}가 한다. */
+    public Optional<Long> findUserId(String token) {
+        String value = call(() -> redis.opsForValue().get(key(token)));
+        if (value == null) {
+            return Optional.empty();
+        }
+        int sep = value.indexOf(':');
+        return Optional.of(Long.valueOf(sep < 0 ? value : value.substring(0, sep)));
     }
 
     /** 토큰을 폐기하고 같은 계열의 새 토큰을 발급한다. 이미 회전된 토큰이면 계열 전체를 폐기한다. */
@@ -135,15 +157,16 @@ public class RefreshTokenStore {
     public Rotation rotate(String token) {
         String newToken = newToken();
         String newHash = hash(newToken);
-        List<Object> result = redis.execute(
+        String newFamily = newToken();
+        List<Object> result = call(() -> redis.execute(
                 rotateScript,
                 List.of(key(token), USED_PREFIX + hash(token), KEY_PREFIX + newHash),
                 String.valueOf(properties.refreshTtl().toSeconds()),
-                newToken(),
+                newFamily,
                 FAMILY_PREFIX,
                 newHash,
                 KEY_PREFIX,
-                String.valueOf(properties.refreshReuseGrace().toMillis()));
+                String.valueOf(properties.refreshReuseGrace().toMillis())));
         String outcome = String.valueOf(result.get(0));
         return switch (outcome) {
             case "ROTATED" ->
@@ -156,7 +179,18 @@ public class RefreshTokenStore {
 
     /** 로그아웃: 이 토큰의 계열을 폐기한다. 없는 토큰이어도 성공으로 본다. */
     public void revoke(String token) {
-        redis.execute(revokeScript, List.of(key(token), USED_PREFIX + hash(token)), FAMILY_PREFIX, KEY_PREFIX);
+        call(() ->
+                redis.execute(revokeScript, List.of(key(token), USED_PREFIX + hash(token)), FAMILY_PREFIX, KEY_PREFIX));
+    }
+
+    /** Redis에 접근하지 못하면 503(queue의 QUEUE_UNAVAILABLE과 같은 처리). */
+    private <T> T call(Supplier<T> action) {
+        try {
+            return action.get();
+        } catch (DataAccessException e) {
+            log.warn("Redis 호출 실패: {}", e.toString());
+            throw new BusinessException(UserErrorCode.AUTH_UNAVAILABLE);
+        }
     }
 
     private String newToken() {

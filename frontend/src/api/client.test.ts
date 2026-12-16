@@ -109,6 +109,33 @@ describe('request: 401 → refresh', () => {
     expect(tokenStore.get()).toEqual({ accessToken: 'tab2-access', refreshToken: 'tab2-refresh' })
   })
 
+  it.each([429, 500, 503])('refresh가 %i이면 토큰을 남기고 그 오류를 던지며, 복구 뒤 같은 세션으로 이어진다', async (status) => {
+    let down = true
+    handler = (url) => {
+      if (url === '/api/v1/auth/refresh') {
+        return down ? json(status, { code: 'AUTH_UNAVAILABLE' }) : json(200, { accessToken: 'new-access', refreshToken: 'new-refresh' })
+      }
+      return calls[calls.length - 1].auth === 'Bearer new-access' ? json(200, { ok: true }) : json(401, { code: 'UNAUTHORIZED' })
+    }
+
+    await expect(request('/users/me', { auth: true })).rejects.toMatchObject({ status })
+    expect(tokenStore.get()).toEqual({ accessToken: 'old-access', refreshToken: 'old-refresh' })
+
+    down = false
+    await expect(request('/users/me', { auth: true })).resolves.toEqual({ ok: true })
+    expect(tokenStore.get()).toEqual({ accessToken: 'new-access', refreshToken: 'new-refresh' })
+  })
+
+  it('refresh 요청이 네트워크 오류면 토큰을 남긴다', async () => {
+    handler = (url) => {
+      if (url === '/api/v1/auth/refresh') throw new TypeError('network')
+      return json(401, { code: 'UNAUTHORIZED' })
+    }
+
+    await expect(request('/users/me', { auth: true })).rejects.toBeInstanceOf(TypeError)
+    expect(tokenStore.get()).toEqual({ accessToken: 'old-access', refreshToken: 'old-refresh' })
+  })
+
   it('auth가 아닌 요청은 401이어도 refresh하지 않는다', async () => {
     handler = () => json(401, { code: 'INVALID_CREDENTIALS' })
     await expect(request('/auth/login', { method: 'POST', body: {} })).rejects.toBeInstanceOf(ApiError)

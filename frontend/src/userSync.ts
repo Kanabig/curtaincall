@@ -1,4 +1,10 @@
+import { ApiError } from './api/client'
 import type { UserInfo } from './api/types'
+
+export const RETRY_MS = 3000
+
+// 429·5xx·네트워크 오류. 로그아웃으로 보지 않고 다시 받는다
+const isTransient = (e: unknown) => !(e instanceof ApiError) || e.status === 429 || e.status >= 500
 
 export interface UserSyncDeps {
   hasToken: () => boolean
@@ -17,7 +23,9 @@ export function watchUser(d: UserSyncDeps): () => void {
   let stopped = false
   // 토큰이 지워질 때 올려, 그 전에 보낸 응답이 늦게 와도 사용자를 다시 채우지 않는다
   let gen = 0
+  let retry: ReturnType<typeof setTimeout> | undefined
   const load = () => {
+    clearTimeout(retry)
     const mine = gen
     d.fetchMe()
       .then((u) => {
@@ -25,17 +33,26 @@ export function watchUser(d: UserSyncDeps): () => void {
         loaded = true
         d.setUser(u)
       })
-      .catch(() => {
-        if (!stopped && mine === gen) d.setUser(null)
-      })
-      .finally(() => {
+      .then(() => {
         if (!stopped && mine === gen) d.setLoading(false)
+      })
+      .catch((e) => {
+        if (stopped || mine !== gen) return
+        if (isTransient(e) && d.hasToken()) {
+          // 불러오는 중으로 두고 다시 시도한다
+          clearTimeout(retry)
+          retry = setTimeout(load, RETRY_MS)
+          return
+        }
+        d.setUser(null)
+        d.setLoading(false)
       })
   }
   if (d.hasToken()) load()
   const off = d.onTokenChange(() => {
     if (!d.hasToken()) {
       gen++
+      clearTimeout(retry)
       loaded = false
       d.setLoading(false)
       d.setUser(null)
@@ -46,6 +63,7 @@ export function watchUser(d: UserSyncDeps): () => void {
   })
   return () => {
     stopped = true
+    clearTimeout(retry)
     off()
   }
 }
