@@ -25,6 +25,9 @@ spring:
           time_zone: UTC
 server:
   port: 8081
+  tomcat:
+    # gateway의 연결 풀 max-idle-time보다 길어야 한다
+    keep-alive-timeout: 60s
 logging:
   pattern:
     level: "%5p [${spring.application.name},%X{requestId:-}]"

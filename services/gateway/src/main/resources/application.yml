@@ -12,6 +12,9 @@ spring:
           httpclient:
             connect-timeout: ${GATEWAY_CONNECT_TIMEOUT_MS:3000}
             response-timeout: ${GATEWAY_RESPONSE_TIMEOUT:5s}
+            pool:
+              # 하위 서비스의 server.tomcat.keep-alive-timeout보다 짧아야 닫히는 중인 연결을 다시 쓰지 않는다
+              max-idle-time: 30s
           routes:
             - id: user
               uri: ${USER_SERVICE_URL:http://user:8081}
