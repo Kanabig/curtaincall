@@ -3,7 +3,8 @@ import { Link, useLocation } from 'react-router-dom'
 import { api } from '../api'
 import { ApiError } from '../api/client'
 import type { MyResult, RoundSummary } from '../api/types'
-import { OUTCOME_VIEW, RESULT_POLL_MS, barWidths, formatMs, loadRoundId, myRank, resultKind, shouldPollResult, stages, suggestions } from './result'
+import { OUTCOME_VIEW, RESULT_POLL_MS, barWidths, formatMs, loadRoundId, myRank, resultKind, shouldPollResult, stages } from './result'
+import SuggestionCard from './SuggestionCard'
 import { lobbyPath } from './paths'
 
 type State = { kind: 'loading' } | { kind: 'missing' } | { kind: 'error' } | { kind: 'ok'; result: MyResult; summary: RoundSummary | null }
@@ -114,10 +115,7 @@ export default function ResultPage() {
           </section>
         </div>
       )}
-      <section className="card">
-        <strong>다음에 해 볼 것</strong>
-        <ul>{suggestions(r).map((t) => <li key={t}>{t}</li>)}</ul>
-      </section>
+      <SuggestionCard result={r} />
     </div>
   )
 }
