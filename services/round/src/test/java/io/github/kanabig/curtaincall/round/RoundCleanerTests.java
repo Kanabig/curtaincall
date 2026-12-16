@@ -436,4 +436,24 @@ class RoundCleanerTests {
 
         assertThat(exists(pending)).isTrue();
     }
+
+    @Test
+    @DisplayName("다시 모을 결과가 남은 라운드의 회차는 지우지 않고, 재집계 제한 시간이 지나면 지운다")
+    void waitsForRecollection() {
+        long pending = endedRound(901, true, "MINUTE, -10");
+        long expired = endedRound(902, true, "MINUTE, -30");
+        jdbc.update("UPDATE round_summary SET recollect_at = CURRENT_TIMESTAMP(6)");
+        for (long session = 903; session <= 904; session++) {
+            endedRound(session, true, "MINUTE, -1");
+        }
+
+        cleaner.cleanOnce();
+
+        assertThat(cleaned(pending)).isFalse();
+        assertThat(cleaned(expired)).isTrue();
+
+        jdbc.update("UPDATE round_summary SET recollect_at = NULL WHERE round_id = ?", pending);
+        cleaner.cleanOnce();
+        assertThat(cleaned(pending)).isTrue();
+    }
 }

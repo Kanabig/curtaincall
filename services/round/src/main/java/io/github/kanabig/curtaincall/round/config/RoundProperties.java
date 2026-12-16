@@ -46,14 +46,17 @@ public record RoundProperties(
             @DefaultValue("1h") Duration retention) {}
 
     /**
-     * 라운드 결과 집계. 기록은 reservation·queue의 내부 조회 API에서 모은다. 결과 단계에 들어가 {@code collectDelay}가 지나면 한 번 모으고, 실패하면 {@code maxAttempts}까지 다시 한다.
+     * 라운드 결과 집계. 기록은 reservation·queue의 내부 조회 API에서 모은다. 결과 단계에 들어가 {@code collectDelay}가 지나면 한 번 모으고, 실패하면 {@code maxAttempts}까지 다시 한다. 결제 중인 참가자가 남으면 {@code recollectInterval}마다 다시 모으고,
+     * 라운드가 끝난 지 {@code recollectWindow}가 지나면 멈춘다. 이 기간은 reservation의 결제 포기 시간(15분)보다 길어야 한다.
      */
     public record Result(
             @DefaultValue("http://reservation:8084") String reservationUrl,
             @DefaultValue("http://queue:8083") String queueUrl,
             @DefaultValue("3s") Duration collectDelay,
             @DefaultValue("100") int retain,
-            @DefaultValue("5") int maxAttempts) {}
+            @DefaultValue("5") int maxAttempts,
+            @DefaultValue("10s") Duration recollectInterval,
+            @DefaultValue("20m") Duration recollectWindow) {}
 
     /**
      * 봇 한 명의 행동 규칙.

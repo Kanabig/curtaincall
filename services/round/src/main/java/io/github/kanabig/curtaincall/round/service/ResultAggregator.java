@@ -29,7 +29,7 @@ import java.util.TreeSet;
 final class ResultAggregator {
 
     private static final int TOP_SIZE = 10;
-    private static final Set<String> PAYMENT_DONE = Set.of("CONFIRMED", "FAILED", "REFUNDING");
+    private static final Set<String> PAYMENT_DONE = Set.of("CONFIRMED", "FAILED", "REFUNDING", "REFUND_FAILED");
 
     private ResultAggregator() {}
 
@@ -110,6 +110,7 @@ final class ResultAggregator {
                 counts.getOrDefault(ResultOutcome.REFUNDED, 0),
                 counts.getOrDefault(ResultOutcome.CANCELLED, 0),
                 counts.getOrDefault(ResultOutcome.MISSED, 0),
+                counts.getOrDefault(ResultOutcome.IN_PROGRESS, 0),
                 bots == 0 ? null : in.reaction(),
                 top);
         return new Output(summary, users);
@@ -159,8 +160,9 @@ final class ResultAggregator {
                 List.copyOf(history));
     }
 
-    /** 주문마다 마지막 상태를 보고 정한다. 확정이 하나라도 있으면 확정, 없으면 환불, 취소, 놓침 순이다. */
+    /** 주문마다 마지막 상태를 보고 정한다. 확정이 하나라도 있으면 확정, 없으면 결제 중, 환불, 취소, 놓침 순이다. */
     private static ResultOutcome outcome(List<OrderRecord> orders) {
+        boolean paying = false;
         boolean refunded = false;
         boolean cancelled = false;
         for (OrderRecord order : orders) {
@@ -168,10 +170,14 @@ final class ResultAggregator {
                 case "CONFIRMED" -> {
                     return ResultOutcome.CONFIRMED;
                 }
-                case "REFUNDING", "REFUNDED" -> refunded = true;
+                case "PAYMENT_REQUESTED" -> paying = true;
+                case "REFUNDING", "REFUNDED", "REFUND_FAILED" -> refunded = true;
                 case "CANCEL_REQUESTED", "CANCELLED" -> cancelled = true;
                 default -> {}
             }
+        }
+        if (paying) {
+            return ResultOutcome.IN_PROGRESS;
         }
         if (refunded) {
             return ResultOutcome.REFUNDED;

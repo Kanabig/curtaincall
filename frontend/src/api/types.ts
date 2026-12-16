@@ -130,7 +130,7 @@ export interface LobbyResponse {
   }
 }
 
-export type ResultOutcome = 'CONFIRMED' | 'REFUNDED' | 'CANCELLED' | 'MISSED'
+export type ResultOutcome = 'CONFIRMED' | 'REFUNDED' | 'CANCELLED' | 'MISSED' | 'IN_PROGRESS'
 
 /** GET /rounds/{id}/results/me. 시각은 서버 기록(ISO), 못 거친 단계는 null이다 */
 export interface MyResult {
@@ -156,7 +156,7 @@ export interface RoundSummary {
   soldOutMillis: number | null
   userCount: number
   botCount: number
-  results: { confirmed: number; refunded: number; cancelled: number; missed: number }
+  results: { confirmed: number; refunded: number; cancelled: number; missed: number; inProgress: number }
   botReaction: { bots: number; min: number; median: number; p90: number; max: number } | null
   top: { label: string; bot: boolean; me: boolean; confirmedAfterMillis: number }[]
 }

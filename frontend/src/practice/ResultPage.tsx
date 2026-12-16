@@ -3,7 +3,7 @@ import { Link, useLocation } from 'react-router-dom'
 import { api } from '../api'
 import { ApiError } from '../api/client'
 import type { MyResult, RoundSummary } from '../api/types'
-import { OUTCOME_VIEW, barWidths, formatMs, loadRoundId, myRank, resultKind, stages, suggestions } from './result'
+import { OUTCOME_VIEW, RESULT_POLL_MS, barWidths, formatMs, loadRoundId, myRank, resultKind, shouldPollResult, stages, suggestions } from './result'
 import { lobbyPath } from './paths'
 
 type State = { kind: 'loading' } | { kind: 'missing' } | { kind: 'error' } | { kind: 'ok'; result: MyResult; summary: RoundSummary | null }
@@ -26,13 +26,21 @@ export default function ResultPage() {
         const summary = await api.rounds.summary(roundId).catch(() => null)
         if (alive) setState({ kind: 'ok', result, summary })
       } catch (e) {
-        if (alive) setState({ kind: e instanceof ApiError && e.status === 404 ? 'missing' : 'error' })
+        // 다시 조회하다 실패하면 보고 있던 결과를 남긴다
+        if (alive) setState((prev) => (prev.kind === 'ok' ? { ...prev } : { kind: e instanceof ApiError && e.status === 404 ? 'missing' : 'error' }))
       }
     })()
     return () => {
       alive = false
     }
   }, [roundId, tries])
+
+  // 결제 중인 결과는 서버가 다시 모으는 동안 주기적으로 읽는다
+  useEffect(() => {
+    if (state.kind !== 'ok' || !shouldPollResult(state.result, tries)) return
+    const timer = setTimeout(() => setTries((n) => n + 1), RESULT_POLL_MS)
+    return () => clearTimeout(timer)
+  }, [state, tries])
 
   if (state.kind === 'loading') return <p className="hint" role="status">결과를 불러오는 중이에요.</p>
   if (state.kind === 'error') return <p className="hint" role="alert">결과를 불러오지 못했어요. 잠시 뒤 다시 열어 주세요.</p>
