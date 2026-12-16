@@ -30,6 +30,7 @@ export const OUTCOME_VIEW: Record<ResultOutcome, { mark: string; title: string; 
   REFUNDED: { mark: '환불', title: '결제 중 좌석을 놓쳤어요', desc: '결제하는 사이 좌석을 잃어 환불 처리됐어요.' },
   CANCELLED: { mark: '취소', title: '확정 뒤 취소했어요', desc: '확정한 예매를 직접 취소했어요.' },
   MISSED: { mark: '실패', title: '이번에는 좌석을 잡지 못했어요', desc: '라운드가 끝날 때까지 확정한 예매가 없어요.' },
+  IN_PROGRESS: { mark: '확인 중', title: '결제 결과를 확인하고 있어요', desc: '결제가 아직 끝나지 않았어요. 결과가 나오면 이 화면이 바뀌어요.' },
 }
 
 const gap = (from: string | null, to: string | null): number | null => {
@@ -83,6 +84,12 @@ export function suggestions(r: MyResult): string[] {
   if (out.length === 0 && r.outcome === 'CONFIRMED') out.push('특별히 놓친 단계가 없어요. 다음 라운드에서는 시간을 더 줄여 보세요.')
   return out
 }
+
+export const RESULT_POLL_MS = 5000
+/** 서버는 라운드가 끝나고 20분까지 다시 모은다 */
+const RESULT_POLL_LIMIT = (20 * 60_000) / RESULT_POLL_MS
+
+export const shouldPollResult = (r: MyResult, polls: number) => r.outcome === 'IN_PROGRESS' && polls < RESULT_POLL_LIMIT
 
 export type ResultKind = 'none' | 'joinedOnly' | 'played'
 

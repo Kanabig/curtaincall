@@ -379,4 +379,141 @@ class ResultCollectorTests {
                 event -> {},
                 new SimpleMeterRegistry());
     }
+
+    /** 사용자 2001은 {@code status}까지 간 주문 하나, 봇 2002는 확정 주문 하나를 가진다. */
+    private void payingRecords(Round round, String... statuses) {
+        records(round, 2001, 2002);
+        StringBuilder history =
+                new StringBuilder("{\"status\":\"PAYMENT_REQUESTED\",\"at\":\"" + ts(round, 800) + "\"}");
+        for (String status : statuses) {
+            history.append(",{\"status\":\"")
+                    .append(status)
+                    .append("\",\"at\":\"")
+                    .append(ts(round, 1_250))
+                    .append("\"}");
+        }
+        INTERNALS.reservation(
+                round.sessionId(),
+                "{\"holds\":[],\"orders\":[{\"orderId\":\"o-1\",\"userId\":2001,\"history\":[" + history + "]}]}");
+    }
+
+    private void makeRecollectDue(Round round) {
+        jdbc.update(
+                "UPDATE round_summary SET recollect_at = TIMESTAMPADD(SECOND, -1, CURRENT_TIMESTAMP(6))"
+                        + " WHERE round_id = ? AND recollect_at IS NOT NULL",
+                round.id());
+    }
+
+    private boolean recollectScheduled(Round round) {
+        return jdbc.queryForObject(
+                "SELECT recollect_at IS NOT NULL FROM round_summary WHERE round_id = ?", Boolean.class, round.id());
+    }
+
+    private void endedAgo(Round round, int minutes) {
+        jdbc.update(
+                "UPDATE round SET phase = 'ENDED', active_slot = NULL, ended_at = TIMESTAMPADD(MINUTE, ?,"
+                        + " CURRENT_TIMESTAMP(6)) WHERE id = ?",
+                -minutes,
+                round.id());
+    }
+
+    @Test
+    @DisplayName("집계 때 결제 중이던 주문이 확정되면 다시 모아 확정으로 바꾸고, 참가자 번호는 그대로다")
+    void recollectsUntilConfirmed() {
+        Round round = resultRound(750);
+        payingRecords(round);
+        collector.collect(round);
+        String label = service.mine(round.id(), 2001).label();
+        assertThat(service.mine(round.id(), 2001).outcome()).isEqualTo("IN_PROGRESS");
+        assertThat(service.summary(round.id(), 2001).results().inProgress()).isEqualTo(1);
+
+        // 간격이 지나기 전에는 조회하지 않고, 라운드 tick 경로(collectPending)는 다시 모으지 않는다
+        int calls = INTERNALS.calls.get();
+        collector.recollectDue();
+        makeRecollectDue(round);
+        collector.collectPending();
+        assertThat(INTERNALS.calls.get()).isEqualTo(calls);
+
+        payingRecords(round, "CONFIRMED");
+        collector.recollectDue();
+
+        assertThat(service.mine(round.id(), 2001).outcome()).isEqualTo("CONFIRMED");
+        assertThat(service.mine(round.id(), 2001).label()).isEqualTo(label);
+        assertThat(service.summary(round.id(), 2001).results().inProgress()).isZero();
+        assertThat(recollectScheduled(round)).isFalse();
+        assertThat(jdbc.queryForObject("SELECT collect_attempts FROM round WHERE id = ?", Integer.class, round.id()))
+                .isZero();
+    }
+
+    @Test
+    @DisplayName("제한 시간을 넘기면 IN_PROGRESS로 남기고 더 모으지 않는다")
+    void givesUpAfterWindow() {
+        Round round = resultRound(751);
+        payingRecords(round);
+        collector.collect(round);
+        endedAgo(round, 21);
+        makeRecollectDue(round);
+
+        collector.recollectDue();
+
+        assertThat(service.mine(round.id(), 2001).outcome()).isEqualTo("IN_PROGRESS");
+        assertThat(recollectScheduled(round)).isFalse();
+    }
+
+    @Test
+    @DisplayName("다시 모으다 실패하면 시도 횟수를 쓰지 않고 다음 간격으로 미루며, 저장된 결과는 남는다")
+    void recollectFailureIsPostponed() {
+        Round round = resultRound(752);
+        payingRecords(round);
+        collector.collect(round);
+        makeRecollectDue(round);
+        INTERNALS.failing = true;
+
+        collector.recollectDue();
+        int calls = INTERNALS.calls.get();
+        collector.recollectDue();
+
+        assertThat(INTERNALS.calls.get()).isEqualTo(calls);
+        assertThat(recollectScheduled(round)).isTrue();
+        assertThat(service.mine(round.id(), 2001).outcome()).isEqualTo("IN_PROGRESS");
+        assertThat(jdbc.queryForObject("SELECT collect_attempts FROM round WHERE id = ?", Integer.class, round.id()))
+                .isZero();
+    }
+
+    @Test
+    @DisplayName("원본 기록이 지워져 참가자가 줄었으면 저장된 결과를 덮어쓰지 않는다")
+    void keepsResultWhenRecordsAreGone() {
+        Round round = resultRound(753);
+        payingRecords(round);
+        collector.collect(round);
+        makeRecollectDue(round);
+        INTERNALS.reservation(round.sessionId(), "{\"holds\":[],\"orders\":[]}");
+        INTERNALS.queue(round.sessionId(), "[]");
+
+        collector.recollectDue();
+
+        assertThat(service.mine(round.id(), 2001).outcome()).isEqualTo("IN_PROGRESS");
+        assertThat(recollectScheduled(round)).isFalse();
+    }
+
+    @Test
+    @DisplayName("결과를 바꿔 쓰는 동안 조회는 빈 결과를 보지 않는다")
+    void readersSeeResultWhileRewriting() throws Exception {
+        Round round = resultRound(754);
+        payingRecords(round);
+        collector.collect(round);
+
+        try (var executor = java.util.concurrent.Executors.newSingleThreadExecutor()) {
+            var writer = executor.submit(() -> {
+                for (int i = 0; i < 30; i++) {
+                    collector.collect(round);
+                }
+            });
+            while (!writer.isDone()) {
+                assertThat(results.findResult(round.id(), 2001)).isPresent();
+                assertThat(results.findSummary(round.id())).isPresent();
+            }
+            writer.get();
+        }
+    }
 }

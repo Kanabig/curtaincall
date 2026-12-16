@@ -33,6 +33,8 @@ public class RoundCleaner {
     /** 오픈 직전에 받은 생성 요청이 event에서 커밋될 때까지의 여유. GatewayClient의 요청 제한 시간과 같다. */
     private static final Duration CREATE_MARGIN = Duration.ofSeconds(10);
 
+    private static final Duration RECOLLECT_MARGIN = Duration.ofMinutes(1);
+
     private final RoundProperties properties;
     private final CleanupProperties cleanup;
     private final RoundRepository rounds;
@@ -58,6 +60,10 @@ public class RoundCleaner {
         if (properties.result().retain() < cleanup.keep()) {
             // 라운드 행을 먼저 지우면 아직 남긴 회차를 정리 대상으로 찾을 수 없다
             throw new IllegalArgumentException("round.result.retain은 round.cleanup.keep 이상이어야 한다");
+        }
+        if (properties.result().recollectWindow().compareTo(RoundRepository.COLLECT_WINDOW) > 0) {
+            throw new IllegalArgumentException(
+                    "round.result.recollect-window는 결과 집계 기간(%s) 이하여야 한다".formatted(RoundRepository.COLLECT_WINDOW));
         }
         this.properties = properties;
         this.cleanup = cleanup;
@@ -96,6 +102,8 @@ public class RoundCleaner {
                 cleanup.keep(),
                 properties.result().maxAttempts(),
                 cleanup.collectGrace().toMillis(),
+                // 마지막 재집계가 원본을 읽을 여유를 둔다
+                properties.result().recollectWindow().plus(RECOLLECT_MARGIN).toMillis(),
                 CREATE_MARGIN.toMillis(),
                 cleanup.batch());
         int done = 0;

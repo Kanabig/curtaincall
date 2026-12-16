@@ -17,6 +17,7 @@ public record RoundSummary(
         int refundedCount,
         int cancelledCount,
         int missedCount,
+        int inProgressCount,
         ReactionProfile reaction,
         List<TopEntry> top) {
 

@@ -9,6 +9,7 @@ import io.github.kanabig.curtaincall.round.domain.UserResult;
 import io.github.kanabig.curtaincall.round.domain.UserResult.HistoryEntry;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
@@ -45,8 +46,10 @@ public class ResultRepository {
         return new HashSet<>(jdbc.queryForList("SELECT user_id FROM bot_account", Long.class));
     }
 
-    /** 요약과 사용자 결과를 한 트랜잭션으로 바꿔 쓴다. 다시 집계해도 같은 행이 같은 값으로 남는다. */
-    public void save(RoundSummary summary, List<UserResult> users) {
+    /**
+     * 요약과 사용자 결과를 한 트랜잭션으로 바꿔 쓴다. 다시 집계해도 같은 행이 같은 값으로 남는다. {@code recollectAfter}가 있으면 그만큼 뒤에 다시 모을 대상으로 남긴다.
+     */
+    public void save(RoundSummary summary, List<UserResult> users, Duration recollectAfter) {
         tx.executeWithoutResult(status -> {
             long id = summary.roundId();
             jdbc.update("DELETE FROM round_result WHERE round_id = ?", id);
@@ -54,7 +57,7 @@ public class ResultRepository {
             jdbc.update(
                     "INSERT INTO round_summary (round_id, scale, session_id, outcome, sale_open_at, sold_out_millis, user_count,"
                             + " bot_count, confirmed_count, refunded_count, cancelled_count, missed_count, reaction_json,"
-                            + " top_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                            + " top_json, in_progress_count) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     id,
                     summary.scale().name(),
                     summary.sessionId(),
@@ -68,7 +71,11 @@ public class ResultRepository {
                     summary.cancelledCount(),
                     summary.missedCount(),
                     mapper.writeValueAsString(summary.reaction()),
-                    mapper.writeValueAsString(summary.top()));
+                    mapper.writeValueAsString(summary.top()),
+                    summary.inProgressCount());
+            if (recollectAfter != null) {
+                scheduleRecollect(id, recollectAfter);
+            }
             for (UserResult r : users) {
                 jdbc.update(
                         "INSERT INTO round_result (round_id, user_id, participant_no, outcome, queue_position, entered_at,"
@@ -89,6 +96,15 @@ public class ResultRepository {
                         mapper.writeValueAsString(r.history()));
             }
         });
+    }
+
+    /** DB 시각으로 {@code after} 뒤에 다시 모은다. null이면 더 모으지 않는다. */
+    public void scheduleRecollect(long roundId, Duration after) {
+        jdbc.update(
+                "UPDATE round_summary SET recollect_at = TIMESTAMPADD(MICROSECOND, ?, CURRENT_TIMESTAMP(6))"
+                        + " WHERE round_id = ?",
+                after == null ? null : after.toNanos() / 1000,
+                roundId);
     }
 
     /** 최근 {@code retain}개 라운드의 결과만 남긴다. */
@@ -136,6 +152,7 @@ public class ResultRepository {
                 rs.getInt("refunded_count"),
                 rs.getInt("cancelled_count"),
                 rs.getInt("missed_count"),
+                rs.getInt("in_progress_count"),
                 mapper.readValue(rs.getString("reaction_json"), ReactionProfile.class),
                 mapper.readValue(rs.getString("top_json"), new TypeReference<List<TopEntry>>() {}));
     }

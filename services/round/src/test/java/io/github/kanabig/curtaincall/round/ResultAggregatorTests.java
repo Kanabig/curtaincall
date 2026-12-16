@@ -148,4 +148,58 @@ class ResultAggregatorTests {
         assertThat(out.summary().botCount()).isZero();
         assertThat(out.summary().reaction()).isNull();
     }
+
+    @Test
+    @DisplayName("확정이 없고 결제 중인 주문이 있으면 IN_PROGRESS, 확정이 있으면 확정이다")
+    void inProgress() {
+        List<OrderRecord> orders = List.of(
+                new OrderRecord("a", 1, List.of(t("PENDING_PAYMENT", 10), t("PAYMENT_REQUESTED", 20))),
+                new OrderRecord("b", 2, List.of(t("PAYMENT_REQUESTED", 20), t("REFUNDED", 30))),
+                new OrderRecord("c", 2, List.of(t("PAYMENT_REQUESTED", 40))),
+                new OrderRecord("d", 3, List.of(t("PAYMENT_REQUESTED", 20), t("CONFIRMED", 30))),
+                new OrderRecord("e", 3, List.of(t("PAYMENT_REQUESTED", 40))),
+                new OrderRecord("f", 4, List.of(t("PENDING_PAYMENT", 40))));
+
+        ResultAggregator.Output out = ResultAggregator.aggregate(input(Set.of(), List.of(), orders, List.of()));
+
+        assertThat(out.users())
+                .extracting(UserResult::outcome)
+                .containsExactly(
+                        ResultOutcome.IN_PROGRESS,
+                        ResultOutcome.IN_PROGRESS,
+                        ResultOutcome.CONFIRMED,
+                        ResultOutcome.MISSED);
+        assertThat(out.summary().inProgressCount()).isEqualTo(2);
+    }
+
+    @Test
+    @DisplayName("REFUND_FAILED는 환불과 같이 좌석을 잃은 것으로 세고 결제 시간도 닫는다")
+    void refundFailed() {
+        List<OrderRecord> orders =
+                List.of(new OrderRecord("a", 1, List.of(t("PAYMENT_REQUESTED", 100), t("REFUND_FAILED", 400))));
+
+        ResultAggregator.Output out = ResultAggregator.aggregate(input(Set.of(), List.of(), orders, List.of()));
+
+        assertThat(out.users().get(0).outcome()).isEqualTo(ResultOutcome.REFUNDED);
+        assertThat(out.users().get(0).paymentMillis()).isEqualTo(300);
+    }
+
+    @Test
+    @DisplayName("취소가 거절돼 CONFIRMED로 돌아온 예매는 확정이다")
+    void rejectedCancelStaysConfirmed() {
+        List<OrderRecord> orders = List.of(new OrderRecord(
+                "a",
+                1,
+                List.of(
+                        t("PAYMENT_REQUESTED", 100),
+                        t("CONFIRMED", 200),
+                        t("CANCEL_REQUESTED", 300),
+                        t("CONFIRMED", 400))));
+
+        ResultAggregator.Output out = ResultAggregator.aggregate(input(Set.of(), List.of(), orders, List.of()));
+
+        assertThat(out.users().get(0).outcome()).isEqualTo(ResultOutcome.CONFIRMED);
+        assertThat(out.summary().cancelledCount()).isZero();
+        assertThat(out.summary().top().get(0).confirmedAfterMillis()).isEqualTo(200);
+    }
 }

@@ -19,7 +19,7 @@ public record RoundSummaryResponse(
         ReactionProfile botReaction,
         List<Top> top) {
 
-    public record Counts(int confirmed, int refunded, int cancelled, int missed) {}
+    public record Counts(int confirmed, int refunded, int cancelled, int missed, int inProgress) {}
 
     public record Top(String label, boolean bot, boolean me, long confirmedAfterMillis) {}
 
@@ -36,7 +36,12 @@ public record RoundSummaryResponse(
                 s.soldOutMillis(),
                 s.userCount(),
                 s.botCount(),
-                new Counts(s.confirmedCount(), s.refundedCount(), s.cancelledCount(), s.missedCount()),
+                new Counts(
+                        s.confirmedCount(),
+                        s.refundedCount(),
+                        s.cancelledCount(),
+                        s.missedCount(),
+                        s.inProgressCount()),
                 s.reaction(),
                 top);
     }
