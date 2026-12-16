@@ -331,4 +331,15 @@ class SoldOutTests extends QueueIntegrationTest {
         assertThat(resumedAt()).isNotNull();
         assertThat(redis.getExpire(key("conf"))).isPositive();
     }
+
+    @Test
+    @DisplayName("[QUE-5] 회수됐거나 입장 시간이 끝난 사용자의 내 상태는 오류가 아니라 EXPIRED다")
+    void statusOfLostEntryIsExpired() {
+        Instant t0 = admitThreeIdleUsers();
+        admission.admitAll(t0.plusSeconds(1));
+        assertThat(queue.status(sessionId, 1).status()).isEqualTo("EXPIRED");
+
+        redis.opsForZSet().add(key("active"), "9", t0.minusSeconds(1).toEpochMilli());
+        assertThat(queue.status(sessionId, 9).status()).isEqualTo("EXPIRED");
+    }
 }

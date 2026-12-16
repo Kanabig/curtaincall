@@ -40,8 +40,11 @@ export function reclaimed(entry: QueueEntry): boolean {
   return entry.status !== 'ADMITTED'
 }
 
-export const RECLAIMED_TITLE = '입장 자리가 회수됐어요'
-export const RECLAIMED_DESC = '좌석을 점유하지 않은 시간이 길어 취소표는 고를 수 없어요. 라운드가 끝나면 결과를 볼 수 있어요.'
+/** 입장 자리가 없을 때 안내. 예매를 확정하면 queue가 자리를 빼므로, 확정한 예매가 있으면 회수라고 하지 않는다 */
+export function lostEntryText(booked: number): { title: string; desc: string } {
+  if (booked > 0) return { title: '입장이 끝났어요', desc: '예매를 확정하면 입장 자리를 반납해요. 라운드가 끝나면 결과를 볼 수 있어요.' }
+  return { title: '입장 자리가 회수됐어요', desc: '좌석을 점유하지 않은 시간이 길어 취소표는 고를 수 없어요. 라운드가 끝나면 결과를 볼 수 있어요.' }
+}
 
 /** 좌석 화면에 있는 동안 소형 라운드가 진행 구간을 벗어났으면 내 라운드는 끝난 것이다 */
 export function roundOver(list: RoundList): boolean {

@@ -18,13 +18,12 @@ import { queuePath, resultPath } from './paths'
 import {
   EXPIRED_DESC,
   EXPIRED_TITLE,
-  RECLAIMED_DESC,
-  RECLAIMED_TITLE,
   ROUND_OVER_DESC,
   ROUND_OVER_TITLE,
   exhaustionText,
   idleNotice,
   limitMessage,
+  lostEntryText,
   lostMessage,
   reclaimed,
   releaseMissedMessage,
@@ -307,8 +306,8 @@ export default function PracticeSeatPage() {
               )}
               {over || lostEntry ? (
                 <div role="status" className="banner banner-warn seat-exhausted">
-                  <strong>{over ? ROUND_OVER_TITLE : RECLAIMED_TITLE}</strong>
-                  <span>{over ? ROUND_OVER_DESC : RECLAIMED_DESC}</span>
+                  <strong>{over ? ROUND_OVER_TITLE : lostEntryText(booked).title}</strong>
+                  <span>{over ? ROUND_OVER_DESC : lostEntryText(booked).desc}</span>
                   <Link className="btn btn-primary" to={resultPath}>결과 보기</Link>
                 </div>
               ) : (
