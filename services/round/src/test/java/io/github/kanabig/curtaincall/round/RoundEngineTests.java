@@ -80,6 +80,8 @@ class RoundEngineTests {
     @BeforeEach
     void participantPresent() {
         // 참가자가 있어야 순환한다
+        // 다른 테스트가 남긴 중형·대형 참가자가 있으면 그 라운드의 봇까지 만들어진다
+        jdbc.update("DELETE FROM lobby_participant");
         jdbc.update("INSERT INTO lobby_participant (user_id) VALUES (1)"
                 + " ON DUPLICATE KEY UPDATE last_seen_at = CURRENT_TIMESTAMP(6)");
     }
