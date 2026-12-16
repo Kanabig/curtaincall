@@ -3,7 +3,7 @@ import { admit, guestToken, seatMap, seatStatus, setPgDelay, sleep, tryHold, typ
 
 // 라운드 엔진이 고정 주기로 돌고 있는 compose 위에서 돌린다(대기실 → 오픈 → 매진 → 취소표 → 결과).
 // 봇이 0명이면 라운드가 오픈 직후 끝나 사람이 들어갈 시간이 없다. 취소 봇(30%)이 하나도 없으면 봇이 일찍 끝나 오픈 구간이 짧아지므로
-// ROUND_BOTS=10 스택에서 돈다. 좌석은 그때그때 비어 있는 것을 고른다. 취소표 시험만 매진이 나야 해서 봇 80, 매진 구간 65초, 취소표 구간 60초 스택(E2E_BOTS=1)에서 돈다.
+// ROUND_BOTS=10 스택에서 돈다. 좌석은 그때그때 비어 있는 것을 고른다. 취소표 시험만 매진이 나야 해서 봇 50, 취소표 구간 60초 스택(E2E_BOTS=1)에서 돈다.
 const WITH_BOTS = process.env.E2E_BOTS === '1'
 const CELL = 14
 const ROUND_WAIT = 240_000
@@ -151,31 +151,44 @@ test('결제 승인 중 점유가 끝나 다른 참가자가 좌석을 가져가
 
 test('매진된 뒤 나온 취소표를 잡아 결제한다', async ({ page }) => {
   test.skip(!WITH_BOTS, '취소 봇이 있는 스택(E2E_BOTS=1)에서만 돈다')
-  test.setTimeout(480_000)
-  const sessionId = await joinRound(page, nick('tk'))
-  await expect(page).toHaveURL(new RegExp(`/(sessions/${sessionId}/seats|queue/${sessionId})$`), { timeout: 60_000 })
+  test.setTimeout(900_000)
 
-  const seats = await seatMap(sessionId)
-  await expect(page.getByRole('heading', { name: '좌석 선택' })).toBeVisible({ timeout: 60_000 })
+  // 봇이 좌석을 남긴 채 라운드가 끝나기도 해서, 매진이 안 난 라운드는 버리고 다음 라운드에 다시 참가한다.
+  // 매진 중 회수 시간보다 오래 가만히 있어도 자리가 남는지는 queue 테스트(SoldOutTests)가 본다
+  let sessionId = 0
+  let seats: SeatRow[] = []
+  let soldOutReached = false
+  for (let round = 1; round <= 3 && !soldOutReached; round++) {
+    await test.step(`${round}번째 라운드에서 매진을 기다린다`, async () => {
+      sessionId = await joinRound(page, nick(`tk${round}`))
+      seats = await seatMap(sessionId)
+      await expect(page.getByRole('heading', { name: '좌석 선택' })).toBeVisible({ timeout: 60_000 })
+      const token = await accessToken(page)
+      const entry = await page.evaluate((id) => sessionStorage.getItem(`curtaincall.entry.${id}`), sessionId)
+      const entryToken: string = JSON.parse(entry!).token
+      // 점유만으로 남은 좌석이 없는 상태는 매진이 아니라 취소표가 나오지 않는다
+      const soldOut = page.getByRole('status').filter({ hasText: '매진됐어요' }).first()
+      const over = page.getByRole('status').filter({ hasText: '라운드가 끝났어요' }).first()
+      const deadline = Date.now() + 150_000
+      while (Date.now() < deadline) {
+        // 매진 전 무활동 회수(60초)에 걸리지 않게 점유를 시도하는 사람처럼 활동을 이어 간다.
+        // 없는 좌석을 요청해 좌석은 잡지 않는다. gateway는 요청을 넘기기 전에 활동을 기록한다
+        await tryHold(token, sessionId, entryToken, 0)
+        await soldOut.or(over).first().waitFor({ timeout: 12_000 }).catch(() => undefined)
+        if (await soldOut.isVisible()) {
+          soldOutReached = true
+          return
+        }
+        if (await over.isVisible()) return
+      }
+      throw new Error('매진도 라운드 종료도 보이지 않았다')
+    })
+  }
+  expect(soldOutReached, '세 라운드가 모두 매진 없이 끝났다').toBe(true)
 
-  // 매진 전 무활동 회수(60초)는 그대로라, 매진까지는 점유를 시도하는 사람처럼 활동을 이어 간다.
-  // 없는 좌석을 요청해 좌석은 잡지 않는다. gateway는 요청을 넘기기 전에 활동을 기록한다
-  await test.step('매진 안내가 보인다', async () => {
-    const token = await accessToken(page)
-    const entry = await page.evaluate((id) => sessionStorage.getItem(`curtaincall.entry.${id}`), sessionId)
-    const entryToken: string = JSON.parse(entry!).token
-    // 점유만으로 남은 좌석이 없는 상태에서는 회수가 멈추지 않으므로 매진만 기다린다
-    const soldOut = page.getByRole('status').filter({ hasText: '매진됐어요' })
-    const deadline = Date.now() + 150_000
-    while (Date.now() < deadline && !(await soldOut.first().isVisible())) {
-      await tryHold(token, sessionId, entryToken, 0)
-      await soldOut.first().waitFor({ timeout: 12_000 }).catch(() => undefined)
-    }
-    await expect(soldOut.first()).toBeVisible()
-  })
-  // 여기부터는 아무 활동 없이 기다린다. 매진 구간(65초)이 회수 시간보다 길어, 매진 중에도 회수하면 점유가 거절된다
-  // 취소표가 나오면 풀린 좌석을 빠르게 노린다. 봇도 같은 좌석을 다시 가져가므로 시도를 짧게 반복한다
-  await holdFree(page, sessionId, seats, 140_000)
+  // 취소표가 나오면 풀린 좌석을 빠르게 노린다. 봇도 같은 좌석을 다시 가져가므로 시도를 짧게 반복한다.
+  // 매진이 난 라운드에서 못 잡으면 다시 시도하지 않고 실패로 둔다
+  await holdFree(page, sessionId, seats, 90_000)
   await openCheckout(page)
   await page.getByRole('button', { name: '결제하기' }).click()
   await expect(page.getByRole('heading', { name: '좌석을 확정했어요' })).toBeVisible({ timeout: 60_000 })
