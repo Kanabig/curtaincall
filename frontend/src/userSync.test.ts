@@ -1,11 +1,12 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+import { ApiError } from './api/client'
 import type { UserInfo } from './api/types'
-import { watchUser } from './userSync'
+import { RETRY_MS, watchUser } from './userSync'
 
 const me = { id: 1, nickname: 'guest' } as unknown as UserInfo
 const tick = () => new Promise((r) => setTimeout(r, 0))
 
-function setup(initialToken: boolean, delayMs = 0) {
+function setup(initialToken: boolean, delayMs = 0, failures: unknown[] = []) {
   let token = initialToken
   let listener: (() => void) | null = null
   const state = { user: null as UserInfo | null, loading: initialToken, fetches: 0 }
@@ -13,6 +14,7 @@ function setup(initialToken: boolean, delayMs = 0) {
     hasToken: () => token,
     fetchMe: async () => {
       state.fetches++
+      if (failures.length) throw failures.shift()
       if (delayMs) await new Promise((r) => setTimeout(r, delayMs))
       return me
     },
@@ -92,5 +94,24 @@ describe('watchUser', () => {
     await tick()
     expect(t.hasListener()).toBe(false)
     expect(t.state.user).toBeNull()
+  })
+
+  it('일시 오류면 로그아웃으로 보지 않고 불러오는 중으로 두었다가 다시 받는다', async () => {
+    vi.useFakeTimers()
+    const t = setup(true, 0, [new ApiError(503, {}), new TypeError('network')])
+    await vi.advanceTimersByTimeAsync(RETRY_MS)
+    expect(t.state.loading).toBe(true)
+    await vi.advanceTimersByTimeAsync(RETRY_MS)
+    expect(t.state.user).toBe(me)
+    expect(t.state.loading).toBe(false)
+    vi.useRealTimers()
+  })
+
+  it('401이면 다시 받지 않고 사용자를 비운다', async () => {
+    const t = setup(true, 0, [new ApiError(401, {})])
+    await tick()
+    expect(t.state.user).toBeNull()
+    expect(t.state.loading).toBe(false)
+    expect(t.state.fetches).toBe(1)
   })
 })

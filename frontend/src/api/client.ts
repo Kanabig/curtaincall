@@ -46,6 +46,7 @@ const MESSAGES: Record<string, string> = {
   RESERVATION_NOT_FOUND: '예매를 찾을 수 없습니다.',
   SESSION_SCHEDULE_UNKNOWN: '회차 일정을 확인할 수 없어 지금은 취소할 수 없습니다. 잠시 후 다시 시도해 주세요.',
   UPSTREAM_UNAVAILABLE: '시연 봇에 연결할 수 없습니다. 시연 스택에서만 동작합니다.',
+  AUTH_UNAVAILABLE: '로그인 확인이 잠시 안 됩니다. 잠시 후 다시 시도해 주세요.',
   INTERNAL_ERROR: '서버 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.',
 }
 
@@ -125,6 +126,8 @@ function refreshTokens(sent: Tokens | null): Promise<boolean> {
       await new Promise((resolve) => setTimeout(resolve, RECHECK_DELAY_MS))
       const latest = tokenStore.get()
       if (latest && latest.refreshToken !== current.refreshToken) return true
+      // 400은 저장된 토큰이 깨진 경우라 남겨도 회복되지 않는다. 429·5xx는 일시 오류다. 게스트는 토큰을 잃으면 되찾을 수 없으므로 남기고 원래 요청의 실패로 알린다
+      if (res.status !== 400 && res.status !== 401) throw await parseError(res)
       tokenStore.set(null)
       return false
     }

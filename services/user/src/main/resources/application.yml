@@ -10,6 +10,11 @@ spring:
       fail-on-null-for-primitives: false
   application:
     name: user
+  data:
+    redis:
+      # 장애 때 요청이 오래 매달리지 않고 503을 돌려준다(queue와 같은 값)
+      timeout: 500ms
+      connect-timeout: 500ms
   jpa:
     open-in-view: false
     hibernate:

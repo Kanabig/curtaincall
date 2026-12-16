@@ -1,3 +1,4 @@
+import { ApiError } from './api/client'
 import type { OrderStatus, ReservationStatus } from './api/types'
 
 // Idempotency-Key는 작업(점유로 주문, 주문으로 결제, 예매로 취소)마다 한 번 만들고
@@ -43,6 +44,9 @@ export const TEST_CARDS = [
 
 const TERMINAL: OrderStatus[] = ['CONFIRMED', 'FAILED', 'REFUNDED', 'EXPIRED']
 export const isTerminal = (s: OrderStatus) => TERMINAL.includes(s)
+
+/** 주문 조회 실패 뒤 폴링을 멈출지. 4xx는 다시 물어도 같지만 401·429는 일시적일 수 있어 계속한다. */
+export const stopsOrderPolling = (e: unknown) => e instanceof ApiError && e.status < 500 && e.status !== 401 && e.status !== 429
 
 export const ORDER_STATUS_TEXT: Record<OrderStatus, string> = {
   PENDING_PAYMENT: '결제 대기',
