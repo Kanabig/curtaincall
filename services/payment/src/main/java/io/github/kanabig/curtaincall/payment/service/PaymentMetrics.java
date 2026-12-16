@@ -21,7 +21,7 @@ public class PaymentMetrics {
                 .register(meterRegistry);
         this.unknownExhausted = Counter.builder(MetricNames.PAYMENT_ATTENTION)
                 .tag(MetricNames.TAG_STATUS, "UNKNOWN")
-                .description("거래 조회 제한 시간 안에 결과를 얻지 못해 UNKNOWN으로 남은 건수")
+                .description("거래 조회 제한 시간 안에 결과를 얻지 못한 횟수. 취소 요청이 있는 결제는 다시 볼 때마다 오른다")
                 .register(meterRegistry);
         this.cancelFailed = Counter.builder(MetricNames.PAYMENT_ATTENTION)
                 .tag(MetricNames.TAG_STATUS, "CANCEL_FAILED")
