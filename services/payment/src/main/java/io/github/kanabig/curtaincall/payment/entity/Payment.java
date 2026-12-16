@@ -122,11 +122,11 @@ public class Payment {
     }
 
     /**
-     * 환불을 시작한다(PAY-5). 승인된 결제와 수동 처리 대상(CANCEL_FAILED)에서만 시작할 수 있다. 시도 횟수를 0으로 되돌리고, 다음 시도 시각은 임대 기간 뒤로 둔다. 바로 시도하는
+     * 환불을 시작한다(PAY-5). 승인된 결제에서만 시작할 수 있다. 시도 횟수를 0으로 되돌리고, 다음 시도 시각은 임대 기간 뒤로 둔다. 바로 시도하는
      * 호출이 따로 있고, 그 호출이 사라져도 임대가 끝나면 스케줄러가 이어받는다.
      */
     public boolean startCancel(CancelReason reason, Instant now, Duration lease) {
-        if (status != PaymentStatus.APPROVED && status != PaymentStatus.CANCEL_FAILED) {
+        if (status != PaymentStatus.APPROVED) {
             return false;
         }
         this.status = PaymentStatus.CANCELLING;
@@ -135,6 +135,20 @@ public class Payment {
         this.nextCancelAt = now.plus(lease);
         this.updatedAt = now;
         return true;
+    }
+
+    /** 승인 결과가 나오기 전에 온 취소를 저장한다. 나중에 승인으로 밝혀지면 승인 응답 대신 환불한다. */
+    public boolean requestCancelOnApproval(CancelReason reason, Instant now) {
+        if (!isUndecided()) {
+            return false;
+        }
+        this.cancelReason = reason;
+        this.updatedAt = now;
+        return true;
+    }
+
+    public boolean hasCancelRequest() {
+        return cancelReason != null;
     }
 
     /** 다음 시도 예약이 사라진 CANCELLING을 다시 시작한다. 시도 횟수는 이어 간다. */
@@ -148,7 +162,7 @@ public class Payment {
     }
 
     public boolean cancelled(Instant now) {
-        if (status != PaymentStatus.CANCELLING) {
+        if (!isCancelPending()) {
             return false;
         }
         this.status = PaymentStatus.CANCELLED;
@@ -164,21 +178,31 @@ public class Payment {
     }
 
     /**
-     * 취소를 확인하지 못했다. 시도 횟수를 올리고, 한도에 닿으면 CANCEL_FAILED로 두고 true를 돌려준다. 아니면 다음 시도를 예약한다.
+     * 취소를 확인하지 못했다. 시도 횟수를 올리고 다음 시도를 예약한다. 한도에 닿으면 CANCEL_FAILED로 두고 true를 돌려준다. CANCEL_FAILED도 포기하지 않고
+     * {@code failedRetryAt}에 다시 시도한다.
      */
-    public boolean cancelMissed(Instant now, Instant nextAt, int maxAttempts) {
-        if (status != PaymentStatus.CANCELLING) {
+    public boolean cancelMissed(Instant now, Instant nextAt, Instant failedRetryAt, int maxAttempts) {
+        if (!isCancelPending()) {
             return false;
         }
         this.cancelAttempts++;
         this.updatedAt = now;
+        if (status == PaymentStatus.CANCEL_FAILED) {
+            this.nextCancelAt = failedRetryAt;
+            return false;
+        }
         if (cancelAttempts >= maxAttempts) {
             this.status = PaymentStatus.CANCEL_FAILED;
-            this.nextCancelAt = null;
+            this.nextCancelAt = failedRetryAt;
             return true;
         }
         this.nextCancelAt = nextAt;
         return false;
+    }
+
+    /** PG 취소를 아직 확인하지 못해 다시 시도하는 상태. */
+    public boolean isCancelPending() {
+        return status == PaymentStatus.CANCELLING || status == PaymentStatus.CANCEL_FAILED;
     }
 
     /** 승인 호출의 결과를 모를 때. REQUESTED에서만 UNKNOWN이 되고 거래 조회를 예약한다. */
@@ -208,14 +232,24 @@ public class Payment {
         this.nextInquiryAt = until;
     }
 
-    /** 조회했지만 결과를 얻지 못했다. 다음 조회를 예약하고, 제한 시간을 넘기면 조회를 멈춘다. */
-    public void inquiryMissed(Instant now, Instant nextAt, Instant deadline, boolean notFound) {
+    /**
+     * 조회했지만 결과를 얻지 못했다. 다음 조회를 예약하고, 제한 시간을 넘기면 true를 돌려주고 조회를 멈춘다. 취소 요청이 저장된 결제는 승인이면 환불해야 하므로 멈추지 않고
+     * {@code cancelRequestedRetryAt}에 다시 본다.
+     */
+    public boolean inquiryMissed(
+            Instant now, Instant nextAt, Instant deadline, Instant cancelRequestedRetryAt, boolean notFound) {
         this.inquiryAttempts++;
         if (!notFound) {
             this.inquiryErrorSeen = true;
         }
         this.updatedAt = now;
-        this.nextInquiryAt = nextAt.isAfter(deadline) ? null : nextAt;
+        boolean exhausted = nextAt.isAfter(deadline);
+        if (!exhausted) {
+            this.nextInquiryAt = nextAt;
+        } else {
+            this.nextInquiryAt = hasCancelRequest() ? cancelRequestedRetryAt : null;
+        }
+        return exhausted;
     }
 
     /**
@@ -230,10 +264,6 @@ public class Payment {
     /** 지금까지의 조회가 모두 "거래 없음"(404)이었는지. */
     public boolean isInquiryAllNotFound() {
         return !inquiryErrorSeen;
-    }
-
-    public boolean isInquiryExhausted() {
-        return status == PaymentStatus.UNKNOWN && nextInquiryAt == null;
     }
 
     private void startInquiry(Instant now, Duration firstInquiryDelay) {

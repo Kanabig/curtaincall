@@ -30,7 +30,7 @@ public record OrderDetailResponse(
         return switch (status) {
             case PENDING_PAYMENT, EXPIRED -> null;
             case PAYMENT_REQUESTED, REFUNDING -> "PROCESSING";
-            case CONFIRMED -> "APPROVED";
+            case CONFIRMED, REFUND_FAILED -> "APPROVED";
             case FAILED -> "FAILED";
             case REFUNDED -> "REFUNDED";
         };

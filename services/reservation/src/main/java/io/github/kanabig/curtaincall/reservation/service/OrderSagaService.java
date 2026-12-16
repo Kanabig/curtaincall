@@ -46,6 +46,7 @@ public class OrderSagaService {
     private final Clock clock;
     private final Counter stalled;
     private final Counter approvedAfterTerminal;
+    private final Counter refundRejected;
 
     public OrderSagaService(
             OrderRepository orders,
@@ -67,6 +68,9 @@ public class OrderSagaService {
         this.approvedAfterTerminal = Counter.builder(MetricNames.ORDER_APPROVED_AFTER_TERMINAL)
                 .description("실패·만료로 끝난 주문에 승인 응답이 온 횟수")
                 .register(meterRegistry);
+        this.refundRejected = Counter.builder(MetricNames.ORDER_REFUND_REJECTED)
+                .description("payment가 환불 명령을 거절한 횟수")
+                .register(meterRegistry);
     }
 
     @Transactional
@@ -78,32 +82,74 @@ public class OrderSagaService {
             case "PaymentApproved" -> onApproved(orderId, text(payload, "paymentId", null));
             case "PaymentFailed" -> onFailed(orderId, text(payload, "paymentId", null), text(payload, "reason", null));
             case "PaymentCancelled" -> onCancelled(orderId);
+            case "PaymentCancelRejected" -> onCancelRejected(orderId, text(payload, "reason", null));
             default -> log.warn("처리하지 않는 결제 이벤트다: eventType={}, eventId={}", envelope.eventType(), envelope.eventId());
         }
     }
 
     /**
-     * 응답이 {@code responseTimeout} 동안 없는 주문에 ApprovePayment를 다시 보내고 점유 연장을 갱신한다. {@code maxResends}번을 넘기면 지표와 로그로 한 번
-     * 알리고, 응답이 올 때까지 같은 간격으로 계속 보낸다. payment가 UNKNOWN에서 복구하는 길이 이 재전송이고, 점유 연장이 끊기면 늦은 승인 때 한도 보호가 풀린다.
+     * 응답이 {@code responseTimeout} 동안 없는 명령을 다시 보낸다. 승인 응답은 결제 시작부터 {@code paymentTimeout}까지만 기다리고, 환불 응답은 올 때까지
+     * CancelPayment를 보낸다(취소는 멱등이다).
      */
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public int resendDue() {
         Instant now = clock.instant();
-        List<Order> due = orders.lockResendDue(now, RESEND_BATCH);
-        for (Order order : due) {
-            // 한도를 넘는 순간 한 번만 알리고, 응답이 올 때까지 재전송과 점유 연장은 계속한다
-            if (order.commandSentCount() - 1 == properties.maxResends()) {
-                stalled.increment();
-                log.warn("결제 응답이 없어 재전송 한도를 넘었다: orderId={}, sent={}", order.orderId(), order.commandSentCount());
+        List<Order> paying = orders.lockResendDue(OrderStatus.PAYMENT_REQUESTED, now, RESEND_BATCH);
+        paying.forEach(order -> resendApprove(order, now));
+        List<Order> refunding = orders.lockResendDue(OrderStatus.REFUNDING, now, RESEND_BATCH);
+        refunding.forEach(order -> resendCancel(order, "SEAT_LOST", now));
+        // 사용자 취소는 주문이 CONFIRMED로 끝난 채 예매가 환불을 기다린다
+        List<Order> cancelling = orders.lockResendDue(OrderStatus.CONFIRMED, now, RESEND_BATCH);
+        int cancelResent = 0;
+        for (Order order : cancelling) {
+            boolean requested = reservations
+                    .lockByOrder(order.orderId())
+                    .filter(r -> r.status() == ReservationStatus.CANCEL_REQUESTED)
+                    .isPresent();
+            if (requested) {
+                resendCancel(order, "USER_CANCEL", now);
+                cancelResent++;
+            } else {
+                orders.scheduleResend(order.orderId(), null);
             }
-            seats.renewPaying(
-                    order.holdId(),
-                    properties.paymentHoldExtension().isZero() ? null : now.plus(properties.paymentHoldExtension()));
-            events.approvePayment(order);
-            orders.recordResend(order.orderId(), now.plus(properties.responseTimeout()), now);
-            log.info("결제 응답이 없어 ApprovePayment를 다시 보낸다: orderId={}", order.orderId());
         }
-        return due.size();
+        return paying.size() + refunding.size() + cancelResent;
+    }
+
+    private void resendApprove(Order order, Instant now) {
+        Instant deadline = order.paymentStartedAt().plus(properties.paymentTimeout());
+        if (!now.isBefore(deadline)) {
+            giveUp(order, now);
+            return;
+        }
+        // 한도를 넘는 순간 한 번만 알린다
+        if (order.commandSentCount() - 1 == properties.maxResends()) {
+            stalled.increment();
+            log.warn("결제 응답이 없어 재전송 한도를 넘었다: orderId={}, sent={}", order.orderId(), order.commandSentCount());
+        }
+        seats.renewPaying(
+                order.holdId(),
+                properties.paymentHoldExtension().isZero() ? null : now.plus(properties.paymentHoldExtension()));
+        events.approvePayment(order);
+        Instant next = now.plus(properties.responseTimeout());
+        orders.recordResend(order.orderId(), next.isAfter(deadline) ? deadline : next, now);
+        log.info("결제 응답이 없어 ApprovePayment를 다시 보낸다: orderId={}", order.orderId());
+    }
+
+    /** 승인 응답을 포기한다. 승인됐다면 환불은 CancelPayment를 받은 payment가 맡는다. */
+    private void giveUp(Order order, Instant now) {
+        seats.releaseHeld(order.holdId());
+        transition(order, OrderStatus.FAILED, now);
+        orders.completePayment(order.orderId(), null);
+        orders.recordFailure(order.orderId(), FailureCodes.PAYMENT_TIMEOUT);
+        events.cancelPayment(order, null, "PAYMENT_TIMEOUT");
+        log.warn("결제 응답이 없어 주문을 포기한다: orderId={}, sent={}", order.orderId(), order.commandSentCount());
+    }
+
+    private void resendCancel(Order order, String reason, Instant now) {
+        events.cancelPayment(order, order.paymentId(), reason);
+        orders.recordResend(order.orderId(), now.plus(properties.responseTimeout()), now);
+        log.info("환불 응답이 없어 CancelPayment를 다시 보낸다: orderId={}, reason={}", order.orderId(), reason);
     }
 
     private void onApproved(String orderId, String paymentId) {
@@ -129,6 +175,7 @@ public class OrderSagaService {
         seats.releaseHeld(order.holdId());
         transition(order, OrderStatus.REFUNDING, now);
         orders.completePayment(orderId, paymentId);
+        orders.scheduleResend(orderId, now.plus(properties.responseTimeout()));
         events.cancelPayment(order, paymentId, "SEAT_LOST");
         log.warn("승인됐으나 좌석이 없어 환불한다: orderId={}", orderId);
     }
@@ -153,6 +200,7 @@ public class OrderSagaService {
         if (order.status() == OrderStatus.REFUNDING) {
             // 좌석 소실 보상(SEAT_LOST)의 환불 완료
             transition(order, OrderStatus.REFUNDED, clock.instant());
+            orders.scheduleResend(orderId, null);
             events.orderRefunded(order);
             return;
         }
@@ -162,7 +210,34 @@ public class OrderSagaService {
             log.info("이미 지나간 상태라 무시한다: orderId={}, event=PaymentCancelled, status={}", orderId, order.status());
             return;
         }
+        orders.scheduleResend(orderId, null);
         completeUserCancel(order, reservation);
+    }
+
+    /** payment가 환불 명령을 처리할 수 없다고 답했다. 환불이 없었으므로 사용자 취소는 예매와 좌석을 그대로 둔다. */
+    private void onCancelRejected(String orderId, String reason) {
+        Order order = orders.lock(orderId).orElse(null);
+        if (order == null) {
+            log.warn("없는 주문의 결제 이벤트를 무시한다: orderId={}, event=PaymentCancelRejected", orderId);
+            return;
+        }
+        if (order.status() == OrderStatus.REFUNDING) {
+            transition(order, OrderStatus.REFUND_FAILED, clock.instant());
+        } else {
+            Reservation reservation = reservations.lockByOrder(orderId).orElse(null);
+            if (reservation == null || reservation.status() != ReservationStatus.CANCEL_REQUESTED) {
+                log.info(
+                        "이미 지나간 상태라 무시한다: orderId={}, event=PaymentCancelRejected, status={}", orderId, order.status());
+                return;
+            }
+            if (!reservations.transition(
+                    reservation.reservationId(), ReservationStatus.CANCEL_REQUESTED, ReservationStatus.CONFIRMED)) {
+                throw new IllegalStateException("예매 상태가 바뀌었다: " + reservation.reservationId());
+            }
+        }
+        orders.scheduleResend(orderId, null);
+        refundRejected.increment();
+        log.error("환불이 거절됐다: orderId={}, reason={}, status={}", orderId, reason, order.status());
     }
 
     /** 환불이 끝났으니 좌석을 푼다. 좌석이 환불보다 먼저 풀리지 않도록 이 경로 하나에서만 푼다. */
@@ -195,9 +270,10 @@ public class OrderSagaService {
         if (order.status() != expected) {
             if ("PaymentApproved".equals(eventName)
                     && (order.status() == OrderStatus.FAILED || order.status() == OrderStatus.EXPIRED)) {
-                // 결제는 승인됐는데 주문은 실패로 끝난 상태. 설계상 생기면 안 되므로 눈에 띄게 남긴다
+                // 결제는 승인됐는데 주문은 실패로 끝난 상태. 돈이 남지 않게 환불을 다시 요청한다
                 approvedAfterTerminal.increment();
-                log.error("종결된 주문에 승인이 왔다: orderId={}, status={}", orderId, order.status());
+                log.warn("종결된 주문에 승인이 와서 환불을 요청한다: orderId={}, status={}", orderId, order.status());
+                events.cancelPayment(order, null, "PAYMENT_TIMEOUT");
                 return null;
             }
             log.info("이미 지나간 상태라 무시한다: orderId={}, event={}, status={}", orderId, eventName, order.status());

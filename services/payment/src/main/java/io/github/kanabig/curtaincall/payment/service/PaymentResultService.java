@@ -6,6 +6,7 @@ import io.github.kanabig.curtaincall.payment.entity.Payment;
 import io.github.kanabig.curtaincall.payment.entity.PaymentStatus;
 import io.github.kanabig.curtaincall.payment.repository.PaymentRepository;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -47,7 +48,13 @@ public class PaymentResultService {
     public void approved(String paymentId, String pgTid, Instant approvedAt) {
         Payment payment = lock(paymentId);
         if (payment.approve(pgTid, approvedAt, clock.instant())) {
-            events.approved(payment);
+            if (payment.hasCancelRequest()) {
+                // 먼저 온 취소 요청이 있다. 승인 응답 대신 환불한다. 바로 시도할 시각으로 두면 취소 스케줄러가 가져간다
+                payment.startCancel(payment.getCancelReason(), clock.instant(), Duration.ZERO);
+                log.info("취소 요청이 있던 결제가 승인돼 환불한다: paymentId={}", paymentId);
+            } else {
+                events.approved(payment);
+            }
         } else {
             log.info("이미 결정된 결제라 승인 결과를 무시한다: paymentId={}, status={}", paymentId, payment.getStatus());
         }
@@ -96,8 +103,9 @@ public class PaymentResultService {
         }
         Instant deadline = payment.getInquiryStartedAt().plus(inquiry.maxDuration());
         Instant next = now.plus(inquiry.delayAfter(payment.getInquiryAttempts() + 1));
-        payment.inquiryMissed(now, next, deadline, notFound);
-        return payment.isInquiryExhausted() ? onInquiryExhausted(payment) : InquiryMiss.CONTINUE;
+        boolean exhausted =
+                payment.inquiryMissed(now, next, deadline, now.plus(cancel.failedRetryInterval()), notFound);
+        return exhausted ? onInquiryExhausted(payment) : InquiryMiss.CONTINUE;
     }
 
     /** Bulkhead 거절은 조회 창에 넣지 않는다. 짧게 뒤로 미루고 다시 조회한다. */
@@ -148,16 +156,16 @@ public class PaymentResultService {
         }
     }
 
-    /** PG 취소를 확인하지 못했다. 다음 시도를 예약하고, 한도를 넘으면 CANCEL_FAILED로 두고 메트릭을 올린다. 응답은 보내지 않는다. */
+    /** PG 취소를 확인하지 못했다. 다음 시도를 예약하고, 한도를 넘으면 CANCEL_FAILED로 두고 메트릭을 올린 뒤 긴 간격으로 계속 시도한다. 취소될 때까지 응답은 보내지 않는다. */
     @Transactional
     public void cancelMissed(String paymentId) {
         Payment payment = lock(paymentId);
         Instant now = clock.instant();
         Instant next = now.plus(cancel.delayAfter(payment.getCancelAttempts() + 1));
-        if (payment.cancelMissed(now, next, cancel.maxAttempts())) {
+        if (payment.cancelMissed(now, next, now.plus(cancel.failedRetryInterval()), cancel.maxAttempts())) {
             metrics.cancelFailed();
             log.error(
-                    "PG 취소가 재시도 한도를 넘었다. 수동 처리가 필요하다: paymentId={}, orderId={}, attempts={}",
+                    "PG 취소가 재시도 한도를 넘었다. 긴 간격으로 계속 시도한다: paymentId={}, orderId={}, attempts={}",
                     paymentId,
                     payment.getOrderId(),
                     payment.getCancelAttempts());

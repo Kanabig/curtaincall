@@ -90,7 +90,7 @@ class GoldenEnvelopeConsumeTest {
                 assertThat(p.get("userId").isTextual()).isTrue();
                 assertThat(p.get("cardToken").isTextual()).isTrue();
             }
-            case "PaymentFailed", "PaymentCancelled", "CancelPayment" ->
+            case "PaymentFailed", "PaymentCancelled", "PaymentCancelRejected", "CancelPayment" ->
                 assertThat(p.get("reason").isTextual()).isTrue();
             default -> throw new IllegalStateException(name);
         }

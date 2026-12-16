@@ -2,6 +2,7 @@ package io.github.kanabig.curtaincall.reservation.service;
 
 import io.github.kanabig.curtaincall.common.web.error.BusinessException;
 import io.github.kanabig.curtaincall.common.web.error.CommonErrorCode;
+import io.github.kanabig.curtaincall.reservation.config.OrderProperties;
 import io.github.kanabig.curtaincall.reservation.dto.CancelResponse;
 import io.github.kanabig.curtaincall.reservation.dto.ReservationDetailResponse;
 import io.github.kanabig.curtaincall.reservation.dto.ReservationPage;
@@ -27,7 +28,7 @@ import org.springframework.transaction.annotation.Transactional;
  * [RSV-9] 예매 취소. 예매를 CANCEL_REQUESTED로 두고 환불을 요청할 뿐 좌석은 풀지 않는다. 좌석 해제와 CANCELLED는 PaymentCancelled를 받는
  * {@link OrderSagaService}가 맡는다.
  *
- * <p>환불 명령은 한 번만 보낸다. 전달은 outbox와 processed_event가, 환불 재시도는 payment가 이어 가므로 여기서 다시 보내지 않는다.
+ * <p>PG 환불 재시도는 payment가 맡는다. 응답이 없으면 {@link OrderSagaService#resendDue}가 명령을 다시 보낸다.
  */
 @Service
 public class ReservationService {
@@ -46,6 +47,7 @@ public class ReservationService {
     private final IdempotentRequests idempotency;
     private final Clock clock;
     private final SessionFence fence;
+    private final OrderProperties properties;
 
     public ReservationService(
             OrderRepository orders,
@@ -54,7 +56,8 @@ public class ReservationService {
             OrderEvents events,
             IdempotentRequests idempotency,
             Clock clock,
-            SessionFence fence) {
+            SessionFence fence,
+            OrderProperties properties) {
         this.orders = orders;
         this.reservations = reservations;
         this.inventory = inventory;
@@ -62,6 +65,7 @@ public class ReservationService {
         this.idempotency = idempotency;
         this.clock = clock;
         this.fence = fence;
+        this.properties = properties;
     }
 
     public CancelResponse cancel(long userId, String reservationId, String idempotencyKey) {
@@ -112,6 +116,7 @@ public class ReservationService {
             throw new IllegalStateException("예매 상태가 바뀌었다: " + reservationId);
         }
         events.cancelPayment(order, order.paymentId(), "USER_CANCEL");
+        orders.scheduleResend(order.orderId(), clock.instant().plus(properties.responseTimeout()));
         log.info("예매 취소를 요청했다: reservationId={}", reservationId);
         return new CancelResponse(reservationId, ReservationStatus.CANCEL_REQUESTED);
     }

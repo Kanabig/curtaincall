@@ -8,6 +8,9 @@ public final class FailureCodes {
     /** 결제를 시작하기 전에 점유가 만료됐다. */
     public static final String HOLD_EXPIRED = "HOLD_EXPIRED";
 
+    /** 결제 시작 뒤 정해진 시간 안에 승인 응답이 없었다. 승인됐다면 payment가 환불한다. */
+    public static final String PAYMENT_TIMEOUT = "PAYMENT_TIMEOUT";
+
     /** reason이 없거나 알 수 없는 값일 때. */
     public static final String PAYMENT_FAILED = "PAYMENT_FAILED";
 

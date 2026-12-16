@@ -3,8 +3,10 @@ package io.github.kanabig.curtaincall.payment.service;
 import io.github.kanabig.curtaincall.outbox.relay.OutboxWriter;
 import io.github.kanabig.curtaincall.payment.config.PaymentTopicsConfig;
 import io.github.kanabig.curtaincall.payment.dto.PaymentApprovedEvent;
+import io.github.kanabig.curtaincall.payment.dto.PaymentCancelRejectedEvent;
 import io.github.kanabig.curtaincall.payment.dto.PaymentCancelledEvent;
 import io.github.kanabig.curtaincall.payment.dto.PaymentFailedEvent;
+import io.github.kanabig.curtaincall.payment.entity.CancelRejectReason;
 import io.github.kanabig.curtaincall.payment.entity.Payment;
 import org.springframework.stereotype.Component;
 
@@ -40,5 +42,13 @@ class PaymentEvents {
                 payment.getOrderId(),
                 "PaymentCancelled",
                 PaymentCancelledEvent.from(payment));
+    }
+
+    void cancelRejected(String orderId, String paymentId, CancelRejectReason reason) {
+        outboxWriter.append(
+                PaymentTopicsConfig.PAYMENT_TOPIC,
+                orderId,
+                "PaymentCancelRejected",
+                new PaymentCancelRejectedEvent(orderId, paymentId, reason));
     }
 }

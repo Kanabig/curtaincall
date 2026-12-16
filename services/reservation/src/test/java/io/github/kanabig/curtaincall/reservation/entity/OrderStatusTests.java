@@ -19,13 +19,14 @@ class OrderStatusTests {
                 .containsExactlyInAnyOrder(OrderStatus.PAYMENT_REQUESTED, OrderStatus.EXPIRED);
         assertThat(OrderStatus.PAYMENT_REQUESTED.next())
                 .containsExactlyInAnyOrder(OrderStatus.CONFIRMED, OrderStatus.FAILED, OrderStatus.REFUNDING);
-        assertThat(OrderStatus.REFUNDING.next()).containsExactly(OrderStatus.REFUNDED);
+        assertThat(OrderStatus.REFUNDING.next())
+                .containsExactlyInAnyOrder(OrderStatus.REFUNDED, OrderStatus.REFUND_FAILED);
     }
 
     @ParameterizedTest
     @EnumSource(
             value = OrderStatus.class,
-            names = {"CONFIRMED", "FAILED", "EXPIRED", "REFUNDED"})
+            names = {"CONFIRMED", "FAILED", "EXPIRED", "REFUNDED", "REFUND_FAILED"})
     @DisplayName("종결 상태에서는 어디로도 전이할 수 없다")
     void terminalStatesAllowNothing(OrderStatus terminal) {
         assertThat(terminal.isTerminal()).isTrue();

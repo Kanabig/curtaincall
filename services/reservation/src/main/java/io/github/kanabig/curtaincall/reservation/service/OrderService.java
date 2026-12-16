@@ -124,6 +124,7 @@ public class OrderService {
                 null,
                 null,
                 0,
+                null,
                 null);
         try {
             orders.insert(order);
@@ -165,7 +166,8 @@ public class OrderService {
                 cardToken,
                 null,
                 1,
-                null));
+                null,
+                now));
         log.info("결제 시작: orderId={}", orderId);
         return new PaymentStartedResponse(OrderStatus.PAYMENT_REQUESTED);
     }

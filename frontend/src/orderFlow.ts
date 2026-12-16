@@ -41,7 +41,7 @@ export const TEST_CARDS = [
   { token: 'tok_insufficient_funds', label: '잔액 부족', hint: '잔액 부족으로 거절됩니다.' },
 ] as const
 
-const TERMINAL: OrderStatus[] = ['CONFIRMED', 'FAILED', 'REFUNDED', 'EXPIRED']
+const TERMINAL: OrderStatus[] = ['CONFIRMED', 'FAILED', 'REFUNDED', 'REFUND_FAILED', 'EXPIRED']
 export const isTerminal = (s: OrderStatus) => TERMINAL.includes(s)
 
 export const ORDER_STATUS_TEXT: Record<OrderStatus, string> = {
@@ -51,6 +51,7 @@ export const ORDER_STATUS_TEXT: Record<OrderStatus, string> = {
   FAILED: '결제 실패',
   REFUNDING: '환불 처리 중',
   REFUNDED: '환불 완료',
+  REFUND_FAILED: '환불 확인 필요',
   EXPIRED: '시간 만료',
 }
 
@@ -60,6 +61,7 @@ export const ORDER_DETAIL_TEXT: Partial<Record<OrderStatus, string>> = {
   REFUNDING: '결제는 승인됐지만 좌석을 확보하지 못해 환불하고 있습니다.',
   REFUNDED:
     '결제는 승인됐지만 그사이 좌석이 다른 사람에게 넘어가 예매가 이루어지지 않았습니다. 결제 금액은 전액 환불되었습니다.',
+  REFUND_FAILED: '결제는 승인됐지만 예매가 이루어지지 않았고, 환불을 자동으로 마치지 못했습니다.',
   EXPIRED: '점유 시간 안에 결제를 시작하지 않아 주문이 만료되었습니다. 좌석을 다시 선택해 주세요.',
 }
 
@@ -69,6 +71,7 @@ const FAILURE_TEXT: Record<string, string> = {
   NOT_APPROVED: '결제가 승인되지 않았습니다. 선택한 좌석은 해제되었습니다.',
   PG_UNAVAILABLE: '결제 시스템에 일시적인 문제가 있어 결제하지 못했습니다. 잠시 후 다시 시도해 주세요.',
   PG_NOT_RECEIVED: '결제 요청이 전달되지 않아 결제하지 못했습니다. 청구된 금액은 없습니다.',
+  PAYMENT_TIMEOUT: '결제 결과를 확인하지 못해 주문을 종료했습니다. 결제가 승인됐다면 자동으로 환불됩니다.',
   HOLD_EXPIRED: '점유 시간 안에 결제가 끝나지 않아 주문이 만료되었습니다. 좌석을 다시 선택해 주세요.',
 }
 

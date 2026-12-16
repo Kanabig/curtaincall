@@ -5,6 +5,8 @@ import io.github.kanabig.curtaincall.outbox.message.EventTypes;
 import io.github.kanabig.curtaincall.payment.config.PaymentProperties;
 import io.github.kanabig.curtaincall.payment.dto.ApprovePaymentCommand;
 import io.github.kanabig.curtaincall.payment.dto.CancelPaymentCommand;
+import io.github.kanabig.curtaincall.payment.entity.CancelReason;
+import io.github.kanabig.curtaincall.payment.entity.CancelRejectReason;
 import io.github.kanabig.curtaincall.payment.entity.Payment;
 import io.github.kanabig.curtaincall.payment.repository.PaymentRepository;
 import java.time.Clock;
@@ -71,7 +73,7 @@ public class PaymentCommandService {
 
     private void approve(ApprovePaymentCommand command) {
         // 잠그지 않고 먼저 읽는다. 없는 행에 FOR UPDATE를 걸면 갭 락이 생겨 서로 다른 주문의 INSERT가 교착한다
-        Payment existing = repository.findByOrderId(command.orderId()).orElse(null);
+        String existing = repository.findPaymentIdByOrderId(command.orderId()).orElse(null);
         if (existing != null) {
             respondWithCurrentResult(lock(existing));
             return;
@@ -88,40 +90,57 @@ public class PaymentCommandService {
     }
 
     /**
-     * [PAY-5] 환불 명령. 이미 CANCELLED면 PG를 다시 부르지 않고 같은 응답을 다시 보낸다. 환불할 승인이 없는 결제(승인 전, 실패)는 응답하지 않는다. 오케스트레이터는 승인
-     * 응답을 받은 뒤에만 취소를 보내므로 정상 흐름에서는 오지 않는다.
+     * [PAY-5] 환불 명령. 처리할 수 없는 명령(결제 없음, ID 불일치, 승인 없이 끝난 결제)은 PaymentCancelRejected로 응답한다. 승인 결과가 나오기 전이면 취소 요청을
+     * 저장해 두고 승인으로 밝혀질 때 환불한다. PAYMENT_TIMEOUT은 오케스트레이터가 응답을 기다리지 않으므로 환불할 것이 없으면 조용히 끝낸다.
      */
     private void cancel(CancelPaymentCommand command) {
-        Payment payment = repository.findByOrderId(command.orderId()).orElse(null);
-        if (payment == null) {
-            log.warn("결제가 없는 주문의 취소 명령이다: orderId={}", command.orderId());
+        boolean timeout = command.reason() == CancelReason.PAYMENT_TIMEOUT;
+        String paymentId = repository.findPaymentIdByOrderId(command.orderId()).orElse(null);
+        if (paymentId == null) {
+            log.warn("결제가 없는 주문의 취소 명령이다: orderId={}, reason={}", command.orderId(), command.reason());
+            if (!timeout) {
+                events.cancelRejected(command.orderId(), command.paymentId(), CancelRejectReason.PAYMENT_NOT_FOUND);
+            }
             return;
         }
-        if (command.paymentId() != null && !command.paymentId().equals(payment.getPaymentId())) {
+        if (command.paymentId() != null && !command.paymentId().equals(paymentId)) {
             log.warn("결제 ID가 맞지 않는 취소 명령이다: orderId={}, paymentId={}", command.orderId(), command.paymentId());
+            events.cancelRejected(command.orderId(), command.paymentId(), CancelRejectReason.PAYMENT_ID_MISMATCH);
             return;
         }
-        payment = lock(payment);
+        Payment payment = lock(paymentId);
         switch (payment.getStatus()) {
-            case CANCELLED -> events.cancelled(payment);
+            case CANCELLED -> {
+                if (!timeout) {
+                    events.cancelled(payment);
+                }
+            }
             case CANCELLING -> {
                 // 다음 시도 예약은 DB에 남아 프로세스가 죽어도 스케줄러가 이어받는다. 예약이 없는 CANCELLING만 다시 시작한다
                 if (payment.getNextCancelAt() == null) {
                     payment.restartCancel(clock.instant(), cancel.lease());
-                    dispatchAfterCommit(payment.getPaymentId());
+                    dispatchAfterCommit(paymentId);
                 } else {
                     log.info("취소가 진행 중이라 재전송된 명령은 무시한다: orderId={}", payment.getOrderId());
                 }
             }
-            case APPROVED, CANCEL_FAILED -> {
+            case APPROVED -> {
                 payment.startCancel(command.reason(), clock.instant(), cancel.lease());
-                dispatchAfterCommit(payment.getPaymentId());
+                dispatchAfterCommit(paymentId);
             }
-            case REQUESTED, UNKNOWN, FAILED ->
-                log.error(
-                        "환불할 승인이 없는 결제의 취소 명령이다. 응답하지 않는다: orderId={}, status={}",
-                        payment.getOrderId(),
-                        payment.getStatus());
+            case CANCEL_FAILED -> log.info("취소를 긴 간격으로 재시도하고 있다: orderId={}", payment.getOrderId());
+            case REQUESTED, UNKNOWN -> {
+                payment.requestCancelOnApproval(command.reason(), clock.instant());
+                // 조회가 끝나 버린 UNKNOWN은 다시 조회해야 승인 여부를 알 수 있다
+                payment.restartInquiry(clock.instant(), inquiry.initialDelay());
+                log.info("승인 결과가 없어 취소 요청을 저장했다: orderId={}, status={}", payment.getOrderId(), payment.getStatus());
+            }
+            case FAILED -> {
+                log.warn("승인 없이 끝난 결제의 취소 명령이다: orderId={}, reason={}", payment.getOrderId(), command.reason());
+                if (!timeout) {
+                    events.cancelRejected(command.orderId(), command.paymentId(), CancelRejectReason.NOT_APPROVED);
+                }
+            }
         }
     }
 
@@ -134,10 +153,10 @@ public class PaymentCommandService {
         });
     }
 
-    private Payment lock(Payment payment) {
+    private Payment lock(String paymentId) {
         return repository
-                .findForUpdate(payment.getPaymentId())
-                .orElseThrow(() -> new IllegalStateException("결제를 찾을 수 없다: " + payment.getPaymentId()));
+                .findForUpdate(paymentId)
+                .orElseThrow(() -> new IllegalStateException("결제를 찾을 수 없다: " + paymentId));
     }
 
     private void respondWithCurrentResult(Payment payment) {
