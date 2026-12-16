@@ -4,6 +4,7 @@ import io.github.kanabig.curtaincall.reservation.entity.HoldStats;
 import io.github.kanabig.curtaincall.reservation.entity.OrderHistoryEntry;
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -69,35 +70,49 @@ public class ResultRecordRepository {
     }
 
     /**
-     * 집계를 더한다. 처음 시각은 더 이른 쪽을 남긴다. 회차가 판매 중이거나 닫히는 중일 때만 쓴다. 닫기가 끝났거나 지워진 회차에 늦게 도착한 집계가 행을 남기지 않게 한다.
+     * 한 회차의 집계를 한 문장으로 더한다. 처음 시각은 더 이른 쪽을 남긴다. 회차가 판매 중이거나 닫히는 중일 때만 쓴다. 닫기가 끝났거나 지워진 회차에 늦게 도착한 집계가 행을 남기지 않게 한다. 상태를 읽을 때
+     * 건 공유 락이 상태 변경을 쓰기 뒤로 미루므로 트랜잭션 안에서만 부른다.
      *
+     * @param deltas 모두 {@code sessionId}의 것이고 비어 있지 않다. 동시에 쓰는 쪽과 교착이 나지 않게 user_id 순으로 넘긴다
      * @return 쓰지 않았으면 false
      */
-    public boolean addHoldStats(HoldStats delta) {
-        return jdbc.update(
-                        "INSERT INTO user_hold_stats (session_id, user_id, attempts, successes, conflicts, limit_exceeded,"
-                                + " first_attempt_at, first_success_at) SELECT session_id, ?, ?, ?, ?, ?, ?, ?"
-                                + " FROM session_stock WHERE session_id = ? AND status IN ('READY', 'CLOSING')"
-                                + " ON DUPLICATE KEY UPDATE"
-                                + " user_hold_stats.attempts = user_hold_stats.attempts + VALUES(attempts),"
-                                + " user_hold_stats.successes = user_hold_stats.successes + VALUES(successes),"
-                                + " user_hold_stats.conflicts = user_hold_stats.conflicts + VALUES(conflicts),"
-                                + " user_hold_stats.limit_exceeded = user_hold_stats.limit_exceeded + VALUES(limit_exceeded),"
-                                + " user_hold_stats.first_attempt_at ="
-                                + " LEAST(user_hold_stats.first_attempt_at, VALUES(first_attempt_at)),"
-                                + " user_hold_stats.first_success_at = CASE"
-                                + " WHEN user_hold_stats.first_success_at IS NULL THEN VALUES(first_success_at)"
-                                + " WHEN VALUES(first_success_at) IS NULL THEN user_hold_stats.first_success_at"
-                                + " ELSE LEAST(user_hold_stats.first_success_at, VALUES(first_success_at)) END",
-                        delta.userId(),
-                        delta.attempts(),
-                        delta.successes(),
-                        delta.conflicts(),
-                        delta.limitExceeded(),
-                        Timestamp.from(delta.firstAttemptAt()),
-                        delta.firstSuccessAt() == null ? null : Timestamp.from(delta.firstSuccessAt()),
-                        delta.sessionId())
-                > 0;
+    public boolean addHoldStats(long sessionId, List<HoldStats> deltas) {
+        boolean open = !jdbc.queryForList(
+                        "SELECT status FROM session_stock WHERE session_id = ? AND status IN ('READY', 'CLOSING')"
+                                + " FOR SHARE",
+                        String.class,
+                        sessionId)
+                .isEmpty();
+        if (!open) {
+            return false;
+        }
+        String rows = String.join(",", Collections.nCopies(deltas.size(), "(?, ?, ?, ?, ?, ?, ?, ?)"));
+        List<Object> args = new ArrayList<>(deltas.size() * 8);
+        for (HoldStats d : deltas) {
+            args.add(sessionId);
+            args.add(d.userId());
+            args.add(d.attempts());
+            args.add(d.successes());
+            args.add(d.conflicts());
+            args.add(d.limitExceeded());
+            args.add(Timestamp.from(d.firstAttemptAt()));
+            args.add(d.firstSuccessAt() == null ? null : Timestamp.from(d.firstSuccessAt()));
+        }
+        jdbc.update(
+                "INSERT INTO user_hold_stats (session_id, user_id, attempts, successes, conflicts, limit_exceeded,"
+                        + " first_attempt_at, first_success_at) VALUES " + rows
+                        + " ON DUPLICATE KEY UPDATE"
+                        + " attempts = attempts + VALUES(attempts),"
+                        + " successes = successes + VALUES(successes),"
+                        + " conflicts = conflicts + VALUES(conflicts),"
+                        + " limit_exceeded = limit_exceeded + VALUES(limit_exceeded),"
+                        + " first_attempt_at = LEAST(first_attempt_at, VALUES(first_attempt_at)),"
+                        + " first_success_at = CASE"
+                        + " WHEN first_success_at IS NULL THEN VALUES(first_success_at)"
+                        + " WHEN VALUES(first_success_at) IS NULL THEN first_success_at"
+                        + " ELSE LEAST(first_success_at, VALUES(first_success_at)) END",
+                args.toArray());
+        return true;
     }
 
     public List<HoldStats> holdStats(long sessionId) {

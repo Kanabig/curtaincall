@@ -19,8 +19,8 @@ public class RoundConfig {
     /** 정리 잡 전용 스케줄러 이름. */
     public static final String CLEANUP_SCHEDULER = "roundCleanupScheduler";
 
-    /** 결과 재집계 전용 스케줄러 이름. */
-    public static final String RECOLLECT_SCHEDULER = "roundRecollectScheduler";
+    /** 결과 집계·재집계 전용 스케줄러 이름. */
+    public static final String RESULT_SCHEDULER = "roundResultScheduler";
 
     /**
      * 라운드 tick용. Boot 기본 스케줄러는 스레드 1개를 모든 {@code @Scheduled}가 나눠 쓰는데, 정리 잡이 gateway를 동기 호출(최대 10초)하는 동안 tick이 밀려 오픈 전이가 늦는다. 이 이름의 빈이 있어야
@@ -37,10 +37,10 @@ public class RoundConfig {
         return scheduler("round-cleanup-");
     }
 
-    /** 재집계는 내부 조회를 동기 호출하므로 tick과 스레드를 나누지 않는다. */
-    @Bean(RECOLLECT_SCHEDULER)
-    ThreadPoolTaskScheduler roundRecollectScheduler() {
-        return scheduler("round-recollect-");
+    /** 결과 집계는 내부 조회를 동기 호출하므로 tick과 스레드를 나누지 않는다. */
+    @Bean(RESULT_SCHEDULER)
+    ThreadPoolTaskScheduler roundResultScheduler() {
+        return scheduler("round-result-");
     }
 
     private static ThreadPoolTaskScheduler scheduler(String prefix) {

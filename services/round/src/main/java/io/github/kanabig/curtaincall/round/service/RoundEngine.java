@@ -35,7 +35,6 @@ public class RoundEngine {
     static final String COMPLETED = "COMPLETED";
     static final String ABORTED = "ABORTED";
     static final String FAILED = "FAILED";
-    private static final java.time.Duration COLLECT_INTERVAL = java.time.Duration.ofSeconds(1);
 
     private final RoundProperties properties;
     private final ScaleProperties scales;
@@ -45,7 +44,6 @@ public class RoundEngine {
     private final LobbyService lobby;
     private final LobbyRepository participants;
     private final BotSwarm swarm;
-    private final ResultCollector collector;
     private final Clock clock;
     private final ApplicationEventPublisher events;
     private final MeterRegistry meters;
@@ -53,7 +51,6 @@ public class RoundEngine {
     private final Map<Long, RoundRun> runs = new ConcurrentHashMap<>();
     private final Map<Scale, Instant> nextCreateAt = new ConcurrentHashMap<>();
     private final Map<Scale, Boolean> idle = new ConcurrentHashMap<>();
-    private volatile Instant nextCollectAt = Instant.EPOCH;
 
     public RoundEngine(
             RoundProperties properties,
@@ -64,7 +61,6 @@ public class RoundEngine {
             LobbyService lobby,
             LobbyRepository participants,
             BotSwarm swarm,
-            ResultCollector collector,
             Clock clock,
             ApplicationEventPublisher events,
             MeterRegistry meters) {
@@ -76,7 +72,6 @@ public class RoundEngine {
         this.lobby = lobby;
         this.participants = participants;
         this.swarm = swarm;
-        this.collector = collector;
         this.clock = clock;
         this.events = events;
         this.meters = meters;
@@ -96,7 +91,6 @@ public class RoundEngine {
         if (!properties.enabled()) {
             return;
         }
-        collectResults();
         tickLock.lock();
         try {
             for (Scale scale : Scale.values()) {
@@ -123,19 +117,6 @@ public class RoundEngine {
 
     private ScaleProperties.Settings settings(Round round) {
         return scales.of(round.scale());
-    }
-
-    /** 결과 집계는 라운드 전이와 따로 돈다. 실패해도 순환을 막지 않는다. */
-    private void collectResults() {
-        if (clock.instant().isBefore(nextCollectAt)) {
-            return;
-        }
-        nextCollectAt = clock.instant().plus(COLLECT_INTERVAL);
-        try {
-            collector.collectPending();
-        } catch (RuntimeException e) {
-            log.warn("결과 집계 확인 실패 {}", e.toString());
-        }
     }
 
     private void advance(Round round) {

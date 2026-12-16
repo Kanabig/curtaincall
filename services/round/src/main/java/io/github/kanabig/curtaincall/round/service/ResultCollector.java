@@ -15,7 +15,7 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
 /**
- * [RND-7] 결과 단계의 라운드에서 서버 기록을 모아 요약과 사용자 결과로 저장한다. 호출 횟수만큼 같은 값을 다시 쓰므로 여러 번 불러도 되고, 실패하면 라운드 행의 시도 횟수를 올려 한도까지만 다시 한다.
+ * [RND-7] 결과 단계의 라운드에서 서버 기록을 모아 요약과 사용자 결과로 저장한다. 호출 횟수만큼 같은 값을 다시 쓰므로 여러 번 불러도 되고, 실패하면 라운드 행에 다시 조회할 시각을 남기고 집계 기간({@link RoundRepository#COLLECT_WINDOW}) 안에서 계속 다시 한다. 내부 조회를 동기 호출하므로 tick이 아니라 전용 스케줄러에서 돈다.
  * 라운드 상태 전이와 무관하게 {@code round_summary} 유무가 집계 여부이고, 결제 중인 참가자가 있으면 {@code recollect_at}을 남겨 다시 모은다. 그래서 재시작으로 봇 집계를 잃었어도 서버 기록만으로 모은다.
  */
 @Service
@@ -46,7 +46,7 @@ public class ResultCollector {
     /** 결과 단계에 들어가 대기 시간이 지났거나 이미 끝난 라운드 중 아직 모으지 못한 것을 모은다. */
     public void collectPending() {
         long delayMillis = properties.result().collectDelay().toMillis();
-        List<Round> pending = rounds.findUncollected(properties.result().maxAttempts(), BATCH);
+        List<Round> pending = rounds.findUncollected(BATCH);
         for (Round round : pending) {
             long resultMillis = scales.of(round.scale()).phases().result().toMillis();
             boolean settled = round.phase() != io.github.kanabig.curtaincall.round.domain.Phase.RESULT
@@ -66,7 +66,19 @@ public class ResultCollector {
         }
     }
 
-    @Scheduled(scheduler = RoundConfig.RECOLLECT_SCHEDULER, fixedDelay = 1000)
+    @Scheduled(scheduler = RoundConfig.RESULT_SCHEDULER, fixedDelay = 1000)
+    void scheduledCollect() {
+        if (!properties.enabled()) {
+            return;
+        }
+        try {
+            collectPending();
+        } catch (RuntimeException e) {
+            log.warn("결과 집계 확인 실패", e);
+        }
+    }
+
+    @Scheduled(scheduler = RoundConfig.RESULT_SCHEDULER, fixedDelay = 1000)
     void scheduledRecollect() {
         if (!properties.enabled()) {
             return;
@@ -117,7 +129,7 @@ public class ResultCollector {
                     pruned);
             return true;
         } catch (RuntimeException e) {
-            rounds.countCollectAttempt(round.id());
+            rounds.countCollectAttempt(round.id(), properties.result().collectRetryInterval());
             log.warn("라운드 결과 집계 실패 round={} {}", round.id(), e.toString());
             return false;
         }

@@ -35,7 +35,8 @@ class GatewayClientTests {
                         0.3,
                         "tok_approve"),
                 null,
-                new RoundProperties.Result("http://reservation:8084", "http://queue:8083", null, 100, 5, null, null));
+                new RoundProperties.Result(
+                        "http://reservation:8084", "http://queue:8083", null, 100, null, null, null));
         return new GatewayClient(HttpClient.newHttpClient(), new ObjectMapper(), properties);
     }
 

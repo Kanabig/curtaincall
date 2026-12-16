@@ -100,7 +100,6 @@ public class RoundCleaner {
         }
         List<Round> targets = rounds.findCleanable(
                 cleanup.keep(),
-                properties.result().maxAttempts(),
                 cleanup.collectGrace().toMillis(),
                 // 마지막 재집계가 원본을 읽을 여유를 둔다
                 properties.result().recollectWindow().plus(RECOLLECT_MARGIN).toMillis(),

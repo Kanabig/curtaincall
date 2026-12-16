@@ -7,7 +7,9 @@ import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /** reservation·queue의 내부 조회 API를 흉내 내는 테스트 서버. 회차별로 응답 본문을 정해 둔다. 정하지 않은 회차는 빈 기록이다. */
@@ -19,6 +21,18 @@ class FakeInternals implements AutoCloseable {
     final AtomicInteger calls = new AtomicInteger();
     /** 켜 두면 모든 조회가 503이다. */
     volatile boolean failing;
+
+    /** 이 회차의 조회는 {@link #release()}를 부를 때까지 응답하지 않는다. */
+    volatile long hangingSession = -1;
+
+    private volatile CountDownLatch hang = new CountDownLatch(1);
+    final CountDownLatch hanging = new CountDownLatch(1);
+
+    void release() {
+        hangingSession = -1;
+        hang.countDown();
+        hang = new CountDownLatch(1);
+    }
 
     FakeInternals() throws IOException {
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
@@ -45,6 +59,15 @@ class FakeInternals implements AutoCloseable {
         // /internal/sessions/{id}/{kind}
         long sessionId = Long.parseLong(parts[3]);
         String kind = parts[4];
+        if (sessionId == hangingSession) {
+            CountDownLatch latch = hang;
+            hanging.countDown();
+            try {
+                latch.await(10, TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        }
         String body;
         int status = 200;
         if (failing) {
