@@ -25,7 +25,7 @@ export const DEFAULT_RULES: Rules = {
   holdSeconds: 20,
   entrySeconds: 180,
   minHoldRemainingSeconds: 2,
-  idleReclaimSeconds: 40,
+  idleReclaimSeconds: 60,
 }
 
 const RULES_KEY = 'practice.rules'

@@ -27,8 +27,8 @@ describe('좌석 화면 안내 문구', () => {
 })
 
 describe('자리 회수와 라운드 종료', () => {
-  it('회수 시간이 있으면 초를 넣어 알리고, 0이면 알리지 않는다', () => {
-    expect(idleNotice(40)).toContain('40초')
+  it('회수 시간이 있으면 시간을 넣어 알리고, 0이면 알리지 않는다', () => {
+    expect(idleNotice(60)).toContain('1분')
     expect(idleNotice(0)).toBeNull()
   })
 

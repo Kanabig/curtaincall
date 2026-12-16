@@ -3,7 +3,7 @@ import { admit, guestToken, seatMap, seatStatus, setPgDelay, sleep, tryHold, typ
 
 // 라운드 엔진이 고정 주기로 돌고 있는 compose 위에서 돌린다(대기실 → 오픈 → 매진 → 취소표 → 결과).
 // 봇이 0명이면 라운드가 오픈 직후 끝나 사람이 들어갈 시간이 없다. 취소 봇(30%)이 하나도 없으면 봇이 일찍 끝나 오픈 구간이 짧아지므로
-// ROUND_BOTS=10 스택에서 돈다. 좌석은 그때그때 비어 있는 것을 고른다. 취소표 시험만 매진이 나야 해서 봇 50, 매진 구간 45초, 취소표 구간 60초 스택(E2E_BOTS=1)에서 돈다.
+// ROUND_BOTS=10 스택에서 돈다. 좌석은 그때그때 비어 있는 것을 고른다. 취소표 시험만 매진이 나야 해서 봇 80, 매진 구간 65초, 취소표 구간 60초 스택(E2E_BOTS=1)에서 돈다.
 const WITH_BOTS = process.env.E2E_BOTS === '1'
 const CELL = 14
 const ROUND_WAIT = 240_000
@@ -158,7 +158,7 @@ test('매진된 뒤 나온 취소표를 잡아 결제한다', async ({ page }) =
   const seats = await seatMap(sessionId)
   await expect(page.getByRole('heading', { name: '좌석 선택' })).toBeVisible({ timeout: 60_000 })
 
-  // 매진 전 무활동 회수(40초)는 그대로라, 매진까지는 점유를 시도하는 사람처럼 활동을 이어 간다.
+  // 매진 전 무활동 회수(60초)는 그대로라, 매진까지는 점유를 시도하는 사람처럼 활동을 이어 간다.
   // 없는 좌석을 요청해 좌석은 잡지 않는다. gateway는 요청을 넘기기 전에 활동을 기록한다
   await test.step('매진 안내가 보인다', async () => {
     const token = await accessToken(page)
@@ -173,9 +173,9 @@ test('매진된 뒤 나온 취소표를 잡아 결제한다', async ({ page }) =
     }
     await expect(soldOut.first()).toBeVisible()
   })
-  // 여기부터는 아무 활동 없이 기다린다. 매진 구간(45초)이 회수 시간보다 길어, 매진 중에도 회수하면 점유가 거절된다
+  // 여기부터는 아무 활동 없이 기다린다. 매진 구간(65초)이 회수 시간보다 길어, 매진 중에도 회수하면 점유가 거절된다
   // 취소표가 나오면 풀린 좌석을 빠르게 노린다. 봇도 같은 좌석을 다시 가져가므로 시도를 짧게 반복한다
-  await holdFree(page, sessionId, seats, 120_000)
+  await holdFree(page, sessionId, seats, 140_000)
   await openCheckout(page)
   await page.getByRole('button', { name: '결제하기' }).click()
   await expect(page.getByRole('heading', { name: '좌석을 확정했어요' })).toBeVisible({ timeout: 60_000 })
