@@ -26,6 +26,7 @@ public class RoundRun {
 
     final AtomicInteger entered = new AtomicInteger();
     final AtomicInteger admitted = new AtomicInteger();
+    // succeeded·failed·refunded·latePayments는 봇 수가 아니라 횟수다. 한 봇이 다시 사면 여러 번 오른다
     final AtomicInteger finished = new AtomicInteger();
     final AtomicInteger attempts = new AtomicInteger();
     final AtomicInteger succeeded = new AtomicInteger();
