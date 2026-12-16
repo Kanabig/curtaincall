@@ -19,7 +19,9 @@ SELECT 'REFUNDED인데 결제가 CANCELLED가 아님', COUNT(*)
 UNION ALL
 SELECT 'FAILED인데 결제가 승인·취소 흐름에 있음', COUNT(*)
   FROM reservation_db.orders o JOIN payment_db.payment p ON p.order_id = o.order_id
-  WHERE o.status = 'FAILED' AND p.status IN ('APPROVED', 'CANCELLING', 'CANCELLED', 'CANCEL_FAILED')
+  -- PAYMENT_TIMEOUT은 늦은 승인을 환불하는 것이 정상이라 뺀다
+  WHERE o.status = 'FAILED' AND COALESCE(o.failure_code, '') <> 'PAYMENT_TIMEOUT'
+    AND p.status IN ('APPROVED', 'CANCELLING', 'CANCELLED', 'CANCEL_FAILED')
 UNION ALL
 SELECT 'CONFIRMED인데 예매 행이 없음', COUNT(*)
   FROM reservation_db.orders o LEFT JOIN reservation_db.reservation r ON r.order_id = o.order_id
