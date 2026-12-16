@@ -41,7 +41,7 @@ export default function PracticeOrderPage() {
       } catch (e) {
         if (stopped) return
         setError(e)
-        if (e instanceof ApiError && e.status < 500 && e.status !== 401) return
+        if (e instanceof ApiError && e.status < 500 && e.status !== 401 && e.status !== 429) return
       }
       timer = setTimeout(() => void poll(), POLL_MS)
     }
