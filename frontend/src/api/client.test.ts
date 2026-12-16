@@ -126,6 +126,13 @@ describe('request: 401 → refresh', () => {
     expect(tokenStore.get()).toEqual({ accessToken: 'new-access', refreshToken: 'new-refresh' })
   })
 
+  it('refresh가 400이면 저장된 토큰이 깨진 것이라 지운다', async () => {
+    handler = (url) => (url === '/api/v1/auth/refresh' ? json(400, { code: 'INVALID_REQUEST' }) : json(401, { code: 'UNAUTHORIZED' }))
+
+    await expect(request('/users/me', { auth: true })).rejects.toMatchObject({ status: 401 })
+    expect(tokenStore.get()).toBeNull()
+  })
+
   it('refresh 요청이 네트워크 오류면 토큰을 남긴다', async () => {
     handler = (url) => {
       if (url === '/api/v1/auth/refresh') throw new TypeError('network')
