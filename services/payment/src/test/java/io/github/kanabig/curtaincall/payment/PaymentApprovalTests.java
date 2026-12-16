@@ -63,6 +63,17 @@ class PaymentApprovalTests extends PaymentIntegrationTest {
     }
 
     @Test
+    @DisplayName("reservation이 받는 가장 긴 64자 카드 토큰은 저장되고 결과 이벤트까지 간다")
+    void longestCardTokenGetsReply() {
+        String orderId = newOrderId();
+
+        deliver(approveCommand(orderId, "a".repeat(64)));
+
+        await().atMost(Duration.ofSeconds(10))
+                .untilAsserted(() -> assertThat(publishedTypes(orderId)).containsExactly("PaymentFailed"));
+    }
+
+    @Test
     @DisplayName("같은 ApprovePayment를 10번 보내도 PG 승인은 1건이고 결제 행도 하나다")
     void tenSequentialCommandsApproveOnce() {
         String orderId = newOrderId();
