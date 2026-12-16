@@ -180,7 +180,7 @@ test('결제 승인 중 점유가 끝나 다른 참가자가 좌석을 가져가
 
 test('매진된 뒤 나온 취소표를 잡아 결제한다', async ({ page }) => {
   test.skip(!WITH_BOTS, '취소 봇이 있는 스택(E2E_BOTS=1)에서만 돈다')
-  // 한 라운드는 길어야 4분쯤(대기실 30초, 오픈 120초, 매진 5초, 취소표 60초, 결과 20초)이고, 첫 참가는 앞 라운드가 끝나기를 더 기다린다
+  // 한 라운드는 길어야 4분쯤(대기실 30초, 오픈 120초, 매진 5초, 취소표 60초, 결과 20초)이고, 첫 참가는 앞 라운드가 끝나기를 3분쯤 더 기다린다
   test.setTimeout(1_200_000)
 
   const failures: string[] = []
@@ -196,6 +196,8 @@ test('매진된 뒤 나온 취소표를 잡아 결제한다', async ({ page }) =
   let caught = false
   for (let round = 1; round <= 3 && !caught; round++) {
     await test.step(`${round}번째 라운드`, async () => {
+      // 진행 중인 라운드에 합류하면 좌석 화면이 뜨기 전에 끝날 수 있어, 끝난 뒤 다음 라운드의 대기실부터 참가한다
+      await expect.poll(() => smallRoundRunning(), { timeout: 200_000 }).toBe(false)
       const sessionId = await joinRound(page, nick(`tk${round}`))
       const seats = await seatMap(sessionId)
       await expect(page.getByRole('heading', { name: '좌석 선택' })).toBeVisible({ timeout: 60_000 })
@@ -224,8 +226,6 @@ test('매진된 뒤 나온 취소표를 잡아 결제한다', async ({ page }) =
       expect(failures).toEqual([])
       if (!seat) {
         console.log(`라운드 ${round}(회차 ${sessionId}): 못 잡음`)
-        // 끝나지 않은 라운드에 다시 참가하지 않는다
-        await expect.poll(() => smallRoundRunning(), { timeout: 120_000 }).toBe(false)
         return
       }
       console.log(`라운드 ${round}(회차 ${sessionId}): 잡음`)
