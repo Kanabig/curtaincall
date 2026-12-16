@@ -11,14 +11,16 @@ public enum OrderStatus {
     FAILED,
     EXPIRED,
     REFUNDING,
-    REFUNDED;
+    REFUNDED,
+    /** 환불 명령을 payment가 처리할 수 없다고 답했다. */
+    REFUND_FAILED;
 
     public Set<OrderStatus> next() {
         return switch (this) {
             case PENDING_PAYMENT -> EnumSet.of(PAYMENT_REQUESTED, EXPIRED);
             case PAYMENT_REQUESTED -> EnumSet.of(CONFIRMED, FAILED, REFUNDING);
-            case REFUNDING -> EnumSet.of(REFUNDED);
-            case CONFIRMED, FAILED, EXPIRED, REFUNDED -> EnumSet.noneOf(OrderStatus.class);
+            case REFUNDING -> EnumSet.of(REFUNDED, REFUND_FAILED);
+            case CONFIRMED, FAILED, EXPIRED, REFUNDED, REFUND_FAILED -> EnumSet.noneOf(OrderStatus.class);
         };
     }
 

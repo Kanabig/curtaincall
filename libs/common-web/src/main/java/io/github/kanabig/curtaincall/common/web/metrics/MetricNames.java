@@ -62,8 +62,11 @@ public final class MetricNames {
     /** 결제 응답을 기다리다 재전송 한도를 넘긴 주문의 발생 수. Counter(태그 없음). reservation이 등록한다. */
     public static final String ORDER_PAYMENT_STALLED = "order.payment.stalled";
 
-    /** 실패·만료로 끝난 주문에 승인 응답이 온 횟수. Counter(태그 없음). 0이 아니면 수동 확인 대상. reservation이 등록한다. */
+    /** 실패·만료로 끝난 주문에 승인 응답이 온 횟수. Counter(태그 없음). 환불은 자동으로 다시 요청한다. reservation이 등록한다. */
     public static final String ORDER_APPROVED_AFTER_TERMINAL = "order.payment.approved_after_terminal";
+
+    /** payment가 환불 명령을 거절한 횟수. Counter(태그 없음). 0이 아니면 수동 확인 대상. reservation이 등록한다. */
+    public static final String ORDER_REFUND_REJECTED = "order.refund.rejected";
 
     /** 주문 스케줄 작업이 예외로 한 주기를 건너뛴 횟수. Counter. 태그 task = resend, expire, 태그 cause = deadlock, lock_timeout, other. reservation이 등록한다. */
     public static final String ORDER_SCHEDULER_FAILURE = "order.scheduler.failure";

@@ -38,6 +38,7 @@ class ReservationEventContractTest {
             "card-token-1",
             "pay-1",
             1,
+            null,
             null);
     private final Reservation reservation =
             new Reservation("rsv-1", "ord-1", 42L, 101L, List.of(1001L, 1002L), 132000L, ReservationStatus.CONFIRMED);

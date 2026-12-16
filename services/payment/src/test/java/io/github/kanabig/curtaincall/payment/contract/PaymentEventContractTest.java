@@ -47,4 +47,12 @@ class PaymentEventContractTest {
                 "pay-1", "ord-1", 132000L, io.github.kanabig.curtaincall.payment.entity.CancelReason.SEAT_LOST);
         EventContract.assertMatches("PaymentCancelled", write("PaymentCancelled", body));
     }
+
+    @Test
+    @DisplayName("PaymentCancelRejected")
+    void cancelRejected() {
+        var body = new io.github.kanabig.curtaincall.payment.dto.PaymentCancelRejectedEvent(
+                "ord-1", "pay-1", io.github.kanabig.curtaincall.payment.entity.CancelRejectReason.NOT_APPROVED);
+        EventContract.assertMatches("PaymentCancelRejected", write("PaymentCancelRejected", body));
+    }
 }

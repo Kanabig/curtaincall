@@ -16,4 +16,5 @@ public record Order(
         String cardToken,
         String paymentId,
         int commandSentCount,
-        String failureCode) {}
+        String failureCode,
+        Instant paymentStartedAt) {}

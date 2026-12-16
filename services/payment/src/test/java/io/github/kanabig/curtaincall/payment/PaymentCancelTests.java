@@ -102,17 +102,22 @@ class PaymentCancelTests extends PaymentIntegrationTest {
     }
 
     @Test
-    @DisplayName("CANCEL_FAILED는 취소 명령이 다시 오면 처음부터 다시 시도해 취소한다")
-    void cancelFailedRestartsOnRedelivery() {
+    @DisplayName("CANCEL_FAILED는 긴 간격으로 계속 재시도해 PG가 복구되면 환불을 끝내고, 지표는 한 번만 올린다")
+    void cancelFailedKeepsRetrying() {
         String orderId = approvedOrder();
         PG.tidCancelFailures.set(1000);
+        double before = attention();
         deliver(cancelCommand(orderId, "SEAT_LOST"));
         awaitStatus(orderId, "CANCEL_FAILED");
+        await().atMost(Duration.ofSeconds(10))
+                .untilAsserted(() -> assertThat(PG.tidCancelRequests()).isGreaterThanOrEqualTo(7));
+        // 재전송된 명령은 시도 횟수를 되돌리지 않는다
+        deliver(cancelCommand(orderId, "SEAT_LOST"));
+        assertThat(status(orderId)).isEqualTo("CANCEL_FAILED");
         PG.tidCancelFailures.set(0);
 
-        deliver(cancelCommand(orderId, "SEAT_LOST"));
-
         awaitStatus(orderId, "CANCELLED");
+        assertThat(attention() - before).isEqualTo(1.0);
         assertThat(publishedTypes(orderId)).containsExactly("PaymentApproved", "PaymentCancelled");
     }
 
@@ -144,8 +149,8 @@ class PaymentCancelTests extends PaymentIntegrationTest {
     }
 
     @Test
-    @DisplayName("승인 전이거나 실패한 결제의 취소 명령은 응답 없이 끝난다")
-    void cancelWithoutApprovalGetsNoReply() {
+    @DisplayName("승인 결과를 모르는 결제의 취소 명령은 바로 응답하지 않고 저장해 둔다")
+    void cancelBeforeApprovalIsStored() {
         String orderId = newOrderId();
         PG.hang = true;
         PG.hangMs = 2000;

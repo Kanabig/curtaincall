@@ -41,11 +41,17 @@ export function orderPanel(status: OrderStatus, sessionId: number | string, info
     case 'CONFIRMED':
       return { tone: 'green', mark: '✓', role: 'status', title: '좌석을 확정했어요', desc: `${PRACTICE_NOTE}\n라운드가 끝나면 결과에서 내 기록을 볼 수 있어요.`, info, primary: toResult, secondary: toRound }
     case 'FAILED':
+      // 응답을 받지 못하고 포기한 주문은 승인됐을 수 있어 결제된 금액이 없다고 말하지 않는다
+      if (failureCode === 'PAYMENT_TIMEOUT') {
+        return { tone: 'red', mark: '!', role: 'alert', title: '결제 결과를 확인하지 못했어요', desc: '잡아 둔 좌석이 풀렸어요.\n결제가 승인됐다면 자동으로 환불돼요.', primary: again, secondary: toRound }
+      }
       return { tone: 'red', mark: '!', role: 'alert', title: '결제가 완료되지 않았어요', desc: '잡아 둔 좌석이 풀렸어요.\n결제된 금액은 없어요.', info: orderDetailText(status, failureCode), primary: again, secondary: toRound }
     case 'REFUNDING':
       return { tone: 'red', mark: '↺', role: 'alert', title: '좌석을 잃어 환불하고 있어요', desc: '결제가 승인되는 동안 점유 시간이 끝나 다른 참가자가 그 좌석을 가져갔어요.\n좌석을 확정하지 못해 결제 금액을 환불하는 중이에요.', info, primary: again, secondary: toRound }
     case 'REFUNDED':
       return { tone: 'red', mark: '↺', role: 'alert', title: '좌석을 잃어 환불됐어요', desc: '결제가 승인되는 동안 점유 시간이 끝나 다른 참가자가 그 좌석을 가져갔어요.\n좌석을 확정하지 못해 결제 금액을 전액 환불했어요.', info, primary: again, secondary: toRound }
+    case 'REFUND_FAILED':
+      return { tone: 'red', mark: '!', role: 'alert', title: '환불을 마치지 못했어요', desc: `좌석을 확정하지 못했는데 환불이 처리되지 않았어요.\n${PRACTICE_NOTE}`, info, primary: again, secondary: toRound }
     case 'EXPIRED':
       return { tone: 'red', mark: '!', role: 'alert', title: '좌석 점유 시간이 지났어요', desc: EXPIRED_PANEL_DESC, primary: again, secondary: toRound }
   }

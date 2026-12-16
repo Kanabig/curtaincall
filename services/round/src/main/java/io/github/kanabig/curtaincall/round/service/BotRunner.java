@@ -242,7 +242,10 @@ class BotRunner implements Runnable {
                 run.recordConfirmed(sold);
                 return sold;
             }
-            if ("FAILED".equals(status) || "EXPIRED".equals(status) || "REFUNDED".equals(status)) {
+            if ("FAILED".equals(status)
+                    || "EXPIRED".equals(status)
+                    || "REFUNDED".equals(status)
+                    || "REFUND_FAILED".equals(status)) {
                 if ("REFUNDED".equals(status)) {
                     run.refunded.incrementAndGet();
                 }

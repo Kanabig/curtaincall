@@ -16,6 +16,12 @@ public interface PaymentRepository extends JpaRepository<Payment, String> {
 
     Optional<Payment> findByOrderId(String orderId);
 
+    /**
+     * 잠글 결제의 ID만 읽는다. 엔티티를 먼저 읽어 두면 뒤의 잠금 읽기가 영속성 컨텍스트의 옛 값을 돌려주어, 그사이 커밋된 승인을 덮어쓴다.
+     */
+    @Query("select p.paymentId from Payment p where p.orderId = :orderId")
+    Optional<String> findPaymentIdByOrderId(@Param("orderId") String orderId);
+
     /** 종결 상태이고 {@code before} 전에 마지막으로 바뀐 결제를 최대 {@code limit}건 지운다. 환불·거래 조회 대상 상태는 건드리지 않는다. */
     @Modifying
     @Query(value = """
@@ -49,10 +55,10 @@ public interface PaymentRepository extends JpaRepository<Payment, String> {
                     """, nativeQuery = true)
     List<Payment> claimStaleRequests(@Param("before") Instant before, @Param("limit") int limit);
 
-    /** 취소 시각이 된 CANCELLING. 다른 인스턴스가 잡은 행은 건너뛴다(SKIP LOCKED). */
+    /** 취소 시각이 된 CANCELLING·CANCEL_FAILED. 다른 인스턴스가 잡은 행은 건너뛴다(SKIP LOCKED). */
     @Query(value = """
                     SELECT * FROM payment
-                    WHERE status = 'CANCELLING' AND next_cancel_at IS NOT NULL AND next_cancel_at <= :now
+                    WHERE status IN ('CANCELLING', 'CANCEL_FAILED') AND next_cancel_at IS NOT NULL AND next_cancel_at <= :now
                     ORDER BY next_cancel_at
                     LIMIT :limit
                     FOR UPDATE SKIP LOCKED

@@ -66,6 +66,7 @@ export type OrderStatus =
   | 'FAILED'
   | 'REFUNDING'
   | 'REFUNDED'
+  | 'REFUND_FAILED'
   | 'EXPIRED'
 
 export interface Order {

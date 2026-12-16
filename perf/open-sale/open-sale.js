@@ -350,7 +350,7 @@ function awaitConfirm(auth, orderId, seats) {
       confirmTime.add(Date.now() - t0);
       return;
     }
-    if (status === 'FAILED' || status === 'EXPIRED' || status === 'REFUNDED' || status === 'REFUNDING') {
+    if (status === 'FAILED' || status === 'EXPIRED' || status === 'REFUNDED' || status === 'REFUNDING' || status === 'REFUND_FAILED') {
       C.failedFinal.add(1);
       return;
     }

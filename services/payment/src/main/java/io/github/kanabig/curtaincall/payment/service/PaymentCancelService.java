@@ -5,7 +5,6 @@ import io.github.kanabig.curtaincall.payment.client.InquiryOutcome;
 import io.github.kanabig.curtaincall.payment.client.PgClient;
 import io.github.kanabig.curtaincall.payment.config.PaymentProperties;
 import io.github.kanabig.curtaincall.payment.entity.Payment;
-import io.github.kanabig.curtaincall.payment.entity.PaymentStatus;
 import io.github.kanabig.curtaincall.payment.repository.PaymentRepository;
 import java.time.Clock;
 import java.time.Instant;
@@ -72,7 +71,7 @@ public class PaymentCancelService {
     void attempt(String paymentId) {
         try {
             Payment payment = repository.findById(paymentId).orElse(null);
-            if (payment == null || payment.getStatus() != PaymentStatus.CANCELLING) {
+            if (payment == null || !payment.isCancelPending()) {
                 return;
             }
             if (payment.getCancelAttempts() > 0 && alreadyCancelled(payment)) {

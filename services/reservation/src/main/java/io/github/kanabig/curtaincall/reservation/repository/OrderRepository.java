@@ -23,7 +23,7 @@ public class OrderRepository {
 
     private static final TypeReference<List<Long>> LONGS = new TypeReference<>() {};
     private static final String COLUMNS = "order_id, hold_id, user_id, session_id, seat_ids, amount, status,"
-            + " hold_expires_at, card_token, payment_id, command_sent_count, failure_code";
+            + " hold_expires_at, card_token, payment_id, command_sent_count, failure_code, payment_started_at";
 
     private final JdbcTemplate jdbc;
     private final ResultRecordRepository history;
@@ -87,10 +87,11 @@ public class OrderRepository {
     public boolean startPayment(String orderId, String cardToken, Instant now, Instant nextResendAt) {
         boolean started = jdbc.update(
                         "UPDATE orders SET status = ?, card_token = ?, command_sent_count = 1, next_resend_at = ?,"
-                                + " updated_at = ? WHERE order_id = ? AND status = ?",
+                                + " payment_started_at = ?, updated_at = ? WHERE order_id = ? AND status = ?",
                         OrderStatus.PAYMENT_REQUESTED.name(),
                         cardToken,
                         Timestamp.from(nextResendAt),
+                        Timestamp.from(now),
                         Timestamp.from(now),
                         orderId,
                         OrderStatus.PENDING_PAYMENT.name())
@@ -111,6 +112,14 @@ public class OrderRepository {
                 orderId);
     }
 
+    /** 다음 재전송 시각만 바꾼다. null이면 더 보내지 않는다. 호출하는 쪽이 주문 행을 이미 잠갔다. */
+    public void scheduleResend(String orderId, Instant nextResendAt) {
+        jdbc.update(
+                "UPDATE orders SET next_resend_at = ? WHERE order_id = ?",
+                nextResendAt == null ? null : Timestamp.from(nextResendAt),
+                orderId);
+    }
+
     /** 주문이 실패로 끝난 사유를 남긴다. 상태를 FAILED로 옮긴 같은 트랜잭션에서 부른다. */
     public void recordFailure(String orderId, String failureCode) {
         jdbc.update("UPDATE orders SET failure_code = ? WHERE order_id = ?", failureCode, orderId);
@@ -121,13 +130,13 @@ public class OrderRepository {
         jdbc.update("UPDATE orders SET payment_id = ?, next_resend_at = NULL WHERE order_id = ?", paymentId, orderId);
     }
 
-    /** 재전송 시각이 지난 PAYMENT_REQUESTED 주문을 잠그고 가져온다. 다른 인스턴스가 잡은 행은 건너뛴다. */
-    public List<Order> lockResendDue(Instant now, int limit) {
+    /** 재전송 시각이 지난 {@code status} 주문을 잠그고 가져온다. 다른 인스턴스가 잡은 행은 건너뛴다. */
+    public List<Order> lockResendDue(OrderStatus status, Instant now, int limit) {
         return jdbc.query(
                 "SELECT " + COLUMNS + " FROM orders WHERE status = ? AND next_resend_at <= ?"
                         + " ORDER BY next_resend_at LIMIT ? FOR UPDATE SKIP LOCKED",
                 mapper,
-                OrderStatus.PAYMENT_REQUESTED.name(),
+                status.name(),
                 Timestamp.from(now),
                 limit);
     }
@@ -195,7 +204,12 @@ public class OrderRepository {
                 rs.getString("card_token"),
                 rs.getString("payment_id"),
                 rs.getInt("command_sent_count"),
-                rs.getString("failure_code"));
+                rs.getString("failure_code"),
+                instant(rs.getTimestamp("payment_started_at")));
+    }
+
+    private static Instant instant(Timestamp timestamp) {
+        return timestamp == null ? null : timestamp.toInstant();
     }
 
     private String json(List<Long> seatIds) {
