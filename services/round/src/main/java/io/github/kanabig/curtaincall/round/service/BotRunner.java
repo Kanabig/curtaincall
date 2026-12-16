@@ -87,7 +87,7 @@ class BotRunner implements Runnable {
             try {
                 confirmed = play(token);
             } finally {
-                // 입장 슬롯을 바로 돌려준다. 안 하면 queue가 활동 없는 입장자를 회수할 때까지(6분) 뒤 봇이 못 들어온다
+                // 대기 중이면 대기열에서 뺀다. 입장한 자리는 이 호출로 비지 않는다(확정하면 queue가 빼고, 아니면 회수나 만료까지 남는다)
                 if (!run.stopped) {
                     gateway.leaveQueue(token, run.sessionId);
                 }

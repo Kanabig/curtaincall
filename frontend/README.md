@@ -14,5 +14,6 @@ FRONTEND_URL=http://localhost:5173 frontend/e2e/run.sh          # E2E
 FRONTEND_URL=http://localhost:5173 frontend/e2e/run.sh bench    # 1만 석 렌더링 측정
 ```
 
+- 취소표 시험은 round를 `ROUND_BOTS=50 ROUND_RELEASE=60s`로 다시 띄우고 `E2E_BOTS=1 frontend/e2e/run.sh -g '취소표를 잡아'`로 따로 돌린다. 매진이 안 난 라운드는 건너뛰고 세 라운드까지 다시 참가한다.
 - E2E는 루트가 연습 입구인지, 옛 경로가 404 안내로 가는지 확인한다.
 - 측정은 API를 route mock으로 대체하고 프로덕션 build를 서빙하는 frontend 컨테이너만 쓴다. 100x100 격자(셀 14px), 점유 2000·판매 3000, 1280x800, 새 컨텍스트 `RUNS`회(기본 10)마다 canvas 전체 그리기, 3초 스크롤의 프레임 간격, 클릭부터 재그리기 완료까지를 재서 p50·p95·max를 출력한다. 시간에 민감하므로 다른 Docker 작업이 없을 때 돌린다.

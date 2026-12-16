@@ -10,7 +10,7 @@
 -- 입장시킬 때 입장 시각으로 시작한다. 빠진 사용자의 토큰은 gateway가 활성 소속을 확인해 거절한다. idleMs가 0이면 회수하지 않는다. 한 틱에 dropLimit명까지.
 -- 입장시킬 때 입장 시각을 KEYS[6](log)에 처음 한 번만 남긴다(결과 조회용, RSV-12).
 -- KEYS: conf, waiting, seen, active, activity, log   ARGV: nowMs(빈 문자열이면 TIME), entryTtlMs, tickKeyPrefix, admitStaleMs, dropLimit, idleMs
--- 매진(conf.soldOut=1)이면 입장 0명, 만료 정리만 한다.
+-- 매진(conf.soldOut=1)이면 입장 0명, 만료 정리만 한다. 활동 없음 회수는 매진 중과 풀린 뒤 idleMs 동안(conf.resumedAt 기준) 하지 않는다.
 -- 반환: {0} 이번 초는 다른 인스턴스가 처리 | {1, 입장 수, 입장 뒤 활성 수, 폴링이 끊겨 지운 수, 활동 없어 회수한 수} | {-1} 판매 중이 아니거나 회차 없음
 local now = tonumber(ARGV[1])
 if not now then
@@ -20,7 +20,7 @@ end
 if not redis.call('SET', ARGV[3] .. math.floor(now / 1000), '1', 'NX', 'EX', 5) then
   return {0}
 end
-local conf = redis.call('HMGET', KEYS[1], 'status', 'saleOpenAt', 'admissionPerSecond', 'maxActiveUsers', 'soldOut')
+local conf = redis.call('HMGET', KEYS[1], 'status', 'saleOpenAt', 'admissionPerSecond', 'maxActiveUsers', 'soldOut', 'resumedAt')
 if conf[1] ~= 'ON_SALE' or now < tonumber(conf[2]) then
   return {-1}
 end
@@ -43,7 +43,9 @@ end
 redis.call('ZREMRANGEBYSCORE', KEYS[4], '-inf', now)
 local reclaimed = 0
 local idleMs = tonumber(ARGV[6])
-if idleMs and idleMs > 0 then
+-- 매진 중에는 고를 좌석이 없어 활동이 없는 것이 정상이라 회수하지 않는다. 풀린 뒤에도 회수 시간만큼은 둔다(안 그러면 풀린 다음 틱에 바로 회수된다)
+local resumedAt = tonumber(conf[6])
+if idleMs and idleMs > 0 and conf[5] ~= '1' and not (resumedAt and now - resumedAt < idleMs) then
   local idle = redis.call('ZRANGEBYSCORE', KEYS[5], '-inf', now - idleMs, 'LIMIT', 0, tonumber(ARGV[5]))
   for _, user in ipairs(idle) do
     reclaimed = reclaimed + redis.call('ZREM', KEYS[4], user)

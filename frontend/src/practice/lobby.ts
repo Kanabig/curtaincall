@@ -14,6 +14,8 @@ export interface Rules {
   holdSeconds: number
   entrySeconds: number
   minHoldRemainingSeconds: number
+  /** 점유 없이 활동이 이만큼 없으면 입장 자리를 회수한다. 0이면 회수하지 않는다 */
+  idleReclaimSeconds: number
 }
 
 /** 서버 규칙을 받기 전(대기실을 거치지 않고 들어온 경우)에 쓰는 값. 라운드 시간 프로필과 같다 */
@@ -23,6 +25,7 @@ export const DEFAULT_RULES: Rules = {
   holdSeconds: 20,
   entrySeconds: 180,
   minHoldRemainingSeconds: 2,
+  idleReclaimSeconds: 60,
 }
 
 const RULES_KEY = 'practice.rules'
@@ -129,6 +132,7 @@ export function adapt(r: LobbyResponse, localNow = Date.now()): LobbyInfo {
       holdSeconds: r.rules.holdTtlSeconds,
       entrySeconds: r.rules.entryTtlSeconds,
       minHoldRemainingSeconds: r.rules.minHoldRemainingSeconds,
+      idleReclaimSeconds: r.rules.idleReclaimSeconds,
     },
     clockOffset: serverOffset(r.serverTime, localNow),
   }

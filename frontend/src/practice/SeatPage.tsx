@@ -14,10 +14,26 @@ import { floorsOf, needsSectionPicker, quotaLeft, rebase, sectionsOf, seatLabel,
 import { RELEASED_TITLE } from './releaseView'
 import { isUrgent } from './holdTimer'
 import { currentRules, roundTitle } from './lobby'
-import { queuePath } from './paths'
-import { EXPIRED_DESC, EXPIRED_TITLE, exhaustionText, limitMessage, lostMessage, releaseMissedMessage } from './seatMessages'
+import { queuePath, resultPath } from './paths'
+import {
+  EXPIRED_DESC,
+  EXPIRED_TITLE,
+  ROUND_OVER_DESC,
+  ROUND_OVER_TITLE,
+  exhaustionText,
+  idleNotice,
+  limitMessage,
+  lostEntryText,
+  lostMessage,
+  reclaimed,
+  releaseMissedMessage,
+  roundOver,
+} from './seatMessages'
 
 const STATUS_POLL_MS = 2000
+const ROUND_POLL_MS = 5000
+/** 화면이 매진을 본 직후에는 queue가 아직 매진을 모를 수 있어, 회수가 확정된 뒤에 확인한다 */
+const RECLAIM_CHECK_DELAY_MS = 4000
 
 /** 이 회차에 이미 예매한 좌석 수(취소된 예매는 제외). 한도 표시용이라 못 읽어도 0으로 둔다. 한도는 서버가 지킨다. */
 async function loadBooked(sessionId: string): Promise<number> {
@@ -49,6 +65,9 @@ export default function PracticeSeatPage() {
   const [floorSel, setFloorSel] = useState<number | null>(null)
   const [expiryAck, setExpiryAck] = useState(false)
   const [lostIds, setLostIds] = useState<number[]>([])
+  const [lostEntry, setLostEntry] = useState(false)
+  const reclaimChecked = useRef(false)
+  const [over, setOver] = useState(false)
 
   const chooseSeats = useCallback((next: number[]) => {
     selectedRef.current = next
@@ -155,6 +174,33 @@ export default function PracticeSeatPage() {
   const maxTickets = currentRules().maxTickets
   const left = quotaLeft(maxTickets, booked, selected.length)
   const exhausted = exhaustionText(soldOut)
+  const maySitIdle = hold || exhausted || over ? null : idleNotice(currentRules().idleReclaimSeconds)
+
+  // 매진 안내가 처음 뜨면 입장 자리가 남아 있는지 한 번만 본다. 조회에 실패하면 기다리라는 문구를 그대로 둔다
+  useEffect(() => {
+    if (soldOut !== 'SOLD_OUT' || reclaimChecked.current) return
+    const t = setTimeout(() => {
+      reclaimChecked.current = true
+      api
+        .queueStatus(sessionId)
+        .then((e) => setLostEntry(reclaimed(e)))
+        .catch(() => undefined)
+    }, RECLAIM_CHECK_DELAY_MS)
+    return () => clearTimeout(t)
+  }, [soldOut, sessionId])
+
+  // 라운드가 끝나면 결과로 가는 길을 보여 준다
+  useEffect(() => {
+    if (over) return
+    const t = setInterval(() => {
+      if (document.hidden) return
+      api.rounds
+        .list()
+        .then((l) => roundOver(l) && setOver(true))
+        .catch(() => undefined)
+    }, ROUND_POLL_MS)
+    return () => clearInterval(t)
+  }, [over])
 
   const onPick = (seatId: number) => {
     if (!seats || hold) return
@@ -252,18 +298,27 @@ export default function PracticeSeatPage() {
         <section className="seat-main" aria-label={active ? `${active.floor}층 ${active.section}구역 좌석` : '좌석'}>
           {active && layout ? (
             <>
-              {fromRelease && !hold && !exhausted && lostIds.length === 0 && (
+              {fromRelease && !hold && !exhausted && !over && lostIds.length === 0 && (
                 <div role="status" className="banner banner-warn seat-exhausted">
                   <strong>{RELEASED_TITLE}</strong>
                   <span>입장 시간 안에 좌석을 골라 점유해 주세요. 먼저 잡는 사람이 가져가요.</span>
                 </div>
               )}
-              {exhausted && (
+              {over || lostEntry ? (
                 <div role="status" className="banner banner-warn seat-exhausted">
-                  <strong>{exhausted.title}</strong>
-                  <span>{exhausted.desc}</span>
+                  <strong>{over ? ROUND_OVER_TITLE : lostEntryText(booked).title}</strong>
+                  <span>{over ? ROUND_OVER_DESC : lostEntryText(booked).desc}</span>
+                  <Link className="btn btn-primary" to={resultPath}>결과 보기</Link>
                 </div>
+              ) : (
+                exhausted && (
+                  <div role="status" className="banner banner-warn seat-exhausted">
+                    <strong>{exhausted.title}</strong>
+                    <span>{exhausted.desc}</span>
+                  </div>
+                )
               )}
+              {maySitIdle && <p className="hint">{maySitIdle}</p>}
               <div className="stage">무대</div>
               <SeatCanvas
                 key={active.key}

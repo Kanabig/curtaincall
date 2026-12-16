@@ -28,12 +28,14 @@ public record RoundProperties(
      * @param holdTtl 좌석 점유 시간
      * @param entryTtl 입장 후 제한 시간(입장 토큰 TTL)
      * @param minHoldRemaining 결제를 시작하려면 점유가 이만큼 남아 있어야 한다(reservation order.min-hold-remaining)
+     * @param idleReclaim 점유 없이 활동이 이만큼 없으면 입장 자리를 회수한다(queue idle-reclaim-after). 0이면 회수하지 않는다
      */
     public record Rules(
             @DefaultValue("4") int maxTickets,
             @DefaultValue("5m") Duration holdTtl,
             @DefaultValue("10m") Duration entryTtl,
-            @DefaultValue("30s") Duration minHoldRemaining) {}
+            @DefaultValue("30s") Duration minHoldRemaining,
+            @DefaultValue("6m") Duration idleReclaim) {}
 
     /**
      * 대기실 참가 규칙. 참가 확인이 {@code participantTtl} 안에 있었던 사용자만 참가자로 센다.

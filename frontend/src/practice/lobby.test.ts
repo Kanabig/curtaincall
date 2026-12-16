@@ -14,7 +14,7 @@ const base: LobbyResponse = {
   participants: 3,
   bots: 47,
   serverTime: '2026-12-06T03:00:10Z',
-  rules: { holdTtlSeconds: 20, entryTtlSeconds: 180, minHoldRemainingSeconds: 2, seats: 70, maxTickets: 4 },
+  rules: { holdTtlSeconds: 20, entryTtlSeconds: 180, minHoldRemainingSeconds: 2, idleReclaimSeconds: 60, seats: 70, maxTickets: 4 },
 }
 
 describe('adapt', () => {
@@ -33,7 +33,7 @@ describe('adapt', () => {
     const r = adapt(base, Date.parse('2026-12-06T03:00:00Z'))
     expect(r.sessionId).toBe(11)
     expect(r.bots).toBe(47)
-    expect(r.rules).toEqual({ seats: 70, maxTickets: 4, holdSeconds: 20, entrySeconds: 180, minHoldRemainingSeconds: 2 })
+    expect(r.rules).toEqual({ seats: 70, maxTickets: 4, holdSeconds: 20, entrySeconds: 180, minHoldRemainingSeconds: 2, idleReclaimSeconds: 60 })
     expect(r.clockOffset).toBe(10_000)
   })
   it('오픈 시각을 epoch ms로 바꾼다', () => {

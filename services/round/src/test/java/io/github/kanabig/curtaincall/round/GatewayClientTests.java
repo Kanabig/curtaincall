@@ -18,7 +18,7 @@ class GatewayClientTests {
                 "",
                 "",
                 true,
-                new RoundProperties.Rules(4, null, null, null),
+                new RoundProperties.Rules(4, null, null, null, null),
                 null,
                 null,
                 null,

@@ -258,6 +258,7 @@ class LobbyTests {
                 .andExpect(jsonPath("$.rules.seats").value(30))
                 .andExpect(jsonPath("$.rules.maxTickets").value(4))
                 .andExpect(jsonPath("$.rules.holdTtlSeconds").value(300))
+                .andExpect(jsonPath("$.rules.idleReclaimSeconds").value(360))
                 .andExpect(jsonPath("$.rules.entryTtlSeconds").value(600))
                 .andExpect(jsonPath("$.rules.minHoldRemainingSeconds").value(30));
         mvc.perform(post("/api/v1/rounds/lobby/join?scale=HUGE").header("X-User-Id", 1))
