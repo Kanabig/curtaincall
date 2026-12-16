@@ -72,6 +72,15 @@ jobs:
         env:
           CI: 'true'
 
+      # 취소표: 매진이 나야 해서 round만 봇 50, 취소표 구간 60초로 다시 띄운다. 셸 환경변수가 .env보다 우선한다
+      - name: E2E (취소 봇)
+        run: |
+          ROUND_BOTS=50 ROUND_RELEASE=60s docker compose up -d --no-build --no-deps --force-recreate --wait --wait-timeout 300 round
+          frontend/e2e/run.sh -g '취소표를 잡아'
+        env:
+          CI: 'true'
+          E2E_BOTS: '1'
+
       - name: Compose logs
         if: ${{ failure() }}
         run: |

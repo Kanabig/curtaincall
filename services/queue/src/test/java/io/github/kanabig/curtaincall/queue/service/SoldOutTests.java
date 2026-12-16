@@ -253,4 +253,82 @@ class SoldOutTests extends QueueIntegrationTest {
         assertThat(isActive(2)).isTrue();
         assertThat(redis.opsForZSet().score(key("waiting"), "1")).isNull();
     }
+
+    /** 3명을 입장시키고 모두 오래 활동이 없는 상태로 만든다. */
+    private Instant admitThreeIdleUsers() {
+        putConf(-1000, 3);
+        enterUsers(1, 3);
+        Instant t0 = startOfSecond();
+        assertThat(admission.admitAll(t0)).isEqualTo(3);
+        for (int u = 1; u <= 3; u++) {
+            redis.opsForZSet()
+                    .add(
+                            key("activity"),
+                            String.valueOf(u),
+                            t0.minusSeconds(3600).toEpochMilli());
+        }
+        return t0;
+    }
+
+    private Object resumedAt() {
+        return redis.opsForHash().get(key("conf"), "resumedAt");
+    }
+
+    @Test
+    @DisplayName("[QUE-5, QUE-8] 매진 중에는 활동이 없어도 회수하지 않고, 풀린 뒤에는 풀린 시각부터 회수 시간을 다시 센다")
+    void idleUsersKeptDuringSoldOutAndForGraceAfterRelease() {
+        Instant t0 = admitThreeIdleUsers();
+        confService.applyAvailability(sessionId, true, 1);
+
+        admission.admitAll(t0.plusSeconds(1));
+        assertThat(activeCount()).isEqualTo(3);
+
+        confService.applyAvailability(sessionId, false, 2);
+        admission.admitAll(t0.plusSeconds(2));
+        assertThat(activeCount()).isEqualTo(3);
+
+        // 기본 회수 시간(6분)이 지나면 다시 회수한다. 입장 TTL(10분)은 아직 남았다
+        admission.admitAll(t0.plusSeconds(370));
+        assertThat(activeCount()).isZero();
+    }
+
+    @Test
+    @DisplayName("[QUE-8] resumedAt은 매진이 풀릴 때마다 Redis 시각으로 새로 적고, 그 밖의 전이와 낮은 version은 덮지 않는다")
+    void resumedAtFollowsOnlyReleaseTransitions() {
+        putConf(-1000, 3);
+        confService.applyAvailability(sessionId, false, 1);
+        assertThat(resumedAt()).isNull();
+
+        confService.applyAvailability(sessionId, true, 2);
+        assertThat(resumedAt()).isNull();
+        long before = System.currentTimeMillis();
+        confService.applyAvailability(sessionId, false, 3);
+        // 테스트의 Redis는 같은 호스트의 컨테이너라 시계 차이가 작다
+        assertThat(Long.parseLong((String) resumedAt())).isBetween(before - 1000, System.currentTimeMillis() + 1000);
+
+        redis.opsForHash().put(key("conf"), "resumedAt", "1");
+        confService.applyAvailability(sessionId, false, 4);
+        confService.applyAvailability(sessionId, true, 2);
+        confService.applyAvailability(sessionId, false, 3);
+        assertThat(resumedAt()).isEqualTo("1");
+
+        confService.applyAvailability(sessionId, true, 5);
+        assertThat(resumedAt()).isEqualTo("1");
+        confService.applyAvailability(sessionId, false, 6);
+        assertThat(Long.parseLong((String) resumedAt())).isGreaterThan(1);
+    }
+
+    @Test
+    @DisplayName("[QUE-8] resumedAt은 conf에 있어 회차를 닫거나 삭제하면 conf와 함께 만료된다")
+    void resumedAtExpiresWithConf() {
+        putConf(-1000, 3);
+        confService.applyAvailability(sessionId, true, 1);
+        confService.applyAvailability(sessionId, false, 2);
+        assertThat(redis.getExpire(key("conf"))).isEqualTo(-1);
+
+        confService.apply(new SessionConf(sessionId, Type.CLOSE, System.currentTimeMillis() + 1000, 0, 0, 0));
+
+        assertThat(resumedAt()).isNotNull();
+        assertThat(redis.getExpire(key("conf"))).isPositive();
+    }
 }

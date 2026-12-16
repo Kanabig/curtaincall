@@ -12,6 +12,11 @@ local cur = redis.call('HGET', KEYS[1], 'soldOutVer')
 if cur and tonumber(cur) >= tonumber(ARGV[2]) then
   return 0
 end
+-- 매진이 풀린 시각. admit.lua가 여기서부터 활동 없음 회수 시간을 다시 센다
+if ARGV[1] == '0' and redis.call('HGET', KEYS[1], 'soldOut') == '1' then
+  local t = redis.call('TIME')
+  redis.call('HSET', KEYS[1], 'resumedAt', t[1] * 1000 + math.floor(t[2] / 1000))
+end
 redis.call('HSET', KEYS[1], 'soldOut', ARGV[1], 'soldOutVer', ARGV[2])
 if not status then
   redis.call('PEXPIRE', KEYS[1], 604800000)

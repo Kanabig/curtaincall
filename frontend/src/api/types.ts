@@ -125,6 +125,7 @@ export interface LobbyResponse {
     holdTtlSeconds: number
     entryTtlSeconds: number
     minHoldRemainingSeconds: number
+    idleReclaimSeconds: number
     seats: number
     maxTickets: number
   }
@@ -159,4 +160,10 @@ export interface RoundSummary {
   results: { confirmed: number; refunded: number; cancelled: number; missed: number }
   botReaction: { bots: number; min: number; median: number; p90: number; max: number } | null
   top: { label: string; bot: boolean; me: boolean; confirmedAfterMillis: number }[]
+}
+
+/** GET /rounds. 로그인 없이 부르는 규모별 현재 라운드. RUNNING은 오픈~취소표 구간이다 */
+export interface RoundList {
+  serverTime: string
+  rounds: { scale: string; phase: 'IDLE' | 'WAITING' | 'RUNNING' | 'ENDED' }[]
 }

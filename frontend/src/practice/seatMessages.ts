@@ -1,4 +1,6 @@
+import type { QueueEntry, RoundList } from '../api/types'
 import type { Exhaustion } from '../seatGrid'
+import { formatSeconds } from './lobby'
 
 /** 1인 한도를 넘겨 고르려 할 때 안내. max는 라운드 규칙의 최대 매수, booked는 이 회차에서 이미 확보한 좌석 수 */
 export function limitMessage(max: number, booked: number, selected: number): string {
@@ -26,3 +28,26 @@ export function releaseMissedMessage(labels: string[]): string | null {
   if (labels.length === 0) return null
   return `취소표를 놓쳤어요. ${labels.join(', ')}을(를) 다른 참가자가 먼저 잡았어요. 남은 좌석은 다시 고를 수 있어요.`
 }
+
+/** 매진 전 자리 회수 조건 안내. 회수하지 않는 설정(0)이면 없다 */
+export function idleNotice(idleSeconds: number): string | null {
+  if (idleSeconds <= 0) return null
+  return `좌석을 점유하지 않고 ${formatSeconds(idleSeconds)} 넘게 있으면 입장 자리가 회수돼요. 매진된 동안에는 회수하지 않아요.`
+}
+
+/** 내 대기열 상태를 봤을 때 입장 자리를 이미 잃었는지 */
+export function reclaimed(entry: QueueEntry): boolean {
+  return entry.status !== 'ADMITTED'
+}
+
+export const RECLAIMED_TITLE = '입장 자리가 회수됐어요'
+export const RECLAIMED_DESC = '좌석을 점유하지 않은 시간이 길어 취소표는 고를 수 없어요. 라운드가 끝나면 결과를 볼 수 있어요.'
+
+/** 좌석 화면에 있는 동안 소형 라운드가 진행 구간을 벗어났으면 내 라운드는 끝난 것이다 */
+export function roundOver(list: RoundList): boolean {
+  const small = list.rounds.find((r) => r.scale === 'SMALL')
+  return small !== undefined && small.phase !== 'RUNNING'
+}
+
+export const ROUND_OVER_TITLE = '라운드가 끝났어요'
+export const ROUND_OVER_DESC = '더 이상 좌석을 받지 않아요. 결과를 확인해 주세요.'

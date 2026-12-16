@@ -2,6 +2,7 @@ import { request, tokenStore } from './client'
 import type {
   LobbyResponse,
   MyResult,
+  RoundList,
   RoundSummary,
   Hold,
   Order,
@@ -64,6 +65,7 @@ export const api = {
     tokenStore.set({ accessToken: t.accessToken, refreshToken: t.refreshToken })
   },
   rounds: {
+    list: () => request<RoundList>('/rounds'),
     myResult: (roundId: number) => request<MyResult>(`/rounds/${roundId}/results/me`, { auth: true }),
     summary: (roundId: number) => request<RoundSummary>(`/rounds/${roundId}/summary`, { auth: true }),
   },

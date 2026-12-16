@@ -3,7 +3,7 @@ import { admit, guestToken, seatMap, seatStatus, setPgDelay, sleep, tryHold, typ
 
 // 라운드 엔진이 고정 주기로 돌고 있는 compose 위에서 돌린다(대기실 → 오픈 → 매진 → 취소표 → 결과).
 // 봇이 0명이면 라운드가 오픈 직후 끝나 사람이 들어갈 시간이 없다. 취소 봇(30%)이 하나도 없으면 봇이 일찍 끝나 오픈 구간이 짧아지므로
-// ROUND_BOTS=10 스택에서 돈다. 좌석은 그때그때 비어 있는 것을 고른다. 취소표 시험은 보류 상태다(아래 test.fixme).
+// ROUND_BOTS=10 스택에서 돈다. 좌석은 그때그때 비어 있는 것을 고른다. 취소표 시험만 매진이 나야 해서 봇 50, 취소표 구간 60초 스택(E2E_BOTS=1)에서 돈다.
 const WITH_BOTS = process.env.E2E_BOTS === '1'
 const CELL = 14
 const ROUND_WAIT = 240_000
@@ -151,18 +151,18 @@ test('결제 승인 중 점유가 끝나 다른 참가자가 좌석을 가져가
 
 test('매진된 뒤 나온 취소표를 잡아 결제한다', async ({ page }) => {
   test.skip(!WITH_BOTS, '취소 봇이 있는 스택(E2E_BOTS=1)에서만 돈다')
-  // 입장한 채 좌석을 고르지 않으면 슬롯 회수(idle-reclaim 40s)로 입장 시간이 끝나 이 흐름이 성립하지 않는다. 시나리오 재설계 전까지 보류
-  test.fixme(true, '입장 후 무점유 대기는 슬롯 회수로 끊긴다')
   test.setTimeout(480_000)
   const sessionId = await joinRound(page, nick('tk'))
   await expect(page).toHaveURL(new RegExp(`/(sessions/${sessionId}/seats|queue/${sessionId})$`), { timeout: 60_000 })
 
   // 입장한 채로 좌석을 고르지 않고 매진을 기다린다. 취소표 구간에 봇이 예매를 취소하면 좌석이 풀린다
   await test.step('매진 안내가 보인다', async () => {
-    const soldOut = page.getByRole('status').filter({ hasText: /매진됐어요|남은 좌석이 없어요/ })
+    // 점유만으로 남은 좌석이 없는 상태에서는 회수가 멈추지 않으므로 매진만 기다린다
+    const soldOut = page.getByRole('status').filter({ hasText: '매진됐어요' })
     await expect(soldOut.first()).toBeVisible({ timeout: 150_000 })
   })
   const seats = await seatMap(sessionId)
+  // 매진 대기가 회수 시간(40초)보다 길어도 자리가 남아 있어야 한다
   // 취소표가 나오면 풀린 좌석을 빠르게 노린다. 봇도 같은 좌석을 다시 가져가므로 시도를 짧게 반복한다
   await holdFree(page, sessionId, seats, 60_000)
   await openCheckout(page)

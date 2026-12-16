@@ -27,6 +27,7 @@ round:
     hold-ttl: ${ROUND_HOLD_TTL:5m}
     entry-ttl: ${ROUND_ENTRY_TTL:10m}
     min-hold-remaining: ${ROUND_MIN_HOLD_REMAINING:30s}
+    idle-reclaim: ${ROUND_IDLE_RECLAIM_AFTER:6m}
   # 크기별 설정. 좌석 수와 등급은 좌석 템플릿(event)에서 읽는다
   scales:
     small:
