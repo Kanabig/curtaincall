@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { ORDER_DETAIL_TEXT, cancelDeadline, checkoutStore, idempotency, isTerminal, orderDetailText, shouldPollReservation } from './orderFlow'
+import { ORDER_DETAIL_TEXT, cancelDeadline, checkoutStore, idempotency, isTerminal, orderDetailText, shouldPollReservation, stopsOrderPolling } from './orderFlow'
+import { ApiError } from './api/client'
 
 function memoryStorage() {
   const m = new Map<string, string>()
@@ -74,5 +75,13 @@ describe('orderDetailText', () => {
     expect(orderDetailText('FAILED', 'PAYMENT_FAILED')).toBe(ORDER_DETAIL_TEXT.FAILED)
     expect(orderDetailText('FAILED', 'X')).toBe(ORDER_DETAIL_TEXT.FAILED)
     expect(orderDetailText('REFUNDED', null)).toBe(ORDER_DETAIL_TEXT.REFUNDED)
+  })
+})
+
+describe('stopsOrderPolling', () => {
+  it('401·429·5xx·네트워크 오류에는 폴링을 이어가고 그 밖의 4xx에는 멈춘다', () => {
+    for (const status of [401, 429, 500, 503]) expect(stopsOrderPolling(new ApiError(status, {}))).toBe(false)
+    expect(stopsOrderPolling(new TypeError('network'))).toBe(false)
+    for (const status of [400, 403, 404]) expect(stopsOrderPolling(new ApiError(status, {}))).toBe(true)
   })
 })

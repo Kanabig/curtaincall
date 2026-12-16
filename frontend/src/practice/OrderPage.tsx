@@ -1,14 +1,14 @@
 import { useEffect, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { api } from '../api'
-import { ApiError, errorMessage } from '../api/client'
+import { errorMessage } from '../api/client'
 import type { OrderDetail } from '../api/types'
 import { useAuth } from '../auth'
 import { ResultPanel } from '../components/ResultPanel'
 import { entryTokens } from '../entryToken'
 import { won } from '../format'
 import { holdStore } from '../holdStore'
-import { isTerminal } from '../orderFlow'
+import { isTerminal, stopsOrderPolling } from '../orderFlow'
 import { useSeats } from '../showInfo'
 import { seatSummary } from '../ticket'
 import { PRACTICE_PATHS, orderPanel } from './orderMessages'
@@ -41,7 +41,7 @@ export default function PracticeOrderPage() {
       } catch (e) {
         if (stopped) return
         setError(e)
-        if (e instanceof ApiError && e.status < 500 && e.status !== 401 && e.status !== 429) return
+        if (stopsOrderPolling(e)) return
       }
       timer = setTimeout(() => void poll(), POLL_MS)
     }
