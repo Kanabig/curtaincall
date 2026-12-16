@@ -76,7 +76,7 @@ class ResultCollectorTests {
         registry.add("round.result.collect-delay", () -> "0s");
         registry.add("round.result.retain", () -> "3");
         registry.add("round.cleanup.keep", () -> "3");
-        registry.add("round.result.max-attempts", () -> "2");
+        registry.add("round.result.collect-retry-interval", () -> "0s");
     }
 
     @AfterAll
@@ -293,29 +293,73 @@ class ResultCollectorTests {
     }
 
     @Test
-    @DisplayName("재시작으로 봇 집계를 잃은 결과 단계 라운드도 서버 기록만으로 모으고, 실패는 한도까지만 다시 한다")
-    void collectsAfterRestartAndRetriesBounded() {
+    @DisplayName("재시작으로 봇 집계를 잃은 결과 단계 라운드도 서버 기록만으로 모은다")
+    void collectsAfterRestart() {
         Round round = resultRound(706);
         records(round, 2001, 2002);
-        RoundEngine restarted = restarted();
 
-        INTERNALS.failing = true;
-        for (int i = 0; i < 3; i++) {
-            restarted.tick();
-            pauseForCollectInterval();
-        }
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM round_summary", Integer.class))
-                .isZero();
-        // max-attempts=2라서 더는 부르지 않는다
-        assertThat(jdbc.queryForObject("SELECT collect_attempts FROM round WHERE id = ?", Integer.class, round.id()))
-                .isEqualTo(2);
-
-        jdbc.update("UPDATE round SET collect_attempts = 0 WHERE id = ?", round.id());
-        INTERNALS.failing = false;
-        restarted.tick();
+        collector.collectPending();
 
         assertThat(service.mine(round.id(), 2001).outcome()).isEqualTo("CONFIRMED");
         assertThat(rounds.find(round.id()).orElseThrow().phase()).isEqualTo(Phase.RESULT);
+    }
+
+    @Test
+    @DisplayName("5번 넘게 실패한 뒤에도 조회가 복구되면 결과가 저장된다")
+    void retriesUntilRecovered() {
+        Round round = resultRound(708);
+        records(round, 2001, 2002);
+
+        INTERNALS.failing = true;
+        for (int i = 0; i < 7; i++) {
+            collector.collectPending();
+        }
+        assertThat(results.findSummary(round.id())).isEmpty();
+
+        INTERNALS.failing = false;
+        collector.collectPending();
+
+        assertThat(service.mine(round.id(), 2001).outcome()).isEqualTo("CONFIRMED");
+    }
+
+    @Test
+    @DisplayName("결과 집계 기간이 지난 라운드는 더 모으지 않는다")
+    void stopsCollectingAfterWindow() {
+        Round round = resultRound(709);
+        records(round, 2001, 2002);
+        endedAgo(round, 61);
+        jdbc.update("UPDATE round SET outcome = 'COMPLETED' WHERE id = ?", round.id());
+
+        collector.collectPending();
+
+        assertThat(results.findSummary(round.id())).isEmpty();
+    }
+
+    @Test
+    @DisplayName("한 라운드의 결과 조회가 막혀도 다른 라운드의 전이는 늦지 않는다")
+    void hangingCollectDoesNotDelayTransitions() throws Exception {
+        Round stuck = resultRound(710);
+        Round due = rounds.createWaiting(Scale.MEDIUM, 30_000).orElseThrow();
+        assertThat(rounds.attachSession(due.id(), 711)).isTrue();
+        jdbc.update(
+                "UPDATE round SET phase = 'SOLD_OUT', sale_open_at = CURRENT_TIMESTAMP(6),"
+                        + " phase_ends_at = TIMESTAMPADD(SECOND, -1, CURRENT_TIMESTAMP(6)) WHERE id = ?",
+                due.id());
+        INTERNALS.hangingSession = stuck.sessionId();
+
+        try (var executor = java.util.concurrent.Executors.newFixedThreadPool(2)) {
+            var collecting = executor.submit(collector::collectPending);
+            assertThat(INTERNALS.hanging.await(5, java.util.concurrent.TimeUnit.SECONDS))
+                    .isTrue();
+            try {
+                var ticking = executor.submit(restarted()::tick);
+                ticking.get(3, java.util.concurrent.TimeUnit.SECONDS);
+                assertThat(rounds.find(due.id()).orElseThrow().phase()).isEqualTo(Phase.RELEASE);
+            } finally {
+                INTERNALS.release();
+            }
+            collecting.get();
+        }
     }
 
     @Test
@@ -333,21 +377,11 @@ class ResultCollectorTests {
         RoundEngine restarted = restarted();
         restarted.tick();
         assertThat(rounds.find(round.id()).orElseThrow().outcome()).isEqualTo("COMPLETED");
-        pauseForCollectInterval();
-        restarted.tick();
+        collector.collectPending();
 
         assertThat(service.mine(round.id(), 2001).outcome()).isEqualTo("CONFIRMED");
         assertThat(service.summary(round.id(), 2001).outcome()).isEqualTo("COMPLETED");
         assertThat(Instant.now()).isAfter(current.saleOpenAt());
-    }
-
-    /** 엔진은 결과 집계 확인을 1초에 한 번만 한다. */
-    private static void pauseForCollectInterval() {
-        try {
-            Thread.sleep(1_100);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-        }
     }
 
     /** 새로 뜬 프로세스처럼 봇 집계가 없는 엔진. */
@@ -374,7 +408,6 @@ class ResultCollectorTests {
                 lobbyService,
                 lobbyRepository,
                 swarm,
-                collector,
                 Clock.systemUTC(),
                 event -> {},
                 new SimpleMeterRegistry());

@@ -184,16 +184,16 @@ public class RoundRepository {
         return settled != null && settled == 1;
     }
 
-    /** 결과를 아직 모으지 못한 라운드(결과 단계이거나 방금 끝났고 회차가 있는 것, 실패한 라운드 제외) 중 시도 횟수가 남은 것. 오래된 것부터. */
-    public List<Round> findUncollected(int maxAttempts, int limit) {
+    /** 결과를 아직 모으지 못한 라운드(결과 단계이거나 방금 끝났고 회차가 있는 것, 실패한 라운드 제외) 중 다시 조회할 시각이 된 것. 한 번도 실패하지 않은 것부터, 그다음은 오래 기다린 것부터. */
+    public List<Round> findUncollected(int limit) {
         return jdbc.query(
                 "SELECT " + COLUMNS + " FROM round r WHERE phase IN ('RESULT', 'ENDED') AND session_id IS NOT NULL"
-                        + " AND collect_attempts < ? AND outcome IS NOT NULL AND outcome <> 'FAILED'"
+                        + " AND (collect_retry_at IS NULL OR collect_retry_at <= CURRENT_TIMESTAMP(6))"
+                        + " AND outcome IS NOT NULL AND outcome <> 'FAILED'"
                         + " AND (phase = 'RESULT' OR ended_at > TIMESTAMPADD(SECOND, ?, CURRENT_TIMESTAMP(6)))"
                         + " AND NOT EXISTS (SELECT 1 FROM round_summary s WHERE s.round_id = r.id)"
-                        + " ORDER BY id LIMIT ?",
+                        + " ORDER BY collect_retry_at, id LIMIT ?",
                 MAPPER,
-                maxAttempts,
                 -COLLECT_WINDOW.toSeconds(),
                 limit);
     }
@@ -201,7 +201,7 @@ public class RoundRepository {
     /**
      * 회차를 지울 끝난 라운드를 오래된 순으로 고른다. 두 종류다.
      *
-     * <p>회차 ID가 있는 것: 최근 {@code keep}개는 제외하고, 결과를 다 모았거나 더 모을 수 없는 것(실패, 시도 소진, 끝난 지 {@code graceMillis} 경과)만. 결제 중이던 참가자가 있어 다시 모을 라운드는 끝난 지 {@code recollectWindowMillis}가 지날 때까지 남긴다. 진행 중인 라운드는 세지 않는다. 세면
+     * <p>회차 ID가 있는 것: 최근 {@code keep}개는 제외하고, 결과를 다 모았거나 더 모을 수 없는 것(실패, 끝난 지 {@code graceMillis} 경과)만. 결제 중이던 참가자가 있어 다시 모을 라운드는 끝난 지 {@code recollectWindowMillis}가 지날 때까지 남긴다. 진행 중인 라운드는 세지 않는다. 세면
      * 다음 대기실이 열려야 오래된 라운드가 밀려나 라운드가 끝난 시점에는 새로 생기는 대상이 없다. 끝난 라운드만 세면 라운드가 끝나는 순간 {@code keep}개 밖으로 밀려나는 라운드가 생긴다. 진행 중인 라운드의 회차는
      * {@code phase = 'ENDED'} 조건이 지킨다.
      *
@@ -209,12 +209,7 @@ public class RoundRepository {
      * 그 전에는 늦게 도착한 요청이 조회 뒤에 회차를 만들 수 있다.
      */
     public List<Round> findCleanable(
-            int keep,
-            int maxAttempts,
-            long graceMillis,
-            long recollectWindowMillis,
-            long createMarginMillis,
-            int limit) {
+            int keep, long graceMillis, long recollectWindowMillis, long createMarginMillis, int limit) {
         return jdbc.query(
                 "SELECT " + COLUMNS + " FROM round r WHERE phase = 'ENDED' AND session_cleaned_at IS NULL"
                         + " AND ((session_id IS NOT NULL"
@@ -222,7 +217,7 @@ public class RoundRepository {
                         + "     AND session_id IS NOT NULL ORDER BY id DESC LIMIT ?) latest)"
                         + "   AND (EXISTS (SELECT 1 FROM round_summary s WHERE s.round_id = r.id AND (s.recollect_at IS NULL"
                         + "       OR r.ended_at < TIMESTAMPADD(MICROSECOND, ?, CURRENT_TIMESTAMP(6))))"
-                        + "     OR outcome = 'FAILED' OR collect_attempts >= ?"
+                        + "     OR outcome = 'FAILED'"
                         + "     OR ended_at < TIMESTAMPADD(MICROSECOND, ?, CURRENT_TIMESTAMP(6))))"
                         + " OR (session_id IS NULL AND session_key IS NOT NULL"
                         + "   AND sale_open_at < TIMESTAMPADD(MICROSECOND, ?, CURRENT_TIMESTAMP(6))))"
@@ -230,7 +225,6 @@ public class RoundRepository {
                 MAPPER,
                 keep,
                 -recollectWindowMillis * 1000,
-                maxAttempts,
                 -graceMillis * 1000,
                 -createMarginMillis * 1000,
                 limit);
@@ -286,8 +280,12 @@ public class RoundRepository {
         return n != null && n > 0;
     }
 
-    public void countCollectAttempt(long id) {
-        jdbc.update("UPDATE round SET collect_attempts = collect_attempts + 1 WHERE id = ?", id);
+    public void countCollectAttempt(long id, Duration retryAfter) {
+        jdbc.update(
+                "UPDATE round SET collect_attempts = collect_attempts + 1,"
+                        + " collect_retry_at = TIMESTAMPADD(MICROSECOND, ?, CURRENT_TIMESTAMP(6)) WHERE id = ?",
+                retryAfter.toNanos() / 1000,
+                id);
     }
 
     private static Round map(ResultSet rs, int row) throws SQLException {

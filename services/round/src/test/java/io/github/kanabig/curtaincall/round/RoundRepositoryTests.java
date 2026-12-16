@@ -12,7 +12,6 @@ import io.github.kanabig.curtaincall.round.repository.RoundRepository;
 import io.github.kanabig.curtaincall.round.service.BotSwarm;
 import io.github.kanabig.curtaincall.round.service.LayoutCatalog;
 import io.github.kanabig.curtaincall.round.service.LobbyService;
-import io.github.kanabig.curtaincall.round.service.ResultCollector;
 import io.github.kanabig.curtaincall.round.service.RoundEngine;
 import io.github.kanabig.curtaincall.round.service.RoundSessions;
 import io.github.kanabig.curtaincall.testsupport.TestContainersConfig;
@@ -91,9 +90,6 @@ class RoundRepositoryTests {
 
     @Autowired
     LobbyRepository lobbyRepository;
-
-    @Autowired
-    ResultCollector collector;
 
     @Autowired
     JdbcTemplate jdbc;
@@ -183,7 +179,6 @@ class RoundRepositoryTests {
                 lobbyService,
                 lobbyRepository,
                 swarm,
-                collector,
                 Clock.systemUTC(),
                 published::add,
                 new SimpleMeterRegistry());
