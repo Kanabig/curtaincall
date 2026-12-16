@@ -12,6 +12,7 @@ x-java-health: &java-health
   retries: 12
   start_period: 30s
 
+# 호스트 포트는 frontend만 외부에 연다. 나머지는 인증이 없거나 약해서 루프백에만 묶는다
 services:
   mysql:
     image: mysql:8.4.13
@@ -30,7 +31,7 @@ services:
     # DEFAULT CURRENT_TIMESTAMP 열과 앱이 쓰는 시각이 같은 기준(UTC)이 되도록 서버 시간대를 UTC로 둔다
     command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_0900_ai_ci", "--default-time-zone=+00:00"]
     ports:
-      - "${MYSQL_HOST_PORT:-3306}:3306"
+      - "127.0.0.1:${MYSQL_HOST_PORT:-3306}:3306"
     volumes:
       - mysql-data:/var/lib/mysql
       - ./docker/mysql/init.sh:/docker-entrypoint-initdb.d/init.sh:ro
@@ -47,7 +48,7 @@ services:
     # 재시작 때 대기열 순번과 회차 설정이 사라지지 않게 AOF를 켠다
     command: ["redis-server", "--appendonly", "yes", "--appendfsync", "everysec"]
     ports:
-      - "${REDIS_HOST_PORT:-6379}:6379"
+      - "127.0.0.1:${REDIS_HOST_PORT:-6379}:6379"
     volumes:
       - redis-data:/data
     healthcheck:
@@ -74,7 +75,7 @@ services:
       # 토픽은 소유 서비스가 기동 시 선언한다. 오타로 토픽이 조용히 생기는 것을 막는다
       KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
     ports:
-      - "${KAFKA_HOST_PORT:-9094}:9094"
+      - "127.0.0.1:${KAFKA_HOST_PORT:-9094}:9094"
     volumes:
       - kafka-data:/var/lib/kafka/data
     healthcheck:
@@ -89,7 +90,7 @@ services:
     build: { context: ., dockerfile: docker/service.Dockerfile, args: { SERVICE: gateway } }
     image: ${IMAGE_REGISTRY:-curtaincall}/gateway:${IMAGE_TAG:-local}
     ports:
-      - "${GATEWAY_HOST_PORT:-8080}:8080"
+      - "127.0.0.1:${GATEWAY_HOST_PORT:-8080}:8080"
     environment:
       <<: *service-env
       # user가 서명한 access token을 같은 키로 검증한다
@@ -223,7 +224,7 @@ services:
     build: { context: ., dockerfile: docker/service.Dockerfile, args: { SERVICE: mock-pg } }
     image: ${IMAGE_REGISTRY:-curtaincall}/mock-pg:${IMAGE_TAG:-local}
     ports:
-      - "${MOCK_PG_HOST_PORT:-8090}:8090"
+      - "127.0.0.1:${MOCK_PG_HOST_PORT:-8090}:8090"
     healthcheck:
       <<: *java-health
       test: ["CMD", "curl", "-fs", "http://localhost:8090/actuator/health"]
@@ -231,7 +232,7 @@ services:
   prometheus:
     image: prom/prometheus:v3.16.0
     ports:
-      - "${PROMETHEUS_HOST_PORT:-9090}:9090"
+      - "127.0.0.1:${PROMETHEUS_HOST_PORT:-9090}:9090"
     volumes:
       - ./docker/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
     healthcheck:
@@ -246,7 +247,7 @@ services:
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD}
       GF_USERS_ALLOW_SIGN_UP: "false"
     ports:
-      - "${GRAFANA_HOST_PORT:-3000}:3000"
+      - "127.0.0.1:${GRAFANA_HOST_PORT:-3000}:3000"
     volumes:
       - ./docker/grafana/provisioning:/etc/grafana/provisioning:ro
       - ./docker/grafana/dashboards:/var/lib/grafana/dashboards:ro
