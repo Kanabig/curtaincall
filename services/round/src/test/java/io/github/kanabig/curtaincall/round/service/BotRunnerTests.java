@@ -36,6 +36,8 @@ class BotRunnerTests {
 
     private final AtomicInteger holds = new AtomicInteger();
     private final AtomicInteger releases = new AtomicInteger();
+    /** 주문 생성 응답 상태를 순서대로. 비면 201. */
+    private final Queue<Integer> orderCreations = new ArrayDeque<>();
     /** 결제 시작 응답 상태를 순서대로. 비면 202. */
     private final Queue<Integer> paymentStarts = new ArrayDeque<>();
     /** 주문 조회 상태를 순서대로. 비면 CONFIRMED. */
@@ -80,6 +82,18 @@ class BotRunnerTests {
         assertThat(run.failed.get()).isEqualTo(2);
         assertThat(run.confirmed.get()).isEqualTo(1);
         assertThat(run.duplicateSeats()).isZero();
+    }
+
+    @Test
+    @DisplayName("주문 생성이 실패하면 점유를 풀고 다시 산다")
+    void rebuysAfterFailedOrderCreation() {
+        orderCreations.add(409);
+
+        play(0.0, 0.0, Clock.systemUTC());
+
+        assertThat(releases.get()).isEqualTo(1);
+        assertThat(holds.get()).isEqualTo(2);
+        assertThat(run.confirmed.get()).isEqualTo(1);
     }
 
     @Test
@@ -218,7 +232,8 @@ class BotRunnerTests {
             releases.incrementAndGet();
             send(ex, 200, "{}");
         } else if (method.equals("POST") && path.equals("/api/v1/orders")) {
-            send(ex, 201, "{\"orderId\":\"o\"}");
+            Integer status = orderCreations.poll();
+            send(ex, status == null ? 201 : status, "{\"orderId\":\"o\"}");
         } else if (path.endsWith("/payment")) {
             Integer status = paymentStarts.poll();
             send(ex, status == null ? 202 : status, "{}");
