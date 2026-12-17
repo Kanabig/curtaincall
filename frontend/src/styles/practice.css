@@ -15,7 +15,7 @@
 .lobby-mark { width: 76px; height: 76px; border-radius: 50%; background: var(--warn-bg); color: var(--accent); display: flex; align-items: center; justify-content: center; font-size: 30px; font-weight: 800; }
 .lobby-mark.paused { background: var(--line); color: var(--ink-2); }
 .lobby-big { font-size: 56px; font-weight: 800; font-variant-numeric: tabular-nums; }
-.lobby-desc { margin: 0; color: var(--muted); line-height: 1.6; white-space: pre-line; }
+.lobby-desc { margin: 0; color: var(--muted); line-height: 1.6; white-space: pre-line; word-break: keep-all; }
 .lobby-cta { width: 100%; }
 .lobby-side { flex: 1 1 280px; max-width: 420px; display: flex; flex-direction: column; gap: var(--space-4); }
 .lobby-side .card { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-5); }
