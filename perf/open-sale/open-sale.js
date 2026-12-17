@@ -2,8 +2,7 @@
 //
 //   MODE=flow  1만 명이 오픈 순간에 한꺼번에 진입한다. 대기열 진입 → 폴링 → 입장 → 앞열 쏠림 점유 →
 //              주문 → 결제 → 확정 확인까지 사용자 한 명이 한 VU로 끝까지 간다. 입장 토큰은 queue가 발급한 것을 쓴다.
-//   MODE=nfr7  예매 API 응답 시간을 대기열 폴링 유무로 비교한다(NFR-7). setup에서 예매 사용자 전원이 대기열로 입장해 토큰을
-//              받은 뒤, 예매를 일정한 도착률(BOOK_RATE)로 건다. POLLERS명이 대기열에 들어가 폴링한다. 0이면 폴링 없음.
+//   MODE=nfr7  예매 API 응답 시간을 대기열 폴링 유무로 비교한다(NFR-7). setup에서 예매 사용자 전원을 대기열로 입장시킨 뒤, 예매를 일정한 도착률(BOOK_RATE)로 건다. POLLERS명이 대기열에 들어가 폴링한다. 0이면 폴링 없음.
 //              회차의 maxActiveUsers가 예매 사용자 수와 같아야 폴링 사용자가 입장하지 않고 대기열에 남는다(run.sh가 맞춘다).
 //
 // 모든 요청은 gateway를 거친다. access token은 gateway와 같은 키로 HS256 서명해 만든다
@@ -457,12 +456,12 @@ export function flow() {
 
 // ---------- nfr7
 
-// 예매 사용자 전원을 대기열로 입장시켜 입장 토큰을 모은다. 반환값의 n번째가 n번째 예매의 토큰이다
+// 예매 사용자 전원을 대기열로 입장시킨다. 토큰은 모아서 넘기지 않는다(k6는 setup 반환값을 폴링 VU까지 VU마다 복사한다).
+// 요약의 run=과 초당 요청 수에는 여기서 쓴 오픈 대기·입장 시간이 섞인다(단계별 응답 시간에는 안 섞인다)
 export function setup() {
   if (MODE !== 'nfr7') return null;
   sleep(Math.max(0, OPEN_AT_MS - Date.now()) / 1000 + 1);
   const path = `${BASE_URL}/api/v1/queue/sessions/${SID}/entries`;
-  const tokens = new Array(BOOKERS);
   const request = (method, url, i, name, expected) => [
     method,
     url,
@@ -495,22 +494,23 @@ export function setup() {
     responses.forEach((res, k) => {
       const i = users[k];
       const body = res.status === 200 || res.status === 201 ? json(res) : {};
-      if (body.status === 'ADMITTED') tokens[i] = body.entryToken;
-      else if (body.status === 'WAITING') toPoll.push(i);
+      if (body.status === 'ADMITTED') return;
+      if (body.status === 'WAITING') toPoll.push(i);
       else if (k < entering || body.status === 'EXPIRED') toEnter.push(i);
       else toPoll.push(i);
     });
     sleep(2);
   }
-  return { tokens };
+  return null;
 }
 
 // 예매 하나: 점유(좌석 2개) → 주문 → (PAY=1이면 결제 시작). 좌석과 사용자는 반복 번호로 정해 서로 겹치지 않는다.
-export function book(data) {
+export function book() {
   const n = exec.scenario.iterationInTest; // 0부터
   const userId = BOOK_USER_BASE + n + 1;
   const auth = { Authorization: `Bearer ${accessToken(userId)}` };
-  const token = data.tokens[n];
+  // 입장한 사용자는 순번 조회로 토큰을 다시 받는다. 폴링 측정(queue_poll)에 섞이지 않게 이름을 나눈다
+  const token = json(call('GET', `/api/v1/queue/sessions/${SID}/entries/me`, null, auth, 'queue_token', [200], null)).entryToken;
   const first = (n * 2) % (ROWS * SEATS_PER_ROW);
   const held = hold(auth, token, [SEAT_BASE + first, SEAT_BASE + first + 1]);
   if (!held) return;
