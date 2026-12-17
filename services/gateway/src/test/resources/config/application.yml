@@ -3,5 +3,7 @@
 spring:
   data:
     redis:
+      # 로컬에 떠 있는 Redis(6379)에 붙지 않게 아무도 듣지 않는 포트를 기본값으로 둔다. Redis가 필요한 테스트는 컨테이너 주소로 덮어쓴다
+      port: 1
       timeout: 5s
       connect-timeout: 5s
