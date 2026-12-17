@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { api } from '../api'
-import type { LobbyResponse } from '../api/types'
+import type { LobbyResponse, RoundScale } from '../api/types'
 import {
   HEARTBEAT_FAILS_WARN,
   IDLE_STOP_MS,
@@ -22,8 +22,12 @@ import {
 } from './lobby'
 import { queuePath } from './paths'
 import { saveRoundId } from './result'
+import ScalePicker from './ScalePicker'
+import { loadScale, saveScale } from './roundScale'
 
 const ACTIVITY_EVENTS = ['pointerdown', 'keydown', 'touchstart', 'scroll'] as const
+/** 크기를 바꾼 뒤 참가하기까지 기다리는 시간. 방향키로 지나가는 크기에는 참가하지 않는다 */
+const SWITCH_JOIN_DELAY_MS = 500
 
 export default function LobbyPage() {
   const nav = useNavigate()
@@ -34,9 +38,14 @@ export default function LobbyPage() {
   const [now, setNow] = useState(() => Date.now())
   const lastActivity = useRef(0)
   const pausedRef = useRef(false)
+  const [scale, setScale] = useState(loadScale)
+  // 크기를 바꾸기 전에 보낸 요청의 응답은 버린다
+  const scaleRef = useRef(scale)
+  const joinDelay = useRef(0)
 
   const apply = useCallback(
     (r: LobbyResponse) => {
+      if (r.scale !== scaleRef.current) return
       const next = adapt(r, Date.now(), blockedSessionId)
       setInfo(next)
       if (next.roundId != null) saveRoundId(next.roundId)
@@ -50,26 +59,27 @@ export default function LobbyPage() {
 
   const join = useCallback(async () => {
     try {
-      apply(await api.lobby.join())
+      apply(await api.lobby.join(scale))
     } catch (e) {
       if (lobbyErrorKind(e) === 'unauthorized') nav('/', { replace: true })
-      else setFails((n) => n + 1)
+      else if (scale === scaleRef.current) setFails((n) => n + 1)
     }
-  }, [apply, nav])
+  }, [apply, nav, scale])
 
   const beat = useCallback(async () => {
     try {
-      apply(await api.lobby.heartbeat())
+      apply(await api.lobby.heartbeat(scale))
     } catch (e) {
-      if (needsRejoin(e)) await join()
-      else if (lobbyErrorKind(e) === 'unauthorized') nav('/', { replace: true })
+      if (lobbyErrorKind(e) === 'unauthorized') nav('/', { replace: true })
+      else if (scale !== scaleRef.current) return
+      else if (needsRejoin(e)) await join()
       else setFails((n) => n + 1)
     }
-  }, [apply, join, nav])
+  }, [apply, join, nav, scale])
 
   // 입장 시 참가
   useEffect(() => {
-    const first = setTimeout(() => void join(), 0)
+    const first = setTimeout(() => void join(), joinDelay.current)
     return () => clearTimeout(first)
   }, [join])
 
@@ -119,6 +129,17 @@ export default function LobbyPage() {
     await join()
   }
 
+  function changeScale(next: RoundScale) {
+    saveScale(next)
+    scaleRef.current = next
+    joinDelay.current = SWITCH_JOIN_DELAY_MS
+    pausedRef.current = false
+    setPaused(false)
+    setInfo(null)
+    setFails(0)
+    setScale(next)
+  }
+
   function leave() {
     pausedRef.current = true
     nav('/')
@@ -155,6 +176,7 @@ export default function LobbyPage() {
   return (
     <div className="lobby">
       <section className="card lobby-main" aria-live="polite">
+        <ScalePicker value={scale} onChange={changeScale} />
         <div className={paused ? 'lobby-mark paused' : 'lobby-mark'}><span aria-hidden="true">{mark}</span></div>
         <h1>{title}</h1>
         <strong className="lobby-big" role="timer">{big}</strong>
@@ -186,7 +208,7 @@ export default function LobbyPage() {
           <strong>이번 라운드</strong>
           <dl className="lobby-rules">
             <div><dt>참가자 / 봇</dt><dd>{info ? `${info.participants}명 / ${info.bots}명` : '-'}</dd></div>
-            <div><dt>좌석</dt><dd>{rules ? `${rules.seats}석 · 1인 ${rules.maxTickets}매` : '-'}</dd></div>
+            <div><dt>좌석</dt><dd>{rules ? `${rules.seats.toLocaleString()}석 · 1인 ${rules.maxTickets}매` : '-'}</dd></div>
             <div><dt>좌석 점유 시간</dt><dd>{rules ? formatSeconds(rules.holdSeconds) : '-'}</dd></div>
             <div><dt>입장 후 제한 시간</dt><dd>{rules ? formatSeconds(rules.entrySeconds) : '-'}</dd></div>
           </dl>

@@ -3,6 +3,7 @@ import type {
   LobbyResponse,
   MyResult,
   RoundList,
+  RoundScale,
   RoundSummary,
   Hold,
   Order,
@@ -70,8 +71,8 @@ export const api = {
     summary: (roundId: number) => request<RoundSummary>(`/rounds/${roundId}/summary`, { auth: true }),
   },
   lobby: {
-    join: () => request<LobbyResponse>('/rounds/lobby/join', { method: 'POST', auth: true }),
-    heartbeat: () => request<LobbyResponse>('/rounds/lobby/heartbeat', { method: 'POST', auth: true }),
+    join: (scale: RoundScale) => request<LobbyResponse>(`/rounds/lobby/join?scale=${scale}`, { method: 'POST', auth: true }),
+    heartbeat: (scale: RoundScale) => request<LobbyResponse>(`/rounds/lobby/heartbeat?scale=${scale}`, { method: 'POST', auth: true }),
   },
   async logout() {
     const t = tokenStore.get()

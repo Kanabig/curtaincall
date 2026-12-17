@@ -1,5 +1,6 @@
 import { ApiError } from '../api/client'
-import type { LobbyResponse } from '../api/types'
+import type { LobbyResponse, RoundScale } from '../api/types'
+import { SCALE_NAMES, loadScale, parseScale } from './roundScale'
 
 /** 참가 확인 주기. 서버 participantTtl(30초)보다 충분히 짧다 */
 export const HEARTBEAT_MS = 10_000
@@ -57,43 +58,42 @@ export function currentRules(): Rules {
   return DEFAULT_RULES
 }
 
-const ROUND_KEY = 'practice.round'
+const ROUNDS_KEY = 'practice.rounds'
 
-/** 화면 머리글에 쓰는 라운드 정보. 대기실 응답에서 회차가 정해지면 기억한다 */
-interface RoundInfo {
-  sessionId: number
-  roundId: number
-  scale: LobbyResponse['scale']
+/** 회차별 라운드 번호와 크기. 다른 크기의 대기실을 다녀와도 앞 회차의 머리글과 종료 판정이 바뀌지 않게 회차마다 남긴다 */
+type RoundInfos = Record<string, { roundId: number; scale: RoundScale }>
+
+let roundsCache: RoundInfos | null = null
+
+function savedRounds(): RoundInfos {
+  if (roundsCache) return roundsCache
+  try {
+    return (JSON.parse(sessionStorage.getItem(ROUNDS_KEY) ?? 'null') as RoundInfos | null) ?? {}
+  } catch {
+    return {}
+  }
 }
-
-let roundCache: RoundInfo | null = null
 
 export function saveRound(r: Pick<LobbyResponse, 'sessionId' | 'roundId' | 'scale'>) {
   if (r.sessionId == null || r.roundId == null) return
-  roundCache = { sessionId: r.sessionId, roundId: r.roundId, scale: r.scale }
+  roundsCache = { ...savedRounds(), [r.sessionId]: { roundId: r.roundId, scale: r.scale } }
   try {
-    sessionStorage.setItem(ROUND_KEY, JSON.stringify(roundCache))
+    sessionStorage.setItem(ROUNDS_KEY, JSON.stringify(roundsCache))
   } catch {
     // 저장소를 못 쓰면 이 탭의 메모리 값만 쓴다
   }
 }
 
-function savedRound(): RoundInfo | null {
-  if (roundCache) return roundCache
-  try {
-    const raw = sessionStorage.getItem(ROUND_KEY)
-    return raw ? (JSON.parse(raw) as RoundInfo) : null
-  } catch {
-    return null
-  }
+/** 회차의 라운드 크기. 대기실을 거치지 않은 회차는 고른 크기로 본다 */
+export function sessionScale(sessionId: string | number): RoundScale {
+  const r = savedRounds()[String(sessionId)]
+  return r ? parseScale(r.scale) : loadScale()
 }
 
-const SCALE_NAMES: Record<LobbyResponse['scale'], string> = { SMALL: '소형' }
-
-/** "소형 라운드 #12". 대기실을 거치지 않았거나 다른 회차면 번호 없이 */
+/** "소형 라운드 #12". 대기실을 거치지 않은 회차면 번호 없이 */
 export function roundTitle(sessionId: string | number): string {
-  const r = savedRound()
-  return r && String(r.sessionId) === String(sessionId) ? `${SCALE_NAMES[r.scale]} 라운드 #${r.roundId}` : '연습 라운드'
+  const r = savedRounds()[String(sessionId)]
+  return r ? `${SCALE_NAMES[parseScale(r.scale)]} 라운드 #${r.roundId}` : '연습 라운드'
 }
 
 export type RejoinPhase = 'OPEN' | 'SOLD_OUT' | 'RELEASE'

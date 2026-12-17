@@ -1,7 +1,49 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { api } from '../api'
+import type { RoundList, RoundScale } from '../api/types'
 import { guestError, validateNickname } from './nickname'
+import ScalePicker from './ScalePicker'
+import { loadScale, saveScale, scaleSummary } from './roundScale'
+
+/** 라운드 목록을 읽는 주기. 요청 한도(IP당 초당 10회)를 같은 공유기의 여러 명이 나눠 써도 남는 값 */
+const ROUNDS_POLL_MS = 5000
+/** 계속 읽지 못하면 오래된 상태는 지운다 */
+const ROUNDS_STALE_MS = 15_000
+
+/** 크기별 현재 라운드. 읽지 못해도 참가에는 지장이 없다 */
+function useRoundList() {
+  const [data, setData] = useState<{ list: RoundList; at: number } | null>(null)
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    let stopped = false
+    const load = async () => {
+      if (document.hidden) return
+      try {
+        const list = await api.rounds.list()
+        if (stopped) return
+        setData({ list, at: Date.now() })
+        setNow(Date.now())
+      } catch {
+        // 다음 주기에 다시 읽는다
+      }
+    }
+    void load()
+    const poll = setInterval(() => void load(), ROUNDS_POLL_MS)
+    const clock = setInterval(() => setNow(Date.now()), 1000)
+    return () => {
+      stopped = true
+      clearInterval(poll)
+      clearInterval(clock)
+    }
+  }, [])
+
+  return (scale: RoundScale) => {
+    if (!data || now - data.at > ROUNDS_STALE_MS) return null
+    const item = data.list.rounds.find((r) => r.scale === scale)
+    return item ? scaleSummary(item, Math.max(0, Math.floor((now - data.at) / 1000))) : null
+  }
+}
 
 export default function EntryPage() {
   const nav = useNavigate()
@@ -9,6 +51,13 @@ export default function EntryPage() {
   const [fieldError, setFieldError] = useState<string | null>(null)
   const [formError, setFormError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const [scale, setScale] = useState(loadScale)
+  const describe = useRoundList()
+
+  function changeScale(next: RoundScale) {
+    saveScale(next)
+    setScale(next)
+  }
 
   async function submit(e: FormEvent) {
     e.preventDefault()
@@ -54,6 +103,7 @@ export default function EntryPage() {
             {fieldError ?? '2~20자. 라운드 결과 화면에 표시돼요.'}
           </span>
         </label>
+        <ScalePicker value={scale} onChange={changeScale} describe={describe} />
         {formError && <div role="alert" className="banner banner-danger">{formError}</div>}
         <button className="btn btn-primary" disabled={busy}>{busy ? '참가하는 중…' : '연습 참가하기'}</button>
       </form>

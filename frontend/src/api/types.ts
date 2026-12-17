@@ -108,9 +108,11 @@ export interface ReservationPage {
 
 export type RoundPhase = 'WAITING' | 'OPEN' | 'SOLD_OUT' | 'RELEASE' | 'RESULT' | 'ENDED'
 
+export type RoundScale = 'SMALL' | 'MEDIUM' | 'LARGE'
+
 /** POST /rounds/lobby/join, /heartbeat. idle이면 round 필드는 null이다 */
 export interface LobbyResponse {
-  scale: 'SMALL'
+  scale: RoundScale
   idle: boolean
   roundId: number | null
   phase: RoundPhase | null
@@ -166,5 +168,14 @@ export interface RoundSummary {
 /** GET /rounds. 로그인 없이 부르는 규모별 현재 라운드. RUNNING은 오픈~취소표 구간이다 */
 export interface RoundList {
   serverTime: string
-  rounds: { scale: string; phase: 'IDLE' | 'WAITING' | 'RUNNING' | 'ENDED' }[]
+  rounds: {
+    scale: RoundScale
+    phase: 'IDLE' | 'WAITING' | 'RUNNING' | 'ENDED'
+    /** 대기 단계가 아니면 null */
+    opensInSeconds: number | null
+    participants: number
+    bots: number
+    /** 좌석 템플릿을 아직 못 읽었으면 0 */
+    seats: number
+  }[]
 }

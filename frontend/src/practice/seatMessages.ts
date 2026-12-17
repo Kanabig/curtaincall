@@ -1,4 +1,4 @@
-import type { QueueEntry, RoundList } from '../api/types'
+import type { QueueEntry, RoundList, RoundScale } from '../api/types'
 import type { Exhaustion } from '../seatGrid'
 import { formatSeconds } from './lobby'
 
@@ -46,10 +46,10 @@ export function lostEntryText(booked: number): { title: string; desc: string } {
   return { title: '입장 자리가 회수됐어요', desc: '좌석을 점유하지 않은 시간이 길어 취소표는 고를 수 없어요. 라운드가 끝나면 결과를 볼 수 있어요.' }
 }
 
-/** 좌석 화면에 있는 동안 소형 라운드가 진행 구간을 벗어났으면 내 라운드는 끝난 것이다 */
-export function roundOver(list: RoundList): boolean {
-  const small = list.rounds.find((r) => r.scale === 'SMALL')
-  return small !== undefined && small.phase !== 'RUNNING'
+/** 좌석 화면에 있는 동안 그 회차 크기의 라운드가 진행 구간을 벗어났으면 내 라운드는 끝난 것이다 */
+export function roundOver(list: RoundList, scale: RoundScale): boolean {
+  const round = list.rounds.find((r) => r.scale === scale)
+  return round !== undefined && round.phase !== 'RUNNING'
 }
 
 export const ROUND_OVER_TITLE = '라운드가 끝났어요'

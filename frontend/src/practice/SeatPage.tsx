@@ -13,7 +13,7 @@ import { acceptStatus, buildLayout, exhaustion, formatCountdown, remainingSecond
 import { floorsOf, needsSectionPicker, quotaLeft, rebase, sectionsOf, seatLabel, summarize } from '../seatSections'
 import { RELEASED_TITLE } from './releaseView'
 import { isUrgent } from './holdTimer'
-import { currentRules, roundTitle } from './lobby'
+import { currentRules, roundTitle, sessionScale } from './lobby'
 import { queuePath, resultPath } from './paths'
 import {
   EXPIRED_DESC,
@@ -196,11 +196,11 @@ export default function PracticeSeatPage() {
       if (document.hidden) return
       api.rounds
         .list()
-        .then((l) => roundOver(l) && setOver(true))
+        .then((l) => roundOver(l, sessionScale(sessionId)) && setOver(true))
         .catch(() => undefined)
     }, ROUND_POLL_MS)
     return () => clearInterval(t)
-  }, [over])
+  }, [over, sessionId])
 
   const onPick = (seatId: number) => {
     if (!seats || hold) return
