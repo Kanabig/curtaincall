@@ -108,9 +108,8 @@ export default function QueueScreen({ view, error, initialAhead, now, title, clo
             mark="—"
             title="취소표 구간이 끝났어요"
             desc={'이번에는 풀린 좌석에 들어가지 못했어요.\n다음 라운드는 대기실에서 기다려 주세요.'}
-            // 회차가 닫힌 것을 먼저 알면 시계가 아직 취소표 구간일 수 있다. 결과가 덜 모였으면 결과 화면이 다시 확인하게 한다
-            primary={<Link className="btn btn-primary" to={resultPath}>결과 보기</Link>}
-            secondary={toLobbyStay}
+            // 대기열에 오르지 못한 참가자는 결과 기록이 없어 결과 링크를 두지 않는다
+            primary={<Link className="btn btn-primary" to={lobbyPath} state={blocked}>대기실로</Link>}
           />
         )}
         {view.kind === 'soldOut' && (
