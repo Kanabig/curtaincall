@@ -4,7 +4,7 @@ import { api } from '../api'
 import { ApiError, errorMessage, onTokenChange, tokenStore } from '../api/client'
 import type { QueueEntry } from '../api/types'
 import { Modal } from '../components/Modal'
-import { needsRejoin, roundTitle, serverOffset, type LobbyState, type QueueEntryState } from './lobby'
+import { needsRejoin, roundTitle, serverOffset, sessionScale, type LobbyState, type QueueEntryState } from './lobby'
 import { NO_CLOCK, closedWhileWaiting, releaseEnded, releaseRetryMs, type RoundClock } from './releaseView'
 import { entryTokens } from '../entryToken'
 import { isTerminalQueueError, retryDelay } from '../queuePolling'
@@ -51,7 +51,7 @@ export default function QueuePage() {
     let stopped = false
     const beat = async () => {
       try {
-        const r = await api.lobby.heartbeat()
+        const r = await api.lobby.heartbeat(sessionScale(sessionId))
         if (stopped) return
         setClock({ phase: r.phase, endsAt: r.phaseEndsAt ? Date.parse(r.phaseEndsAt) : null, offset: serverOffset(r.serverTime, Date.now()) })
         if (releaseWaiting && releaseEnded(r, sessionId)) {
@@ -62,7 +62,7 @@ export default function QueuePage() {
       } catch (e) {
         // 시계가 없어도 대기는 계속된다. 다음 주기에 다시 받는다.
         // 참가가 끊겼으면 구간 끝을 알 수 없으므로 다시 참가한다
-        if (releaseWaiting && needsRejoin(e)) void api.lobby.join().catch(() => undefined)
+        if (releaseWaiting && needsRejoin(e)) void api.lobby.join(sessionScale(sessionId)).catch(() => undefined)
       }
     }
     void beat()

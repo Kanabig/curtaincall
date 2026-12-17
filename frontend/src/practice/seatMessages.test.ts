@@ -42,11 +42,15 @@ describe('자리 회수와 라운드 종료', () => {
     expect(lostEntryText(1).desc).not.toContain('점유하지 않은 시간')
   })
 
-  it('소형 라운드가 진행 구간을 벗어나면 끝난 것이다', () => {
-    const list = (phase: 'IDLE' | 'WAITING' | 'RUNNING' | 'ENDED') => ({ serverTime: '', rounds: [{ scale: 'SMALL', phase }] })
-    expect(roundOver(list('RUNNING'))).toBe(false)
-    expect(roundOver(list('ENDED'))).toBe(true)
-    expect(roundOver(list('WAITING'))).toBe(true)
-    expect(roundOver({ serverTime: '', rounds: [] })).toBe(false)
+  it('그 회차 크기의 라운드가 진행 구간을 벗어나면 끝난 것이다', () => {
+    const list = (phase: 'IDLE' | 'WAITING' | 'RUNNING' | 'ENDED') => ({
+      serverTime: '',
+      rounds: [{ scale: 'MEDIUM' as const, phase, opensInSeconds: null, participants: 1, bots: 1, seats: 1 }],
+    })
+    expect(roundOver(list('RUNNING'), 'MEDIUM')).toBe(false)
+    expect(roundOver(list('ENDED'), 'MEDIUM')).toBe(true)
+    expect(roundOver(list('WAITING'), 'MEDIUM')).toBe(true)
+    expect(roundOver(list('ENDED'), 'SMALL')).toBe(false)
+    expect(roundOver({ serverTime: '', rounds: [] }, 'MEDIUM')).toBe(false)
   })
 })
