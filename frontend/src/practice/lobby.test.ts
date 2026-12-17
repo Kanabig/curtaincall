@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { ApiError } from '../api/client'
 import type { LobbyResponse } from '../api/types'
-import { DEFAULT_RULES, IDLE_STOP_MS, adapt, currentRules, formatCountdown, formatSeconds, isIdle, lobbyErrorKind, needsRejoin, remainingMs, roundTitle, saveRound, saveRules, serverOffset } from './lobby'
+import { DEFAULT_RULES, HEARTBEAT_MS, IDLE_STOP_MS, REJOIN_HEARTBEAT_MS, adapt, currentRules, formatCountdown, formatSeconds, heartbeatMs, isIdle, lobbyErrorKind, needsRejoin, rejoinCopy, remainingMs, roundTitle, saveRound, saveRules, serverOffset } from './lobby'
 
 const base: LobbyResponse = {
   scale: 'SMALL',
@@ -23,8 +23,9 @@ describe('adapt', () => {
     for (const phase of ['OPEN', 'SOLD_OUT', 'RELEASE'] as const) expect(adapt({ ...base, phase }).view.kind).toBe('inRound')
     for (const phase of ['RESULT', 'ENDED'] as const) expect(adapt({ ...base, phase }).view.kind).toBe('betweenRounds')
   })
-  it('들어갈 수 없다고 확인된 회차는 다음 라운드를 기다리고, 다른 회차면 이동한다', () => {
-    for (const phase of ['OPEN', 'SOLD_OUT', 'RELEASE'] as const) expect(adapt({ ...base, phase }, 0, '11').view.kind).toBe('betweenRounds')
+  it('대기열에서 돌아온 회차는 버튼으로 다시 들어가고, 다른 회차면 이동한다', () => {
+    for (const phase of ['OPEN', 'SOLD_OUT', 'RELEASE'] as const) expect(adapt({ ...base, phase }, 0, '11').view).toEqual({ kind: 'rejoin', phase })
+    expect(adapt({ ...base, phase: 'RESULT' }, 0, '11').view.kind).toBe('betweenRounds')
     expect(adapt({ ...base, phase: 'OPEN', sessionId: 12 }, 0, '11').view.kind).toBe('inRound')
     expect(adapt(base, 0, '11').view.kind).toBe('ready')
   })
@@ -43,6 +44,21 @@ describe('adapt', () => {
   })
   it('오픈 시각을 epoch ms로 바꾼다', () => {
     expect(adapt(base).saleOpenAt).toBe(Date.parse('2026-12-06T03:00:30Z'))
+  })
+})
+
+describe('다시 들어가기', () => {
+  it('매진 중에는 누를 수 없고, 진행·취소표 단계에서는 누를 수 있다', () => {
+    expect(rejoinCopy('OPEN')).toMatchObject({ button: '이번 라운드에 다시 들어가기', canEnter: true })
+    expect(rejoinCopy('SOLD_OUT')).toMatchObject({ button: '다음 라운드를 기다려요', canEnter: false })
+    expect(rejoinCopy('RELEASE')).toMatchObject({ button: '취소표 잡으러 가기', canEnter: true })
+  })
+  it('매진·취소표 단계에서만 확인 간격을 줄인다', () => {
+    expect(heartbeatMs({ kind: 'rejoin', phase: 'SOLD_OUT' })).toBe(REJOIN_HEARTBEAT_MS)
+    expect(heartbeatMs({ kind: 'rejoin', phase: 'RELEASE' })).toBe(REJOIN_HEARTBEAT_MS)
+    expect(heartbeatMs({ kind: 'rejoin', phase: 'OPEN' })).toBe(HEARTBEAT_MS)
+    expect(heartbeatMs({ kind: 'betweenRounds' })).toBe(HEARTBEAT_MS)
+    expect(heartbeatMs(undefined)).toBe(HEARTBEAT_MS)
   })
 })
 

@@ -3,6 +3,8 @@ import type { LobbyResponse } from '../api/types'
 
 /** 참가 확인 주기. 서버 participantTtl(30초)보다 충분히 짧다 */
 export const HEARTBEAT_MS = 10_000
+/** 다시 들어갈 회차가 매진·취소표 단계일 때의 확인 주기. 취소표 구간(20초)이 짧아 버튼이 늦게 열리지 않게 한다 */
+export const REJOIN_HEARTBEAT_MS = 3_000
 /** 이 시간 동안 조작이 없으면 참가를 멈춘다 */
 export const IDLE_STOP_MS = 5 * 60_000
 /** 연속으로 이만큼 실패하면 연결 불안 안내를 띄운다 */
@@ -94,10 +96,13 @@ export function roundTitle(sessionId: string | number): string {
   return r && String(r.sessionId) === String(sessionId) ? `${SCALE_NAMES[r.scale]} 라운드 #${r.roundId}` : '연습 라운드'
 }
 
+export type RejoinPhase = 'OPEN' | 'SOLD_OUT' | 'RELEASE'
+
 export type LobbyView =
   | { kind: 'ready' } // 대기실 열림, 오픈 전
   | { kind: 'idleServer' } // 열린 라운드 없음, 곧 열림
   | { kind: 'inRound' } // 오픈 이후 → 라운드 화면으로 이동
+  | { kind: 'rejoin'; phase: RejoinPhase } // 대기열에서 돌아온 회차가 아직 진행 중
   | { kind: 'betweenRounds' } // 결과 단계 등, 다음 라운드 대기
 
 export interface LobbyInfo {
@@ -114,7 +119,7 @@ export interface LobbyInfo {
 
 /** 대기열에서 대기실로 돌아올 때 history state로 넘긴다. 새로고침해도 남는다 */
 export interface LobbyState {
-  /** 입장할 수 없다고 확인된 회차. 이 회차의 대기열로는 다시 보내지 않는다 */
+  /** 대기를 취소했거나 입장할 수 없었던 회차. 이 회차의 대기열로는 자동으로 보내지 않는다 */
   blockedSessionId?: string
 }
 
@@ -123,7 +128,9 @@ export function adapt(r: LobbyResponse, localNow = Date.now(), blockedSessionId?
   let view: LobbyView
   if (r.idle || r.phase === null) view = { kind: 'idleServer' }
   else if (r.phase === 'WAITING') view = { kind: 'ready' }
-  else if ((r.phase === 'OPEN' || r.phase === 'SOLD_OUT' || r.phase === 'RELEASE') && String(r.sessionId) !== blockedSessionId) view = { kind: 'inRound' }
+  else if (r.phase === 'OPEN' || r.phase === 'SOLD_OUT' || r.phase === 'RELEASE') {
+    view = String(r.sessionId) === blockedSessionId ? { kind: 'rejoin', phase: r.phase } : { kind: 'inRound' }
+  }
   else view = { kind: 'betweenRounds' }
   return {
     view,
@@ -141,6 +148,41 @@ export function adapt(r: LobbyResponse, localNow = Date.now(), blockedSessionId?
       idleReclaimSeconds: r.rules.idleReclaimSeconds,
     },
     clockOffset: serverOffset(r.serverTime, localNow),
+  }
+}
+
+export function heartbeatMs(view: LobbyView | undefined): number {
+  return view?.kind === 'rejoin' && view.phase !== 'OPEN' ? REJOIN_HEARTBEAT_MS : HEARTBEAT_MS
+}
+
+/** 다시 들어갈 수 있는 회차의 대기실 문구. canEnter가 false면 버튼을 누를 수 없다 */
+export function rejoinCopy(phase: RejoinPhase): { title: string; big: string; desc: string; button: string; canEnter: boolean } {
+  const auto = '누르지 않으면 다음 라운드에 자동으로 참가해요.'
+  switch (phase) {
+    case 'OPEN':
+      return {
+        title: '이번 라운드가 진행 중이에요',
+        big: '진행 중',
+        desc: `다시 들어가면 대기열 맨 뒤에서 기다려요.\n${auto}`,
+        button: '이번 라운드에 다시 들어가기',
+        canEnter: true,
+      }
+    case 'SOLD_OUT':
+      return {
+        title: '지금은 매진이에요',
+        big: '매진',
+        desc: `취소표 구간이 되면 다시 들어갈 수 있어요.\n${auto}`,
+        button: '다음 라운드를 기다려요',
+        canEnter: false,
+      }
+    case 'RELEASE':
+      return {
+        title: '취소표 구간이에요',
+        big: '취소표',
+        desc: `남은 좌석이 없으면 대기실로 돌아와요.\n${auto}`,
+        button: '취소표 잡으러 가기',
+        canEnter: true,
+      }
   }
 }
 

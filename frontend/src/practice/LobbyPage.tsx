@@ -4,14 +4,15 @@ import { api } from '../api'
 import type { LobbyResponse } from '../api/types'
 import {
   HEARTBEAT_FAILS_WARN,
-  HEARTBEAT_MS,
   IDLE_STOP_MS,
   adapt,
   formatCountdown,
   formatSeconds,
+  heartbeatMs,
   isIdle,
   lobbyErrorKind,
   needsRejoin,
+  rejoinCopy,
   remainingMs,
   saveRound,
   saveRules,
@@ -65,9 +66,15 @@ export default function LobbyPage() {
     }
   }, [apply, join, nav])
 
-  // 입장 시 참가, 이후 주기적으로 참가 확인. 정지 중에는 보내지 않는다.
+  // 입장 시 참가
   useEffect(() => {
     const first = setTimeout(() => void join(), 0)
+    return () => clearTimeout(first)
+  }, [join])
+
+  // 이후 주기적으로 참가 확인. 정지 중에는 보내지 않는다.
+  const period = heartbeatMs(info?.view)
+  useEffect(() => {
     const id = setInterval(() => {
       if (pausedRef.current) return
       if (isIdle(lastActivity.current, Date.now())) {
@@ -76,12 +83,9 @@ export default function LobbyPage() {
         return
       }
       void beat()
-    }, HEARTBEAT_MS)
-    return () => {
-      clearTimeout(first)
-      clearInterval(id)
-    }
-  }, [join, beat])
+    }, period)
+    return () => clearInterval(id)
+  }, [beat, period])
 
   // 사용자 조작 기록
   useEffect(() => {
@@ -121,6 +125,7 @@ export default function LobbyPage() {
 
   const rules = info?.rules
   const kind = info?.view.kind
+  const rejoin = info?.view.kind === 'rejoin' ? rejoinCopy(info.view.phase) : null
   let mark = '◷'
   let title = '대기실에 들어가는 중'
   let big = '--:--'
@@ -130,6 +135,8 @@ export default function LobbyPage() {
     title = '움직임이 없어 잠시 멈췄어요'
     big = '정지'
     desc = `${IDLE_STOP_MS / 60_000}분 동안 아무 조작이 없으면 라운드 참가를 멈춰요.\n멈춘 동안 봇은 내 자리를 비워 둬요.`
+  } else if (rejoin) {
+    ;({ title, big, desc } = rejoin)
   } else if (kind === 'ready') {
     title = '오픈까지'
     big = left == null ? '--:--' : formatCountdown(left)
@@ -156,6 +163,14 @@ export default function LobbyPage() {
         )}
         {paused ? (
           <button className="btn btn-primary lobby-cta" onClick={() => void resume()}>다시 참가하기</button>
+        ) : rejoin ? (
+          <button
+            className="btn btn-primary lobby-cta"
+            disabled={!rejoin.canEnter}
+            onClick={() => info?.sessionId != null && nav(queuePath(info.sessionId), { replace: true })}
+          >
+            {rejoin.button}
+          </button>
         ) : (
           <button className="btn btn-primary lobby-cta" disabled>{opening ? '오픈 중이에요' : '오픈 전이에요'}</button>
         )}
