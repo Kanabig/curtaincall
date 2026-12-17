@@ -2,7 +2,7 @@
 .btn-outline { border-color: var(--accent); color: var(--accent); background: var(--surface); }
 .btn-dark { border-color: var(--ink); background: var(--ink); color: var(--surface); }
 .btn-block { display: flex; width: 100%; }
-.pre { white-space: pre-line; }
+.pre { white-space: pre-line; word-break: keep-all; }
 .empty-box { padding: var(--space-6); border: 1px dashed var(--line-2); border-radius: var(--radius-lg); text-align: center; color: var(--muted); }
 
 /* 상세 */

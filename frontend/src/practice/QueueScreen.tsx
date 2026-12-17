@@ -30,7 +30,7 @@ interface Props {
   onCancel: () => void
   onReenter: () => void
   onTakeSeat?: () => void
-  /** 매진·종료 화면의 '대기실로'가 대기실에 넘기는 회차 */
+  /** '대기실로'가 대기실에 넘기는 회차. 오픈 전 화면은 넘기지 않는다 */
   sessionId?: string
 }
 
@@ -39,9 +39,9 @@ export default function QueueScreen({ view, error, initialAhead, now, title, clo
   const timeLine = remainingLine(clock, now)
   const toResult = resultReady(clock.phase) ? <Link className="btn btn-primary" to={resultPath}>결과 보기</Link> : null
   const toLobby = <Link className="btn" to={lobbyPath}>대기실로</Link>
-  // 입장할 수 없다고 확인된 화면에서는 회차를 넘겨, 대기실이 같은 대기열로 되돌려 보내지 않게 한다
+  // 회차를 넘겨, 대기실이 같은 대기열로 곧바로 되돌려 보내지 않게 한다. 오픈 전 화면은 오픈 때 자동으로 들어가야 해서 toLobby를 쓴다
   const blocked: LobbyState = { blockedSessionId: sessionId }
-  const toNextRound = <Link className="btn" to={lobbyPath} state={blocked}>대기실로</Link>
+  const toLobbyStay = <Link className="btn" to={lobbyPath} state={blocked}>대기실로</Link>
   return (
     <div className="queue-page">
       {title && <p className="queue-session">{title}</p>}
@@ -95,10 +95,10 @@ export default function QueueScreen({ view, error, initialAhead, now, title, clo
             tone="neutral"
             mark="—"
             title="이미 매진됐어요"
-            desc={'좌석이 모두 팔려 새로 대기열에 들어갈 수 없어요.\n대기실에서 다음 라운드를 기다려 주세요.'}
+            desc={'좌석이 모두 팔려 지금은 대기열에 들어갈 수 없어요.\n취소표 구간에는 대기실에서 다시 시도할 수 있어요.'}
             info={timeLine ?? undefined}
-            primary={toResult ?? toNextRound}
-            secondary={toResult ? toNextRound : undefined}
+            primary={toResult ?? toLobbyStay}
+            secondary={toResult ? toLobbyStay : undefined}
           />
         )}
         {view.kind === 'suspended' && (
@@ -107,7 +107,7 @@ export default function QueueScreen({ view, error, initialAhead, now, title, clo
             mark="!"
             title="이 라운드는 끝났어요"
             desc={'더 이상 좌석을 받지 않아요.\n대기실에서 다음 라운드를 기다려 주세요.'}
-            primary={toNextRound}
+            primary={toLobbyStay}
           />
         )}
         {view.kind === 'expired' && (
@@ -117,7 +117,7 @@ export default function QueueScreen({ view, error, initialAhead, now, title, clo
             title="입장 시간이 지났어요"
             desc={'좌석 선택이나 결제 중이었다면 잡아 둔 좌석은 풀렸어요.\n연습이라 결제된 금액은 없어요. 다시 대기열에 들어가 주세요.'}
             primary={<button type="button" className="btn btn-primary" onClick={onReenter}>대기열 다시 들어가기</button>}
-            secondary={toLobby}
+            secondary={toLobbyStay}
           />
         )}
         {view.kind === 'dropped' && (
@@ -127,7 +127,7 @@ export default function QueueScreen({ view, error, initialAhead, now, title, clo
             title="대기열에서 빠졌어요"
             desc={'한동안 이 창을 떠나 있어 순번이 사라졌어요.\n다시 들어가면 맨 뒤에서 기다려요.'}
             primary={<button type="button" className="btn btn-primary" onClick={onReenter}>대기열 다시 들어가기</button>}
-            secondary={toLobby}
+            secondary={toLobbyStay}
           />
         )}
         {view.kind === 'unavailable' && (
@@ -137,7 +137,7 @@ export default function QueueScreen({ view, error, initialAhead, now, title, clo
             title="지금은 대기열에 들어갈 수 없어요"
             desc={'잠시 후 다시 시도해 주세요.\n이미 좌석을 고르던 분은 그대로 진행할 수 있어요.'}
             primary={<button type="button" className="btn btn-primary" onClick={onReenter}>다시 시도</button>}
-            secondary={toLobby}
+            secondary={toLobbyStay}
           />
         )}
       </section>
