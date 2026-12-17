@@ -36,7 +36,7 @@ export type RoundListItem = RoundList['rounds'][number]
 export function scaleSummary(item: RoundListItem, elapsedSec: number): string {
   const parts: string[] = []
   if (item.seats > 0) parts.push(`${item.seats.toLocaleString()}석`)
-  if (item.phase === 'IDLE') parts.push('참가자 없음')
+  if (item.phase === 'IDLE') parts.push('참가하면 시작돼요')
   else {
     parts.push(`봇 ${item.bots.toLocaleString()}명`)
     if (item.phase === 'WAITING') {

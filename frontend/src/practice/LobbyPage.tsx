@@ -20,7 +20,7 @@ import {
   type LobbyState,
   type QueueEntryState,
 } from './lobby'
-import { lobbyPath, queuePath } from './paths'
+import { queuePath } from './paths'
 import { saveRoundId } from './result'
 import ScalePicker from './ScalePicker'
 import { loadScale, saveScale } from './roundScale'
@@ -138,8 +138,6 @@ export default function LobbyPage() {
     setInfo(null)
     setFails(0)
     setScale(next)
-    // 대기를 그만둔 회차 표시는 앞 크기의 것이다
-    if (blockedSessionId != null) nav(lobbyPath, { replace: true, state: null })
   }
 
   function leave() {

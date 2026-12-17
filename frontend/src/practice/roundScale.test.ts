@@ -26,6 +26,6 @@ describe('라운드 크기', () => {
     expect(scaleSummary(item, 20)).toBe('1,000석 · 봇 799명 · 곧 오픈')
     expect(scaleSummary({ ...item, phase: 'RUNNING' }, 0)).toBe('1,000석 · 봇 799명 · 진행 중')
     expect(scaleSummary({ ...item, phase: 'ENDED' }, 0)).toBe('1,000석 · 봇 799명 · 결과 발표')
-    expect(scaleSummary({ ...item, phase: 'IDLE', bots: 0, seats: 0 }, 0)).toBe('참가자 없음')
+    expect(scaleSummary({ ...item, phase: 'IDLE', bots: 0, seats: 0 }, 0)).toBe('참가하면 시작돼요')
   })
 })
