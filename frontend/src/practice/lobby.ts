@@ -179,7 +179,7 @@ export function rejoinCopy(phase: RejoinPhase): { title: string; big: string; de
       return {
         title: '취소표 구간이에요',
         big: '취소표',
-        desc: `남은 좌석이 없으면 대기실로 돌아와요.\n${auto}`,
+        desc: `취소표가 아직 없으면 매진 화면이 나올 수 있어요.\n${auto}`,
         button: '취소표 잡으러 가기',
         canEnter: true,
       }

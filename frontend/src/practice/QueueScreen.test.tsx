@@ -62,13 +62,12 @@ describe('연습 대기열 화면', () => {
       expect(out).toContain('/lobby')
     }
   })
-  it('매진·종료 화면의 대기실 링크만 들어갈 수 없는 회차를 넘긴다', () => {
-    const states = (kind: 'soldOut' | 'suspended' | 'expired' | 'dropped') =>
-      lobbyLinkStates(QueueScreen({ view: { kind }, error: null, initialAhead: 0, now: 0, sessionId: '7', onCancel: () => undefined, onReenter: () => undefined }))
-    expect(states('soldOut')).toEqual([{ blockedSessionId: '7' }])
-    expect(states('suspended')).toEqual([{ blockedSessionId: '7' }])
-    expect(states('expired')).toEqual([undefined])
-    expect(states('dropped')).toEqual([undefined])
+  it('오픈 전 화면을 빼고 대기실 링크가 회차를 넘긴다', () => {
+    const states = (view: QueueViewState) =>
+      lobbyLinkStates(QueueScreen({ view, error: null, initialAhead: 0, now: 0, sessionId: '7', onCancel: () => undefined, onReenter: () => undefined }))
+    for (const kind of ['soldOut', 'suspended', 'expired', 'dropped', 'unavailable'] as const) expect(states({ kind })).toEqual([{ blockedSessionId: '7' }])
+    // 넘기면 오픈 때 대기실이 대기열로 보내지 않는다
+    expect(states({ kind: 'closed', opensAt: 0 })).toEqual([undefined])
   })
   it('오류 메시지를 알린다', () => {
     expect(render({ kind: 'loading' }, '문제가 생겼어요')).toContain('문제가 생겼어요')
