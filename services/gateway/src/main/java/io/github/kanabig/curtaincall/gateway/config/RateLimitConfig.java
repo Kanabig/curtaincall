@@ -30,6 +30,8 @@ public class RateLimitConfig {
 
     private static final PathPattern GUEST_ISSUE = PathPatternParser.defaultInstance.parse("/api/v1/auth/guest");
 
+    private static final PathPattern ADMIN = PathPatternParser.defaultInstance.parse("/api/v1/admin/**");
+
     @Bean
     RateLimitFilter ipRateLimitFilter(
             RateLimitProperties properties, TokenBucketLimiter limiter, ProblemWriter problems, MeterRegistry meters) {
@@ -41,6 +43,7 @@ public class RateLimitConfig {
                                 || isGuestIssue(exchange)
                                 || isLobbyHeartbeat(exchange)
                                 || isRoundList(exchange)
+                                || isAdmin(exchange)
                         ? null
                         : ClientIp.resolve(exchange.getRequest(), properties.trustForwardedFor()),
                 limiter,
@@ -110,6 +113,27 @@ public class RateLimitConfig {
                 limiter,
                 problems,
                 meters);
+    }
+
+    /** 관리자 경로 전용 IP 한도. 키가 "ip:admin:<IP>"라 같은 IP의 일반 요청이 한도를 다 써도 회차 생성·닫기는 막히지 않는다. */
+    @Bean
+    RateLimitFilter ipAdminRateLimitFilter(
+            RateLimitProperties properties, TokenBucketLimiter limiter, ProblemWriter problems, MeterRegistry meters) {
+        return new RateLimitFilter(
+                "ip:admin",
+                Ordered.HIGHEST_PRECEDENCE + 4,
+                properties.ipAdmin(),
+                exchange -> isAdmin(exchange)
+                        ? ClientIp.resolve(exchange.getRequest(), properties.trustForwardedFor())
+                        : null,
+                limiter,
+                problems,
+                meters);
+    }
+
+    /** /api/v1/admin/**. */
+    private static boolean isAdmin(ServerWebExchange exchange) {
+        return ADMIN.matches(exchange.getRequest().getPath().pathWithinApplication());
     }
 
     /** GET /api/v1/rounds. */

@@ -77,6 +77,10 @@ curtaincall:
     ip-rounds:
       rate-per-second: ${RATE_LIMIT_IP_ROUNDS_PER_SECOND:10}
       burst: ${RATE_LIMIT_IP_ROUNDS_BURST:30}
+    # 관리자 경로(/api/v1/admin/**)만 따로 센다. 라운드 엔진의 회차 생성·닫기가 같은 IP의 봇 요청에 밀리지 않게 나눈 한도
+    ip-admin:
+      rate-per-second: ${RATE_LIMIT_IP_ADMIN_PER_SECOND:10}
+      burst: ${RATE_LIMIT_IP_ADMIN_BURST:30}
     user:
       rate-per-second: ${RATE_LIMIT_USER_PER_SECOND:10}
       burst: ${RATE_LIMIT_USER_BURST:20}

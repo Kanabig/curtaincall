@@ -281,7 +281,7 @@ public class RoundEngine {
         }
         List<SeatInfo> seats;
         try {
-            seats = sessions.seats(sessionId);
+            seats = sessions.seats(round.scale(), sessionId);
         } catch (RuntimeException e) {
             failRound(round, sessionId, "좌석 배치 조회 실패 " + e.getMessage());
             return;
