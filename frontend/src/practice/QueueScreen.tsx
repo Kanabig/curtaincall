@@ -108,7 +108,7 @@ export default function QueueScreen({ view, error, initialAhead, now, title, clo
             mark="—"
             title="취소표 구간이 끝났어요"
             desc={'이번에는 풀린 좌석에 들어가지 못했어요.\n다음 라운드는 대기실에서 기다려 주세요.'}
-            // 대기열에 오르지 못한 참가자는 결과 기록이 없어 결과 링크를 두지 않는다
+            // 이번 라운드 결과 기록이 없을 수 있어 결과 링크를 두지 않는다
             primary={<Link className="btn btn-primary" to={lobbyPath} state={blocked}>대기실로</Link>}
           />
         )}
