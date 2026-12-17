@@ -16,7 +16,8 @@ public enum ReservationErrorCode implements ErrorCode {
     ORDER_NOT_PAYABLE(HttpStatus.CONFLICT, "결제를 시작할 수 없는 주문 상태"),
     RESERVATION_NOT_FOUND(HttpStatus.NOT_FOUND, "예매를 찾을 수 없음"),
     CANCEL_DEADLINE_PASSED(HttpStatus.CONFLICT, "공연 전날 23:59 이후에는 취소할 수 없음"),
-    SESSION_SCHEDULE_UNKNOWN(HttpStatus.SERVICE_UNAVAILABLE, "회차 시작 시각을 아직 받지 못해 취소 기한을 확인할 수 없음");
+    SESSION_SCHEDULE_UNKNOWN(HttpStatus.SERVICE_UNAVAILABLE, "회차 시작 시각을 아직 받지 못해 취소 기한을 확인할 수 없음"),
+    LOCK_CONTENTION(HttpStatus.SERVICE_UNAVAILABLE, "요청이 몰려 처리하지 못함. 다시 시도한다");
 
     private final HttpStatus status;
     private final String message;

@@ -45,6 +45,7 @@ const MESSAGES: Record<string, string> = {
   CANCEL_DEADLINE_PASSED: '취소 기한(공연 전날 23:59)이 지났습니다.',
   RESERVATION_NOT_FOUND: '예매를 찾을 수 없습니다.',
   SESSION_SCHEDULE_UNKNOWN: '회차 일정을 확인할 수 없어 지금은 취소할 수 없습니다. 잠시 후 다시 시도해 주세요.',
+  LOCK_CONTENTION: '요청이 몰려 처리하지 못했습니다. 잠시 후 다시 시도해 주세요.',
   UPSTREAM_UNAVAILABLE: '서비스에 잠시 연결할 수 없습니다. 잠시 후 다시 시도해 주세요.',
   AUTH_UNAVAILABLE: '로그인 확인이 잠시 안 됩니다. 잠시 후 다시 시도해 주세요.',
   INTERNAL_ERROR: '서버 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.',

@@ -22,18 +22,21 @@ public class SeatHoldService {
     private final HoldProperties properties;
     private final MeterRegistry meterRegistry;
     private final HoldStatsRecorder statsRecorder;
+    private final DeadlockRetry deadlockRetry;
 
     public SeatHoldService(
             SeatHoldStrategy strategy,
             SeatHoldRepository repository,
             HoldProperties properties,
             MeterRegistry meterRegistry,
-            HoldStatsRecorder statsRecorder) {
+            HoldStatsRecorder statsRecorder,
+            DeadlockRetry deadlockRetry) {
         this.strategy = strategy;
         this.repository = repository;
         this.properties = properties;
         this.meterRegistry = meterRegistry;
         this.statsRecorder = statsRecorder;
+        this.deadlockRetry = deadlockRetry;
     }
 
     public SeatHold hold(long sessionId, long userId, List<Long> requestedSeatIds) {
@@ -42,7 +45,7 @@ public class SeatHoldService {
         long start = System.nanoTime();
         String result = "error";
         try {
-            SeatHold hold = strategy.hold(sessionId, userId, seatIds);
+            SeatHold hold = deadlockRetry.run("hold", () -> strategy.hold(sessionId, userId, seatIds));
             result = "success";
             return hold;
         } catch (BusinessException e) {
@@ -64,7 +67,7 @@ public class SeatHoldService {
 
     /** 본인 점유만 풀 수 있다. 없거나, 이미 확정·만료되어 넘어갔거나, 남의 점유면 같은 404다. */
     public void release(String holdId, long userId) {
-        if (repository.release(holdId, userId) == 0) {
+        if (deadlockRetry.run("release", () -> repository.release(holdId, userId)) == 0) {
             throw new BusinessException(ReservationErrorCode.HOLD_NOT_FOUND);
         }
     }

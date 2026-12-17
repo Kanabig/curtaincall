@@ -86,7 +86,11 @@ public final class MetricNames {
     /** 회전 직후 유예 시간 안에 같은 토큰이 다시 와서 계열을 두고 그 요청만 거절한 횟수. Counter(태그 없음). user가 등록한다. */
     public static final String USER_REFRESH_REUSE_GRACE = "user.refresh.reuse.grace";
 
+    /** 교착으로 롤백된 요청 수. Counter. 태그 operation = hold, release, order_create, order_pay, 태그 result = retried, exhausted. reservation이 등록한다. */
+    public static final String DEADLOCK_RETRY = "deadlock.retry";
+
     public static final String TAG_FIELD = "field";
+    public static final String TAG_OPERATION = "operation";
     public static final String TAG_RESULT = "result";
     public static final String TAG_SCHEDULE = "schedule";
     public static final String TAG_STATE = "state";
