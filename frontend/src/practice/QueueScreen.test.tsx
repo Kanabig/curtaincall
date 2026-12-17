@@ -1,3 +1,4 @@
+import { isValidElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { MemoryRouter } from 'react-router-dom'
 import { describe, expect, it } from 'vitest'
@@ -10,6 +11,14 @@ const render = (view: QueueViewState, error: string | null = null, clock?: Round
       <QueueScreen view={view} error={error} initialAhead={100} now={0} clock={clock} onTakeSeat={() => undefined} onCancel={() => undefined} onReenter={() => undefined} />
     </MemoryRouter>,
   )
+
+/** 렌더 전 element 트리에서 대기실 링크의 state를 모은다. 정적 마크업에는 state가 남지 않는다 */
+function lobbyLinkStates(node: unknown): unknown[] {
+  if (Array.isArray(node)) return node.flatMap(lobbyLinkStates)
+  if (!isValidElement<Record<string, unknown>>(node)) return []
+  if (node.props.to === '/lobby') return [node.props.state]
+  return Object.values(node.props).flatMap(lobbyLinkStates)
+}
 
 describe('연습 대기열 화면', () => {
   it('대기 중에는 순번·예상 입장·대기 취소를 보여 준다', () => {
@@ -52,6 +61,14 @@ describe('연습 대기열 화면', () => {
       expect(out).not.toContain('다른 회차')
       expect(out).toContain('/lobby')
     }
+  })
+  it('매진·종료 화면의 대기실 링크만 들어갈 수 없는 회차를 넘긴다', () => {
+    const states = (kind: 'soldOut' | 'suspended' | 'expired' | 'dropped') =>
+      lobbyLinkStates(QueueScreen({ view: { kind }, error: null, initialAhead: 0, now: 0, sessionId: '7', onCancel: () => undefined, onReenter: () => undefined }))
+    expect(states('soldOut')).toEqual([{ blockedSessionId: '7' }])
+    expect(states('suspended')).toEqual([{ blockedSessionId: '7' }])
+    expect(states('expired')).toEqual([undefined])
+    expect(states('dropped')).toEqual([undefined])
   })
   it('오류 메시지를 알린다', () => {
     expect(render({ kind: 'loading' }, '문제가 생겼어요')).toContain('문제가 생겼어요')

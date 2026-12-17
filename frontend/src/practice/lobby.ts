@@ -112,12 +112,18 @@ export interface LobbyInfo {
   clockOffset: number
 }
 
+/** 대기열에서 대기실로 돌아올 때 history state로 넘긴다. 새로고침해도 남는다 */
+export interface LobbyState {
+  /** 입장할 수 없다고 확인된 회차. 이 회차의 대기열로는 다시 보내지 않는다 */
+  blockedSessionId?: string
+}
+
 /** 서버 응답을 화면용으로 바꾼다. 응답 필드가 늘면 여기서만 읽는다 */
-export function adapt(r: LobbyResponse, localNow = Date.now()): LobbyInfo {
+export function adapt(r: LobbyResponse, localNow = Date.now(), blockedSessionId?: string): LobbyInfo {
   let view: LobbyView
   if (r.idle || r.phase === null) view = { kind: 'idleServer' }
   else if (r.phase === 'WAITING') view = { kind: 'ready' }
-  else if (r.phase === 'OPEN' || r.phase === 'SOLD_OUT' || r.phase === 'RELEASE') view = { kind: 'inRound' }
+  else if ((r.phase === 'OPEN' || r.phase === 'SOLD_OUT' || r.phase === 'RELEASE') && String(r.sessionId) !== blockedSessionId) view = { kind: 'inRound' }
   else view = { kind: 'betweenRounds' }
   return {
     view,

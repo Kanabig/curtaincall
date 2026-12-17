@@ -23,6 +23,11 @@ describe('adapt', () => {
     for (const phase of ['OPEN', 'SOLD_OUT', 'RELEASE'] as const) expect(adapt({ ...base, phase }).view.kind).toBe('inRound')
     for (const phase of ['RESULT', 'ENDED'] as const) expect(adapt({ ...base, phase }).view.kind).toBe('betweenRounds')
   })
+  it('들어갈 수 없다고 확인된 회차는 다음 라운드를 기다리고, 다른 회차면 이동한다', () => {
+    for (const phase of ['OPEN', 'SOLD_OUT', 'RELEASE'] as const) expect(adapt({ ...base, phase }, 0, '11').view.kind).toBe('betweenRounds')
+    expect(adapt({ ...base, phase: 'OPEN', sessionId: 12 }, 0, '11').view.kind).toBe('inRound')
+    expect(adapt(base, 0, '11').view.kind).toBe('ready')
+  })
   it('유휴 응답은 라운드 필드가 비어 있다', () => {
     const r = adapt({ ...base, idle: true, roundId: null, phase: null, saleOpenAt: null, sessionId: null, bots: 0 })
     expect(r.view.kind).toBe('idleServer')

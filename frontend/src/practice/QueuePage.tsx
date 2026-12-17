@@ -4,7 +4,7 @@ import { api } from '../api'
 import { ApiError, errorMessage, onTokenChange, tokenStore } from '../api/client'
 import type { QueueEntry } from '../api/types'
 import { Modal } from '../components/Modal'
-import { roundTitle, serverOffset } from './lobby'
+import { roundTitle, serverOffset, type LobbyState } from './lobby'
 import { NO_CLOCK, type RoundClock } from './releaseView'
 import { entryTokens } from '../entryToken'
 import { isTerminalQueueError, retryDelay } from '../queuePolling'
@@ -176,7 +176,9 @@ export default function QueuePage() {
     } catch {
       // 폴링을 멈추면 서버가 알아서 정리한다
     }
-    navigate(lobbyPath)
+    // 매진 대기를 그만두면 그 회차에는 다시 들어갈 수 없다
+    const state: LobbyState | null = soldOutView ? { blockedSessionId: sessionId } : null
+    navigate(lobbyPath, { state })
   }
 
   const ahead = view.kind === 'queue' ? view.entry.ahead : null
@@ -188,6 +190,7 @@ export default function QueuePage() {
         initialAhead={initialAhead}
         now={now}
         title={roundTitle(sessionId)}
+        sessionId={sessionId}
         clock={clock}
         onTakeSeat={() => navigate(seatPath(sessionId), { replace: true, state: { released: true } })}
         onCancel={() => setConfirm(true)}

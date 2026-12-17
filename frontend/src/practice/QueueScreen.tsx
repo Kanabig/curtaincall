@@ -3,6 +3,7 @@ import type { QueueEntry } from '../api/types'
 import { etaLabel, queueProgress } from '../queueView'
 import { remainingSeconds } from '../seatGrid'
 import { formatOpenCountdown, slotLabel } from '../sessionCards'
+import type { LobbyState } from './lobby'
 import { lobbyPath, resultPath } from './paths'
 import { NO_CLOCK, RELEASED_DESC, RELEASED_TITLE, remainingLine, resultReady, type RoundClock } from './releaseView'
 
@@ -29,13 +30,18 @@ interface Props {
   onCancel: () => void
   onReenter: () => void
   onTakeSeat?: () => void
+  /** 매진·종료 화면의 '대기실로'가 대기실에 넘기는 회차 */
+  sessionId?: string
 }
 
-export default function QueueScreen({ view, error, initialAhead, now, title, clock = NO_CLOCK, onCancel, onReenter, onTakeSeat }: Props) {
+export default function QueueScreen({ view, error, initialAhead, now, title, clock = NO_CLOCK, onCancel, onReenter, onTakeSeat, sessionId }: Props) {
   const entry = view.kind === 'queue' ? view.entry : null
   const timeLine = remainingLine(clock, now)
   const toResult = resultReady(clock.phase) ? <Link className="btn btn-primary" to={resultPath}>결과 보기</Link> : null
   const toLobby = <Link className="btn" to={lobbyPath}>대기실로</Link>
+  // 입장할 수 없다고 확인된 화면에서는 회차를 넘겨, 대기실이 같은 대기열로 되돌려 보내지 않게 한다
+  const blocked: LobbyState = { blockedSessionId: sessionId }
+  const toNextRound = <Link className="btn" to={lobbyPath} state={blocked}>대기실로</Link>
   return (
     <div className="queue-page">
       {title && <p className="queue-session">{title}</p>}
@@ -91,8 +97,8 @@ export default function QueueScreen({ view, error, initialAhead, now, title, clo
             title="이미 매진됐어요"
             desc={'좌석이 모두 팔려 새로 대기열에 들어갈 수 없어요.\n대기실에서 다음 라운드를 기다려 주세요.'}
             info={timeLine ?? undefined}
-            primary={toResult ?? toLobby}
-            secondary={toResult ? toLobby : undefined}
+            primary={toResult ?? toNextRound}
+            secondary={toResult ? toNextRound : undefined}
           />
         )}
         {view.kind === 'suspended' && (
@@ -101,7 +107,7 @@ export default function QueueScreen({ view, error, initialAhead, now, title, clo
             mark="!"
             title="이 라운드는 끝났어요"
             desc={'더 이상 좌석을 받지 않아요.\n대기실에서 다음 라운드를 기다려 주세요.'}
-            primary={toLobby}
+            primary={toNextRound}
           />
         )}
         {view.kind === 'expired' && (
