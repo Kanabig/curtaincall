@@ -123,6 +123,12 @@ export interface LobbyState {
   blockedSessionId?: string
 }
 
+/** 대기실에서 대기열로 넘어갈 때의 history state. 새로고침해도 남는다 */
+export interface QueueEntryState {
+  /** 취소표 버튼으로 들어왔다. 아직 매진이면 좌석이 풀릴 때까지 진입을 다시 시도한다 */
+  releaseWait?: boolean
+}
+
 /** 서버 응답을 화면용으로 바꾼다. 응답 필드가 늘면 여기서만 읽는다 */
 export function adapt(r: LobbyResponse, localNow = Date.now(), blockedSessionId?: string): LobbyInfo {
   let view: LobbyView
@@ -179,7 +185,7 @@ export function rejoinCopy(phase: RejoinPhase): { title: string; big: string; de
       return {
         title: '취소표 구간이에요',
         big: '취소표',
-        desc: `취소표가 아직 없으면 매진 화면이 나올 수 있어요.\n${auto}`,
+        desc: `아직 풀린 좌석이 없으면 나올 때까지 기다려요.\n${auto}`,
         button: '취소표 잡으러 가기',
         canEnter: true,
       }

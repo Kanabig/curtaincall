@@ -33,3 +33,13 @@ export function remainingLine(c: RoundClock, localNow: number): string | null {
 
 export const RELEASED_TITLE = '취소표가 나왔어요'
 export const RELEASED_DESC = '내 차례예요. 입장 시간 안에 좌석을 골라 점유해 주세요.\n다른 참가자도 같은 좌석을 노리고 있어요.'
+
+/** 취소표를 기다리며 진입을 다시 시도하는 간격(0.8~1.2초). 같이 기다리는 사용자의 요청이 겹치지 않게 흩는다 */
+export function releaseRetryMs(random = Math.random()): number {
+  return 800 + Math.floor(random * 400)
+}
+
+/** 기다리던 회차의 취소표 구간이 끝났는지. 다음 라운드로 넘어가면 회차가 달라진다 */
+export function releaseEnded(r: { sessionId: number | null; phase: RoundPhase | null }, sessionId: string): boolean {
+  return String(r.sessionId) !== sessionId || r.phase !== 'RELEASE'
+}
