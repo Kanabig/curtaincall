@@ -60,6 +60,8 @@ class FakeGateway implements AutoCloseable {
     /** 처음 N번의 로그인을 429로 거절한다. */
     final AtomicInteger throttleLogins = new AtomicInteger();
 
+    final AtomicInteger failSeatMaps = new AtomicInteger();
+
     private volatile Instant openAt = Instant.MAX;
     /** 한 번이라도 전석이 팔렸다. */
     private volatile boolean everSoldOut;
@@ -256,6 +258,10 @@ class FakeGateway implements AutoCloseable {
     }
 
     private void seatMap(HttpExchange ex) throws IOException {
+        if (failSeatMaps.getAndUpdate(n -> Math.max(0, n - 1)) > 0) {
+            send(ex, 500, problem("INTERNAL_ERROR"));
+            return;
+        }
         List<Map<String, Object>> seats = new ArrayList<>();
         for (int i = 0; i < seatCount; i++) {
             seats.add(Map.of("seatId", 100L + i, "section", i < seatCount / 2 ? "A" : "B", "row", "1", "number", i));

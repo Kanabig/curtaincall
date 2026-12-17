@@ -15,6 +15,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Function;
 import org.slf4j.Logger;
@@ -39,6 +40,7 @@ public class RoundSessions {
     private final ReentrantLock adminLock = new ReentrantLock();
     private volatile String adminToken;
     private volatile Instant adminTokenExpiresAt = Instant.EPOCH;
+    private final Map<String, List<SeatInfo>> seatsByLayout = new ConcurrentHashMap<>();
 
     public RoundSessions(
             GatewayClient gateway,
@@ -159,8 +161,15 @@ public class RoundSessions {
         return delete(response.body().path("sessionId").asLong());
     }
 
-    /** 회차의 좌석. 구역은 처음 나온 순서가 앞쪽이다. */
-    public List<SeatInfo> seats(long sessionId) {
+    /**
+     * 회차의 좌석. 구역은 처음 나온 순서가 앞쪽이다. 좌석 ID는 좌석 템플릿 안의 번호라 같은 템플릿의 회차는 좌석이 같으므로 템플릿 키마다 한 번만 읽는다. 좌석 수가 템플릿과 다르면 남기지 않는다.
+     */
+    public List<SeatInfo> seats(Scale scale, long sessionId) {
+        String layoutKey = scales.of(scale).layoutKey();
+        List<SeatInfo> cached = seatsByLayout.get(layoutKey);
+        if (cached != null) {
+            return cached;
+        }
         ApiResponse response = gateway.seatMap(sessionId);
         if (!response.ok() || response.body() == null || !response.body().isArray()) {
             throw new BusinessException(RoundErrorCode.ROUND_UNAVAILABLE, "좌석 배치를 읽지 못했다");
@@ -171,7 +180,12 @@ public class RoundSessions {
             int rank = ranks.computeIfAbsent(seat.path("section").asString(""), key -> ranks.size());
             seats.add(new SeatInfo(seat.path("seatId").asLong(), rank));
         }
-        return seats;
+        List<SeatInfo> loaded = List.copyOf(seats);
+        // 재시작 전에 다른 템플릿으로 만든 회차를 읽었을 수 있다
+        if (layouts.find(scale).filter(l -> l.seatCount() == loaded.size()).isPresent()) {
+            seatsByLayout.put(layoutKey, loaded);
+        }
+        return loaded;
     }
 
     /** 관리자 토큰이 거절되면(401) 다시 로그인해 한 번 더 부른다. */

@@ -46,6 +46,8 @@ import org.springframework.test.web.reactive.server.WebTestClient;
             "curtaincall.rate-limit.ip-lobby.burst=3",
             "curtaincall.rate-limit.ip-rounds.rate-per-second=0.1",
             "curtaincall.rate-limit.ip-rounds.burst=3",
+            "curtaincall.rate-limit.ip-admin.rate-per-second=0.1",
+            "curtaincall.rate-limit.ip-admin.burst=3",
             "curtaincall.rate-limit.user.rate-per-second=0.1",
             "curtaincall.rate-limit.user.burst=3"
         })
@@ -291,6 +293,29 @@ class RateLimitTests {
                 .expectHeader()
                 .exists(HttpHeaders.RETRY_AFTER);
         assertThat(counter("gateway.ratelimit.rejected", "ip:rounds")).isEqualTo(before + 1);
+    }
+
+    @Test
+    @DisplayName("관리자 경로는 자기 IP 버킷에서 429가 나고, 일반 IP 한도와 서로 영향이 없다")
+    void adminPathHasItsOwnIpBucket() {
+        for (int i = 0; i < 6; i++) {
+            client.get().uri("/api/v1/sessions/1").exchange().expectStatus().isOk();
+        }
+        client.get().uri("/api/v1/sessions/1").exchange().expectStatus().isEqualTo(429);
+        // 일반 버킷이 비어도 관리자 경로는 인증 단계까지 간다. 토큰 없는 요청(401)도 관리자 버킷을 쓴다
+        for (int i = 0; i < 3; i++) {
+            client.get().uri("/api/v1/admin/sessions").exchange().expectStatus().isUnauthorized();
+        }
+        double before = counter("gateway.ratelimit.rejected", "ip:admin");
+        client.get()
+                .uri("/api/v1/admin/sessions")
+                .exchange()
+                .expectStatus()
+                .isEqualTo(429)
+                .expectHeader()
+                .exists(HttpHeaders.RETRY_AFTER);
+        assertThat(counter("gateway.ratelimit.rejected", "ip:admin")).isEqualTo(before + 1);
+        assertThat(redis.keys("gateway:rl:ip:admin:*").count().block()).isEqualTo(1);
     }
 
     private double counter(String name, String scope) {
