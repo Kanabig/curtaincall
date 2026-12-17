@@ -16,6 +16,8 @@ export type QueueViewState =
   | { kind: 'expired' }
   | { kind: 'unavailable' }
   | { kind: 'released' }
+  | { kind: 'releaseWait' }
+  | { kind: 'releaseOver' }
   | { kind: 'queue'; entry: Extract<QueueEntry, { status: 'WAITING' | 'SOLD_OUT' }> }
 
 const CIRCLE = 2 * Math.PI * 104
@@ -88,6 +90,26 @@ export default function QueueScreen({ view, error, initialAhead, now, title, clo
             title={RELEASED_TITLE}
             desc={RELEASED_DESC}
             primary={<button type="button" className="btn btn-primary" onClick={onTakeSeat}>좌석 고르러 가기</button>}
+          />
+        )}
+        {view.kind === 'releaseWait' && (
+          <StateCard
+            tone="warn"
+            mark="◷"
+            title="취소표를 기다리고 있어요"
+            desc={'좌석이 풀리면 바로 좌석 선택으로 넘어가요.\n이 창을 열어 두세요.'}
+            info={timeLine ?? undefined}
+            primary={toLobbyStay}
+          />
+        )}
+        {view.kind === 'releaseOver' && (
+          <StateCard
+            tone="neutral"
+            mark="—"
+            title="취소표 구간이 끝났어요"
+            desc={'이번에는 풀린 좌석에 들어가지 못했어요.\n다음 라운드는 대기실에서 기다려 주세요.'}
+            // 이번 라운드 결과 기록이 없을 수 있어 결과 링크를 두지 않는다
+            primary={<Link className="btn btn-primary" to={lobbyPath} state={blocked}>대기실로</Link>}
           />
         )}
         {view.kind === 'soldOut' && (

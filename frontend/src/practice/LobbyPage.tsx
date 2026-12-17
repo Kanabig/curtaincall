@@ -18,6 +18,7 @@ import {
   saveRules,
   type LobbyInfo,
   type LobbyState,
+  type QueueEntryState,
 } from './lobby'
 import { queuePath } from './paths'
 import { saveRoundId } from './result'
@@ -167,7 +168,11 @@ export default function LobbyPage() {
           <button
             className="btn btn-primary lobby-cta"
             disabled={!rejoin.canEnter}
-            onClick={() => info?.sessionId != null && nav(queuePath(info.sessionId), { replace: true })}
+            onClick={() => {
+              if (info?.sessionId == null) return
+              const state: QueueEntryState = { releaseWait: info.view.kind === 'rejoin' && info.view.phase === 'RELEASE' }
+              nav(queuePath(info.sessionId), { replace: true, state })
+            }}
           >
             {rejoin.button}
           </button>

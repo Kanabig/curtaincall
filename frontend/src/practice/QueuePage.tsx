@@ -1,11 +1,11 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Navigate, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { api } from '../api'
 import { ApiError, errorMessage, onTokenChange, tokenStore } from '../api/client'
 import type { QueueEntry } from '../api/types'
 import { Modal } from '../components/Modal'
-import { roundTitle, serverOffset, type LobbyState } from './lobby'
-import { NO_CLOCK, type RoundClock } from './releaseView'
+import { needsRejoin, roundTitle, serverOffset, type LobbyState, type QueueEntryState } from './lobby'
+import { NO_CLOCK, closedWhileWaiting, releaseEnded, releaseRetryMs, type RoundClock } from './releaseView'
 import { entryTokens } from '../entryToken'
 import { isTerminalQueueError, retryDelay } from '../queuePolling'
 import { lobbyPath, seatPath } from './paths'
@@ -16,6 +16,9 @@ export default function QueuePage() {
   const navigate = useNavigate()
   const location = useLocation()
   const expiredFromSeat = Boolean((location.state as { expired?: boolean } | null)?.expired)
+  const releaseWait = Boolean((location.state as QueueEntryState | null)?.releaseWait)
+  // 취소표 구간이 끝나면 진입 재시도를 멈춘다
+  const releaseOver = useRef(false)
   const [signedIn, setSignedIn] = useState(() => tokenStore.get() !== null)
   const [view, setView] = useState<QueueViewState>(expiredFromSeat ? { kind: 'expired' } : { kind: 'loading' })
   // 0이면 아직 들어가지 않는다. 입장 시간이 끝나 돌아온 참가자는 버튼을 눌러야 다시 들어간다
@@ -41,18 +44,25 @@ export default function QueuePage() {
   }, [view.kind])
 
   // 매진 중에는 라운드 구간이 끝나는 시각을 서버에서 받아 남은 시간과 결과 링크에 쓴다
-  const soldOutView = view.kind === 'soldOut' || (view.kind === 'queue' && view.entry.status === 'SOLD_OUT')
+  const releaseWaiting = view.kind === 'releaseWait'
+  const soldOutView = releaseWaiting || view.kind === 'soldOut' || (view.kind === 'queue' && view.entry.status === 'SOLD_OUT')
   useEffect(() => {
     if (!soldOutView || !signedIn) return
     let stopped = false
     const beat = async () => {
       try {
         const r = await api.lobby.heartbeat()
-        if (!stopped) {
-          setClock({ phase: r.phase, endsAt: r.phaseEndsAt ? Date.parse(r.phaseEndsAt) : null, offset: serverOffset(r.serverTime, Date.now()) })
+        if (stopped) return
+        setClock({ phase: r.phase, endsAt: r.phaseEndsAt ? Date.parse(r.phaseEndsAt) : null, offset: serverOffset(r.serverTime, Date.now()) })
+        if (releaseWaiting && releaseEnded(r, sessionId)) {
+          releaseOver.current = true
+          setError(null)
+          setView({ kind: 'releaseOver' })
         }
-      } catch {
-        // 시계가 없어도 대기는 계속된다. 다음 주기에 다시 받는다
+      } catch (e) {
+        // 시계가 없어도 대기는 계속된다. 다음 주기에 다시 받는다.
+        // 참가가 끊겼으면 구간 끝을 알 수 없으므로 다시 참가한다
+        if (releaseWaiting && needsRejoin(e)) void api.lobby.join().catch(() => undefined)
       }
     }
     void beat()
@@ -61,7 +71,7 @@ export default function QueuePage() {
       stopped = true
       clearInterval(t)
     }
-  }, [soldOutView, signedIn])
+  }, [soldOutView, releaseWaiting, signedIn, sessionId])
 
   useEffect(() => {
     if (!soldOutView) return
@@ -71,10 +81,14 @@ export default function QueuePage() {
 
   useEffect(() => {
     if (!signedIn || attempt === 0) return
+    // 취소표 버튼으로 들어온 참가자는 입장하면 바로 좌석 화면으로 가고, 좌석 화면은 취소표 문구를 쓴다
+    const toSeats = () => navigate(seatPath(sessionId), { replace: true, state: releaseWait ? { released: true } : null })
     if (entryTokens.get(sessionId)) {
-      navigate(seatPath(sessionId), { replace: true })
+      toSeats()
       return
     }
+    releaseOver.current = false
+    let waitingRelease = false
     let stopped = false
     let lastPollAfterMs: number | undefined
     let queued = false
@@ -89,8 +103,8 @@ export default function QueuePage() {
       if (entry.status === 'ADMITTED') {
         entryTokens.set(sessionId, entry.entryToken, entry.expiresAt)
         // 매진 대기 중 입장은 취소표다. 알림을 보여 주고 좌석 선택은 누르면 넘어간다
-        if (soldOutSeen) setView({ kind: 'released' })
-        else navigate(seatPath(sessionId), { replace: true })
+        if (soldOutSeen && !releaseWait) setView({ kind: 'released' })
+        else toSeats()
       } else if (entry.status === 'EXPIRED') {
         if (queued || reentered) {
           setView({ kind: 'dropped' })
@@ -112,6 +126,8 @@ export default function QueuePage() {
     }
     const fail = (e: unknown, entering: boolean) => {
       if (stopped) return
+      // 구간이 끝난 뒤에 도착한 실패는 안내 화면을 덮지 않는다
+      if (releaseOver.current && !queued) return
       if (e instanceof ApiError && e.code === 'SALE_NOT_OPENED') {
         const opensAt = Date.parse(String(e.problem.opensAt))
         setView({ kind: 'closed', opensAt })
@@ -122,12 +138,30 @@ export default function QueuePage() {
       if (e instanceof ApiError && e.code === 'SESSION_SOLD_OUT') {
         // 대기열에 없던 참가자는 매진 중에 들어갈 수 없다. 다시 시도하지 않는다
         setError(null)
+        if (releaseWait && !queued) {
+          // 취소표가 아직 풀리지 않았다. 풀릴 때까지 다시 들어가 본다
+          waitingRelease = true
+          setView({ kind: 'releaseWait' })
+          timer = setTimeout(() => void enter(), releaseRetryMs())
+          return
+        }
         setView({ kind: 'soldOut' })
+        return
+      }
+      if (e instanceof ApiError && closedWhileWaiting(e.code, releaseWait, queued)) {
+        releaseOver.current = true
+        setError(null)
+        setView({ kind: 'releaseOver' })
         return
       }
       if (e instanceof ApiError && e.code === 'SESSION_NOT_ON_SALE') {
         setError(null)
         setView({ kind: 'suspended' })
+        return
+      }
+      if (waitingRelease && !queued && !isTerminalQueueError(e)) {
+        // 일시 오류는 다음 주기에 이어 간다
+        timer = setTimeout(() => void enter(), releaseRetryMs())
         return
       }
       if (entering && !queued) {
@@ -140,6 +174,7 @@ export default function QueuePage() {
       if (!isTerminalQueueError(e)) timer = setTimeout(() => void poll(), retryDelay(lastPollAfterMs))
     }
     async function enter() {
+      if (releaseOver.current && !queued) return
       try {
         apply(await api.enterQueue(sessionId))
       } catch (e) {
@@ -158,7 +193,7 @@ export default function QueuePage() {
       stopped = true
       clearTimeout(timer)
     }
-  }, [sessionId, signedIn, navigate, attempt])
+  }, [sessionId, signedIn, navigate, attempt, releaseWait])
 
   if (!signedIn) return <Navigate to="/" replace />
 

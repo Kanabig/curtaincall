@@ -48,6 +48,19 @@ describe('연습 대기열 화면', () => {
     expect(out).toContain('취소표가 나왔어요')
     expect(out).toContain('좌석 고르러 가기')
   })
+  it('취소표를 기다리는 동안 남은 시간과 대기실 링크를 보여 준다', () => {
+    const out = render({ kind: 'releaseWait' }, null, { phase: 'RELEASE', endsAt: 20_000, offset: 0 })
+    expect(out).toContain('취소표를 기다리고 있어요')
+    expect(out).toContain('취소표 구간 남은 시간 0:20')
+    expect(out).toContain('href="/lobby"')
+    expect(out).not.toContain('이미 매진')
+  })
+  it('취소표 구간이 끝나면 결과 링크 없이 대기실을 안내한다', () => {
+    const out = render({ kind: 'releaseOver' }, null, { phase: 'RESULT', endsAt: null, offset: 0 })
+    expect(out).toContain('취소표 구간이 끝났어요')
+    expect(out).not.toContain('href="/result"')
+    expect(out).toContain('href="/lobby"')
+  })
   it('입장 만료는 다시 들어가기와 대기실 링크를 보여 준다', () => {
     const out = render({ kind: 'expired' })
     expect(out).toContain('입장 시간이 지났어요')
@@ -65,7 +78,7 @@ describe('연습 대기열 화면', () => {
   it('오픈 전 화면을 빼고 대기실 링크가 회차를 넘긴다', () => {
     const states = (view: QueueViewState) =>
       lobbyLinkStates(QueueScreen({ view, error: null, initialAhead: 0, now: 0, sessionId: '7', onCancel: () => undefined, onReenter: () => undefined }))
-    for (const kind of ['soldOut', 'suspended', 'expired', 'dropped', 'unavailable'] as const) expect(states({ kind })).toEqual([{ blockedSessionId: '7' }])
+    for (const kind of ['soldOut', 'releaseWait', 'releaseOver', 'suspended', 'expired', 'dropped', 'unavailable'] as const) expect(states({ kind })).toEqual([{ blockedSessionId: '7' }])
     // 넘기면 오픈 때 대기실이 대기열로 보내지 않는다
     expect(states({ kind: 'closed', opensAt: 0 })).toEqual([undefined])
   })
