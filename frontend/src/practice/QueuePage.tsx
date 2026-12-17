@@ -176,7 +176,7 @@ export default function QueuePage() {
     } catch {
       // 폴링을 멈추면 서버가 알아서 정리한다
     }
-    // 매진 대기를 그만두면 그 회차에는 다시 들어갈 수 없다
+    // 매진 대기를 그만두면 이 회차 대기열로는 자동으로 돌려보내지 않는다
     const state: LobbyState | null = soldOutView ? { blockedSessionId: sessionId } : null
     navigate(lobbyPath, { state })
   }
