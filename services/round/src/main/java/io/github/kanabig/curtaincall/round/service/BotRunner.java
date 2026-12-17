@@ -16,7 +16,7 @@ import org.slf4j.LoggerFactory;
 import tools.jackson.databind.JsonNode;
 
 /**
- * 봇 한 명. 오픈 시각에 대기열에 들어가 입장하면 최대 매수 안에서 무작위로 점유하고 결제한다. 일부는 결제하지 않고 점유를 놓고, 일부는 점유가 끝날 즈음에 결제를 시작한다. 반응 속도는 봇마다 생성될 때 정해진다. 충돌하면 다른 좌석으로 다시 시도한다. 일반 사용자와 같은
+ * 봇 한 명. 오픈 시각에 대기열에 들어가 입장하면 최대 매수 안에서 무작위로 점유하고 결제한다. 일부는 결제하지 않고 점유를 놓고, 일부는 점유가 끝날 즈음에 결제를 시작한다. 점유를 놓았거나 결제에 실패하면 다시 좌석을 골라, 확정하거나 입장이 끝날 때까지 이어 간다. 반응 속도는 봇마다 생성될 때 정해진다. 충돌하면 다른 좌석으로 다시 시도한다. 일반 사용자와 같은
  * gateway API만 쓴다.
  */
 class BotRunner implements Runnable {
@@ -135,15 +135,54 @@ class BotRunner implements Runnable {
         return true;
     }
 
-    /** 점유하고 결제한다. 주문이 확정되면 그 좌석을, 아니면 null을 돌려준다. */
+    /**
+     * 점유하고 결제한다. 점유를 놓았거나 결제에 실패하면 반응 간격을 두고 다시 고른다. 포기와 늦은 결제는 봇마다 한 번만 한다. 주문이 확정되면 그 좌석을, 더 살 수 없으면 null을
+     * 돌려준다.
+     */
     private List<Long> play(String token) {
         String entryToken = enterAndWait(token);
         if (entryToken == null) {
             return null;
         }
-        List<Long> seatIds = null;
-        String holdId = null;
-        Instant holdExpiresAt = null;
+        boolean mayAbandon = true;
+        boolean mayPayLate = latePayer;
+        while (true) {
+            Hold hold = holdSeats(token, entryToken);
+            if (hold == null) {
+                return null;
+            }
+            sleep(interval());
+            if (mayAbandon
+                    && ThreadLocalRandom.current().nextDouble()
+                            < properties.bot().abandonRate()) {
+                mayAbandon = false;
+                gateway.releaseHold(token, hold.id());
+                sleep(interval());
+                continue;
+            }
+            if (mayPayLate && hold.expiresAt() != null) {
+                mayPayLate = false;
+                // 점유가 끝날 즈음에 결제를 시작한다. 승인 중에 점유가 만료되면 다른 봇이 좌석을 가져갈 수 있다
+                Instant startAt = hold.expiresAt().minus(properties.bot().latePayRemaining());
+                long wait = Duration.between(clock.instant(), startAt).toMillis();
+                if (wait > 0) {
+                    sleep(wait);
+                }
+                run.latePayments.incrementAndGet();
+            }
+            Payment payment = pay(token, entryToken, hold.id());
+            if (!payment.retry()) {
+                return payment.confirmed();
+            }
+            sleep(interval());
+        }
+    }
+
+    /** 점유한 좌석. */
+    private record Hold(String id, Instant expiresAt) {}
+
+    /** 좌석을 고쳐 가며 점유한다. 시도 상한을 넘겼거나 더 살 수 없는 응답이면 null. */
+    private Hold holdSeats(String token, String entryToken) {
         for (int attempt = 0; attempt < properties.bot().maxHoldAttempts(); attempt++) {
             Set<Long> unavailable = unavailableSeats(token);
             if (unavailable == null) {
@@ -166,10 +205,7 @@ class BotRunner implements Runnable {
                 if (run.soldOut()) {
                     run.heldAfterSoldOut.incrementAndGet();
                 }
-                holdId = hold.text("holdId");
-                holdExpiresAt = parseInstant(hold.text("expiresAt"));
-                seatIds = pick;
-                break;
+                return new Hold(hold.text("holdId"), parseInstant(hold.text("expiresAt")));
             }
             if (hold.status() == 409 && hold.is("SEAT_ALREADY_HELD")) {
                 run.conflicts.incrementAndGet();
@@ -180,24 +216,7 @@ class BotRunner implements Runnable {
             log.debug("봇 {} 점유 중단: {} {}", index, hold.status(), hold.code());
             return null;
         }
-        if (holdId == null) {
-            return null;
-        }
-        sleep(interval());
-        if (ThreadLocalRandom.current().nextDouble() < properties.bot().abandonRate()) {
-            gateway.releaseHold(token, holdId);
-            return null;
-        }
-        if (latePayer && holdExpiresAt != null) {
-            // 점유가 끝날 즈음에 결제를 시작한다. 승인 중에 점유가 만료되면 다른 봇이 좌석을 가져갈 수 있다
-            Instant startAt = holdExpiresAt.minus(properties.bot().latePayRemaining());
-            long wait = Duration.between(clock.instant(), startAt).toMillis();
-            if (wait > 0) {
-                sleep(wait);
-            }
-            run.latePayments.incrementAndGet();
-        }
-        return pay(token, entryToken, holdId);
+        return null;
     }
 
     private static Instant parseInstant(String text) {
@@ -208,7 +227,13 @@ class BotRunner implements Runnable {
         }
     }
 
-    private List<Long> pay(String token, String entryToken, String holdId) {
+    /** 결제 시도의 결과. {@code retry}면 좌석이 풀렸으니 다시 살 수 있다. 확정했거나 결과를 모르면 다시 사지 않는다. */
+    private record Payment(List<Long> confirmed, boolean retry) {
+        static final Payment FAILED = new Payment(null, true);
+        static final Payment UNKNOWN = new Payment(null, false);
+    }
+
+    private Payment pay(String token, String entryToken, String holdId) {
         ApiResponse order = gateway.createOrder(token, entryToken, holdId);
         run.throttled.addAndGet(order.throttled());
         if (!order.ok()) {
@@ -216,7 +241,7 @@ class BotRunner implements Runnable {
             // 점유가 TTL(5분)까지 남아 다른 봇을 막지 않게 푼다
             gateway.releaseHold(token, holdId);
             run.failed.incrementAndGet();
-            return null;
+            return Payment.FAILED;
         }
         String orderId = order.text("orderId");
         ApiResponse payment = gateway.startPayment(
@@ -225,7 +250,12 @@ class BotRunner implements Runnable {
         if (!payment.ok()) {
             log.info("봇 {} 결제 시작 실패 {} {}", index, payment.status(), payment.code());
             run.failed.incrementAndGet();
-            return null;
+            if (payment.ioError() || payment.status() >= 500) {
+                // 결제가 시작됐을 수 있다. 다시 사면 두 번 살 수 있다
+                return Payment.UNKNOWN;
+            }
+            gateway.releaseHold(token, holdId);
+            return Payment.FAILED;
         }
         Instant deadline = clock.instant().plus(PAYMENT_WAIT);
         while (clock.instant().isBefore(deadline)) {
@@ -240,7 +270,7 @@ class BotRunner implements Runnable {
                 run.confirmed.incrementAndGet();
                 List<Long> sold = seatIds(state.body());
                 run.recordConfirmed(sold);
-                return sold;
+                return new Payment(sold, false);
             }
             if ("FAILED".equals(status)
                     || "EXPIRED".equals(status)
@@ -251,11 +281,12 @@ class BotRunner implements Runnable {
                 }
                 log.info("봇 {} 주문 실패 status={} failureCode={}", index, status, state.text("failureCode"));
                 run.failed.incrementAndGet();
-                return null;
+                return Payment.FAILED;
             }
         }
+        // 뒤늦게 확정될 수 있다
         run.failed.incrementAndGet();
-        return null;
+        return Payment.UNKNOWN;
     }
 
     /**

@@ -19,6 +19,13 @@ export async function guestToken(nickname: string): Promise<string> {
   return r.json.accessToken
 }
 
+/** 소형 라운드가 오픈~취소표 구간에 있는지. */
+export async function smallRoundRunning(): Promise<boolean> {
+  const r = await call('GET', '/rounds')
+  if (r.status !== 200) throw new Error(`라운드 조회 실패: ${r.status}`)
+  return r.json.rounds.some((x: { scale: string; phase: string }) => x.scale === 'SMALL' && x.phase === 'RUNNING')
+}
+
 export interface SeatRow { seatId: number; floor: number; section: string; x: number; y: number }
 
 export async function seatMap(sessionId: number | string): Promise<SeatRow[]> {
@@ -28,7 +35,8 @@ export async function seatMap(sessionId: number | string): Promise<SeatRow[]> {
 
 export async function seatStatus(token: string, sessionId: number | string): Promise<{ held: number[]; sold: number[] }> {
   const r = await call('GET', `/sessions/${sessionId}/seat-status`, token)
-  return r.json ?? { held: [], sold: [] }
+  // 닫힌 회차의 오류 응답에는 좌석 목록이 없다
+  return r.status === 200 ? r.json : { held: [], sold: [] }
 }
 
 /** 대기열에 들어가 입장 토큰을 받을 때까지 기다린다. 경쟁 참가자 역할이다. */
