@@ -36,6 +36,7 @@ public class OrderService {
     private final OrderProperties properties;
     private final SessionFence fence;
     private final Clock clock;
+    private final DeadlockRetry deadlockRetry;
 
     public OrderService(
             OrderRepository orders,
@@ -44,7 +45,8 @@ public class OrderService {
             IdempotentRequests idempotency,
             OrderProperties properties,
             Clock clock,
-            SessionFence fence) {
+            SessionFence fence,
+            DeadlockRetry deadlockRetry) {
         this.orders = orders;
         this.seats = seats;
         this.events = events;
@@ -52,25 +54,30 @@ public class OrderService {
         this.properties = properties;
         this.clock = clock;
         this.fence = fence;
+        this.deadlockRetry = deadlockRetry;
     }
 
     public OrderResponse createOrder(long userId, Long entrySessionId, String idempotencyKey, String holdId) {
-        return idempotency.execute(
-                userId,
-                "order:create",
-                idempotencyKey,
-                OrderResponse.class,
-                () -> create(userId, entrySessionId, holdId));
+        return deadlockRetry.run(
+                "order_create",
+                () -> idempotency.execute(
+                        userId,
+                        "order:create",
+                        idempotencyKey,
+                        OrderResponse.class,
+                        () -> create(userId, entrySessionId, holdId)));
     }
 
     public PaymentStartedResponse startPayment(
             long userId, Long entrySessionId, String orderId, String idempotencyKey, String cardToken) {
-        return idempotency.execute(
-                userId,
-                "order:pay:" + orderId,
-                idempotencyKey,
-                PaymentStartedResponse.class,
-                () -> beginPayment(userId, entrySessionId, orderId, cardToken));
+        return deadlockRetry.run(
+                "order_pay",
+                () -> idempotency.execute(
+                        userId,
+                        "order:pay:" + orderId,
+                        idempotencyKey,
+                        PaymentStartedResponse.class,
+                        () -> beginPayment(userId, entrySessionId, orderId, cardToken)));
     }
 
     @Transactional(readOnly = true)

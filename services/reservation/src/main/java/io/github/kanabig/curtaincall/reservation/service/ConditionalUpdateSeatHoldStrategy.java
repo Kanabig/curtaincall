@@ -12,6 +12,8 @@ import java.util.List;
 import java.util.UUID;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
@@ -33,10 +35,15 @@ public class ConditionalUpdateSeatHoldStrategy implements SeatHoldStrategy {
     private final Clock clock = Clock.systemUTC();
 
     public ConditionalUpdateSeatHoldStrategy(
-            SeatHoldRepository repository, HoldProperties properties, TransactionTemplate tx, SessionFence fence) {
+            SeatHoldRepository repository,
+            HoldProperties properties,
+            PlatformTransactionManager transactionManager,
+            SessionFence fence) {
         this.repository = repository;
         this.properties = properties;
-        this.tx = tx;
+        // REPEATABLE READ면 조건에 안 맞는 좌석 행의 잠금이 커밋까지 남아, hold_id 인덱스부터 잠그는 주문 생성·해제와 교착한다
+        this.tx = new TransactionTemplate(transactionManager);
+        this.tx.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
         this.fence = fence;
     }
 
@@ -59,7 +66,7 @@ public class ConditionalUpdateSeatHoldStrategy implements SeatHoldStrategy {
     }
 
     private SeatHold doHold(long sessionId, long userId, List<Long> seatIds) {
-        // 잠금 읽기 두 문장이 먼저여야 한다. 이후의 일관된 읽기(스냅샷)가 락을 얻은 뒤에 만들어져 같은 사용자의 앞선 점유가 보인다
+        // 잠금 읽기 두 문장이 먼저여야 한다. READ COMMITTED라 뒤의 조회는 문장마다 새로 읽으므로, 한도 행을 얻은 뒤에 세면 같은 사용자의 앞선 점유가 보인다
         fence.requireOpen(sessionId);
         if (!repository.lockQuotaRow(userId, sessionId)) {
             throw new BusinessException(ReservationErrorCode.SESSION_NOT_ON_SALE, "회차 재고가 방금 준비됐다. 다시 시도한다");
