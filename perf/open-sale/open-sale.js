@@ -2,20 +2,21 @@
 //
 //   MODE=flow  1만 명이 오픈 순간에 한꺼번에 진입한다. 대기열 진입 → 폴링 → 입장 → 앞열 쏠림 점유 →
 //              주문 → 결제 → 확정 확인까지 사용자 한 명이 한 VU로 끝까지 간다. 입장 토큰은 queue가 발급한 것을 쓴다.
-//   MODE=nfr7  예매 API 응답 시간을 대기열 폴링 유무로 비교한다(NFR-7). 예매는 일정한 도착률(BOOK_RATE)로 걸고,
-//              입장 토큰은 직접 서명해서 쓴다(대기열과 독립). POLLERS명이 대기열에 들어가 폴링한다. 0이면 폴링 없음.
+//   MODE=nfr7  예매 API 응답 시간을 대기열 폴링 유무로 비교한다(NFR-7). setup에서 예매 사용자 전원이 대기열로 입장해 토큰을
+//              받은 뒤, 예매를 일정한 도착률(BOOK_RATE)로 건다. POLLERS명이 대기열에 들어가 폴링한다. 0이면 폴링 없음.
+//              회차의 maxActiveUsers가 예매 사용자 수와 같아야 폴링 사용자가 입장하지 않고 대기열에 남는다(run.sh가 맞춘다).
 //
-// 모든 요청은 gateway를 거친다. access token과 입장 토큰은 gateway와 같은 키로 HS256 서명해 만든다
-// (gateway가 서명·만료·sub만 보고 사용자 존재 여부는 보지 않는다).
+// 모든 요청은 gateway를 거친다. access token은 gateway와 같은 키로 HS256 서명해 만든다
+// (gateway가 서명·만료·sub만 보고 사용자 존재 여부는 보지 않는다). 입장 토큰은 queue가 발급한 것을 쓴다.
 //
 // 환경변수
 //   BASE_URL        gateway 주소 (기본 http://gateway:8080)
 //   SESSION_ID      회차 ID
 //   OPEN_AT_MS      판매 오픈 시각(epoch ms). VU가 이때까지 기다린 뒤 진입한다
-//   ACCESS_SECRET, ENTRY_SECRET   서명 키(.env의 JWT_ACCESS_SECRET, JWT_ENTRY_SECRET)
+//   ACCESS_SECRET   access token 서명 키(.env의 JWT_ACCESS_SECRET)
 //   SEAT_BASE       첫 좌석 ID. 좌석은 100열 x 100석, 좌석 ID = SEAT_BASE + 열 * 100 + 번호 - 1 (좌석 템플릿 PERF10K@1)
 //   [flow]  USERS(10000)  SPREAD_MS(1000, 진입 시각 분산)  THINK_MS(1500)  MAX_HOLD_ATTEMPTS(10)  MAX_WAIT_S(900)  PAY(1)
-//   [nfr7]  BOOK_RATE(50)  DURATION(60s)  POLLERS(0)  PAY(0)
+//   [nfr7]  BOOK_RATE(50)  DURATION(60s, 초 단위만)  POLLERS(0)  PAY(0)
 import http from 'k6/http';
 import crypto from 'k6/crypto';
 import encoding from 'k6/encoding';
@@ -27,7 +28,6 @@ const BASE_URL = __ENV.BASE_URL || 'http://gateway:8080';
 const SID = Number(__ENV.SESSION_ID || 1);
 const OPEN_AT_MS = Number(__ENV.OPEN_AT_MS || 0);
 const ACCESS_SECRET = __ENV.ACCESS_SECRET;
-const ENTRY_SECRET = __ENV.ENTRY_SECRET;
 const SEAT_BASE = Number(__ENV.SEAT_BASE || 1);
 const MODE = __ENV.MODE || 'flow';
 const USERS = Number(__ENV.USERS || 10000);
@@ -51,9 +51,11 @@ const POLLER_USER_BASE = 200000;
 const ROWS = 100;
 const SEATS_PER_ROW = 100;
 
-if (!ACCESS_SECRET || !ENTRY_SECRET) {
-  throw new Error('ACCESS_SECRET, ENTRY_SECRET이 필요하다');
+if (!ACCESS_SECRET) {
+  throw new Error('ACCESS_SECRET이 필요하다');
 }
+// 예매 사용자 수. 도착률 시나리오의 반복 수에 1초분 여유를 더한다. run.sh의 BOOKERS와 같은 식이다
+const BOOKERS = BOOK_RATE * (parseInt(DURATION, 10) + 1);
 
 // 단계별 응답 시간. http_req_duration{name:...}와 같지만 summary에서 바로 읽으려고 따로 둔다
 const T = {
@@ -112,8 +114,8 @@ export const options = (() => {
         rate: BOOK_RATE,
         timeUnit: '1s',
         duration: DURATION,
-        // 오픈 15초 뒤부터. 그 사이 폴링이 자리를 잡는다(폴링이 없는 실행도 같은 시각에 시작해 조건을 맞춘다)
-        startTime: `${Math.max(0, Math.ceil((OPEN_AT_MS - Date.now()) / 1000)) + 15}s`,
+        // setup(오픈 대기와 입장)이 끝나고 15초 뒤부터. 그 사이 폴링이 자리를 잡는다(폴링이 없는 실행도 같게 둔다)
+        startTime: '15s',
         preAllocatedVUs: 200,
         maxVUs: 2000,
         exec: 'book',
@@ -124,12 +126,16 @@ export const options = (() => {
         executor: 'constant-vus',
         vus: POLLERS,
         // 폴링은 예매보다 먼저 시작해 안정된 상태에서 겹치게 한다
-        duration: addSeconds(DURATION, Math.max(0, Math.ceil((OPEN_AT_MS - Date.now()) / 1000)) + 15),
+        duration: `${parseInt(DURATION, 10) + 15}s`,
         exec: 'poller',
       };
     }
     return Object.assign(base, {
       scenarios,
+      setupTimeout: `${Math.max(0, Math.ceil((OPEN_AT_MS - Date.now()) / 1000)) + 600}s`,
+      // setup의 http.batch로 전원이 admit-stale-after(15초) 안에 다시 폴링하게 동시 요청 수를 늘린다
+      batch: 100,
+      batchPerHost: 100,
       thresholds: {
         'http_req_duration{name:hold}': ['p(95)<300'],
         'http_req_duration{name:queue_poll}': ['max>=0'],
@@ -163,11 +169,6 @@ export const options = (() => {
   });
 })();
 
-function addSeconds(d, n) {
-  const m = /^(\d+)s$/.exec(d);
-  return `${(m ? Number(m[1]) : 60) + n}s`;
-}
-
 // ---------- 토큰
 
 function b64url(s) {
@@ -184,11 +185,6 @@ function jwt(secret, claims) {
 function accessToken(userId) {
   const now = Math.floor(Date.now() / 1000);
   return jwt(ACCESS_SECRET, { sub: String(userId), role: 'USER', jti: `perf-${userId}`, iat: now, exp: now + 3600 });
-}
-
-function entryToken(userId) {
-  const now = Math.floor(Date.now() / 1000);
-  return jwt(ENTRY_SECRET, { sub: String(userId), sid: String(SID), iat: now, exp: now + 3600 });
 }
 
 function uuid() {
@@ -461,12 +457,60 @@ export function flow() {
 
 // ---------- nfr7
 
+// 예매 사용자 전원을 대기열로 입장시켜 입장 토큰을 모은다. 반환값의 n번째가 n번째 예매의 토큰이다
+export function setup() {
+  if (MODE !== 'nfr7') return null;
+  sleep(Math.max(0, OPEN_AT_MS - Date.now()) / 1000 + 1);
+  const path = `${BASE_URL}/api/v1/queue/sessions/${SID}/entries`;
+  const tokens = new Array(BOOKERS);
+  const request = (method, url, i, name, expected) => [
+    method,
+    url,
+    null,
+    {
+      headers: { Authorization: `Bearer ${accessToken(BOOK_USER_BASE + i + 1)}` },
+      tags: { name },
+      responseCallback: http.expectedStatuses(...expected),
+    },
+  ];
+  // 진입이 실패한 사용자는 다음 차례에 다시 진입한다
+  let toEnter = [...Array(BOOKERS).keys()];
+  let toPoll = [];
+  const deadline = Date.now() + 480 * 1000;
+  while (toEnter.length + toPoll.length > 0) {
+    if (Date.now() > deadline) {
+      throw new Error(`입장 토큰을 받지 못한 예매 사용자 ${toEnter.length + toPoll.length}/${BOOKERS}`);
+    }
+    const users = toEnter.concat(toPoll);
+    const entering = toEnter.length;
+    const responses = http.batch(
+      users.map((i, k) =>
+        k < entering
+          ? request('POST', path, i, 'queue_enter_setup', [200, 201])
+          : request('GET', `${path}/me`, i, 'queue_poll_setup', [200]),
+      ),
+    );
+    toEnter = [];
+    toPoll = [];
+    responses.forEach((res, k) => {
+      const i = users[k];
+      const body = res.status === 200 || res.status === 201 ? json(res) : {};
+      if (body.status === 'ADMITTED') tokens[i] = body.entryToken;
+      else if (body.status === 'WAITING') toPoll.push(i);
+      else if (k < entering || body.status === 'EXPIRED') toEnter.push(i);
+      else toPoll.push(i);
+    });
+    sleep(2);
+  }
+  return { tokens };
+}
+
 // 예매 하나: 점유(좌석 2개) → 주문 → (PAY=1이면 결제 시작). 좌석과 사용자는 반복 번호로 정해 서로 겹치지 않는다.
-export function book() {
+export function book(data) {
   const n = exec.scenario.iterationInTest; // 0부터
   const userId = BOOK_USER_BASE + n + 1;
   const auth = { Authorization: `Bearer ${accessToken(userId)}` };
-  const token = entryToken(userId);
+  const token = data.tokens[n];
   const first = (n * 2) % (ROWS * SEATS_PER_ROW);
   const held = hold(auth, token, [SEAT_BASE + first, SEAT_BASE + first + 1]);
   if (!held) return;

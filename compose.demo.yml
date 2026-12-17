@@ -33,6 +33,13 @@ services:
       ROUND_ADMIN_EMAIL: ${ADMIN_EMAIL}
       ROUND_ADMIN_PASSWORD: ${ADMIN_PASSWORD}
       ROUND_BOTS: ${ROUND_BOTS:-50}
+      # 구간 길이. 기본값은 round application.yml과 같다
+      ROUND_WAITING: ${ROUND_WAITING:-30s}
+      ROUND_OPEN: ${ROUND_OPEN:-120s}
+      ROUND_SOLD_OUT: ${ROUND_SOLD_OUT:-5s}
+      # 취소표 구간. E2E처럼 사람이 좌석을 잡아야 하는 검증에서는 늘려 쓴다
+      ROUND_RELEASE: ${ROUND_RELEASE:-20s}
+      ROUND_RESULT: ${ROUND_RESULT:-20s}
     depends_on:
       gateway: { condition: service_healthy }
       # 기동 때 좌석 템플릿을 읽는다

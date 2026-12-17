@@ -13,10 +13,18 @@ MODE="${1:?flow 또는 nfr7}"
 PROJECT="${2:-bench}"
 USERS="${USERS:-10000}"
 ADMISSION="${ADMISSION:-50}"
-MAX_ACTIVE="${MAX_ACTIVE:-300}"
 OPEN_DELAY="${OPEN_DELAY:-120}"
 FRESH="${FRESH:-1}"
 POLLERS="${POLLERS:-0}"
+if [ "$MODE" = "nfr7" ]; then
+    # 예매 사용자 전원이 입장해야 하고, 그 뒤에 들어온 폴링 사용자는 대기해야 하므로 입장 상한을 예매 사용자 수에 맞춘다
+    [[ "${DURATION:-60s}" =~ ^[0-9]+s$ ]] || { echo "nfr7의 DURATION은 초 단위(예: 60s)로 준다" >&2; exit 2; }
+    DURATION_S="${DURATION:-60s}"
+    BOOKERS=$(( ${BOOK_RATE:-50} * (${DURATION_S%s} + 1) ))
+    MAX_ACTIVE="${MAX_ACTIVE:-$BOOKERS}"
+    [ "$MAX_ACTIVE" -ge "$BOOKERS" ] || { echo "nfr7의 MAX_ACTIVE는 예매 사용자 수(${BOOKERS}) 이상이어야 한다" >&2; exit 2; }
+fi
+MAX_ACTIVE="${MAX_ACTIVE:-300}"
 K6_IMAGE="grafana/k6:2.4.0"
 
 cd "$(dirname "$0")/../.."
@@ -130,7 +138,7 @@ innodb > "$OUT/innodb-before.txt" || true
 docker run --rm --user "$(id -u):$(id -g)" --network "${PROJECT}_default" \
     -v "$PWD/perf/open-sale:/scripts:ro" -v "$PWD/$OUT:/out" \
     -e MODE="$MODE" -e BASE_URL=http://gateway:8080 -e SESSION_ID="$SESSION_ID" -e OPEN_AT_MS="$OPEN_AT_MS" \
-    -e ACCESS_SECRET="$JWT_ACCESS_SECRET" -e ENTRY_SECRET="$JWT_ENTRY_SECRET" -e SEAT_BASE="$SEAT_BASE" \
+    -e ACCESS_SECRET="$JWT_ACCESS_SECRET" -e SEAT_BASE="$SEAT_BASE" \
     -e USERS="$USERS" -e POLLERS="$POLLERS" -e BOOK_RATE="${BOOK_RATE:-50}" -e DURATION="${DURATION:-60s}" \
     -e SPREAD_MS="${SPREAD_MS:-1000}" -e MAX_HOLD_ATTEMPTS="${MAX_HOLD_ATTEMPTS:-10}" -e ENTRY_ONLY="${ENTRY_ONLY:-0}" -e DIRECT_QUEUE="${DIRECT_QUEUE:-0}" -e THINK_MS="${THINK_MS:-1500}" -e MAX_WAIT_S="${MAX_WAIT_S:-900}" \
     "$K6_IMAGE" run /scripts/open-sale.js | tee "$OUT/k6.txt" || true
@@ -173,3 +181,5 @@ zcat "$OUT/service-logs.txt.gz" | grep -E -B5 -A30 ' ERROR ' > "$OUT/error-conte
 echo "결과: $OUT"
 echo "정합성 위반 합: 좌석 재고 $SEAT_VIOLATIONS, 주문 $ORDER_VIOLATIONS" | tee "$OUT/violations.txt"
 [ "$SEAT_VIOLATIONS" = "0" ] && [ "$ORDER_VIOLATIONS" = "0" ] || { echo "정합성 위반 또는 검사 실패" >&2; exit 1; }
+# 점유가 거절되기만 하면 응답 시간은 예매를 잰 것이 아니고 정합성 위반도 0이라, 점유 결과로 따로 판정한다
+if [ "$MODE" = "nfr7" ]; then perf/open-sale/check-holds.sh "$OUT/k6.txt"; fi
