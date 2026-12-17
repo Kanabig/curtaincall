@@ -55,8 +55,8 @@ describe('연습 대기열 화면', () => {
     expect(out).toContain('href="/lobby"')
     expect(out).not.toContain('이미 매진')
   })
-  it('취소표 구간이 끝나면 결과와 대기실을 안내한다', () => {
-    const out = render({ kind: 'releaseOver' }, null, { phase: 'RESULT', endsAt: null, offset: 0 })
+  it('취소표 구간이 끝나면 시계가 늦어도 결과와 대기실을 안내한다', () => {
+    const out = render({ kind: 'releaseOver' }, null, { phase: 'RELEASE', endsAt: 1_000, offset: 0 })
     expect(out).toContain('취소표 구간이 끝났어요')
     expect(out).toContain('href="/result"')
     expect(out).toContain('href="/lobby"')

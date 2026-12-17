@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { NO_CLOCK, phaseRemainingSec, releaseEnded, releaseRetryMs, remainingLine, resultReady } from './releaseView'
+import { NO_CLOCK, closedWhileWaiting, phaseRemainingSec, releaseEnded, releaseRetryMs, remainingLine, resultReady } from './releaseView'
 
 describe('취소표 구간 시계', () => {
   it('서버 시각 보정을 반영해 남은 초를 올림한다', () => {
@@ -28,6 +28,12 @@ describe('취소표 기다리기', () => {
   it('0.8~1.2초 간격으로 다시 시도한다', () => {
     expect(releaseRetryMs(0)).toBe(800)
     expect(releaseRetryMs(0.999)).toBeLessThan(1200)
+  })
+  it('기다리던 중 회차가 닫히면 구간 종료로 본다', () => {
+    expect(closedWhileWaiting('SESSION_NOT_ON_SALE', true, false)).toBe(true)
+    expect(closedWhileWaiting('SESSION_NOT_ON_SALE', true, true)).toBe(false)
+    expect(closedWhileWaiting('SESSION_NOT_ON_SALE', false, false)).toBe(false)
+    expect(closedWhileWaiting('SESSION_SOLD_OUT', true, false)).toBe(false)
   })
   it('구간이 바뀌거나 다음 라운드로 넘어가면 끝난 것이다', () => {
     expect(releaseEnded({ sessionId: 7, phase: 'RELEASE' }, '7')).toBe(false)

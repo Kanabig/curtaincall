@@ -5,7 +5,7 @@ import { ApiError, errorMessage, onTokenChange, tokenStore } from '../api/client
 import type { QueueEntry } from '../api/types'
 import { Modal } from '../components/Modal'
 import { needsRejoin, roundTitle, serverOffset, type LobbyState, type QueueEntryState } from './lobby'
-import { NO_CLOCK, releaseEnded, releaseRetryMs, type RoundClock } from './releaseView'
+import { NO_CLOCK, closedWhileWaiting, releaseEnded, releaseRetryMs, type RoundClock } from './releaseView'
 import { entryTokens } from '../entryToken'
 import { isTerminalQueueError, retryDelay } from '../queuePolling'
 import { lobbyPath, seatPath } from './paths'
@@ -146,6 +146,12 @@ export default function QueuePage() {
           return
         }
         setView({ kind: 'soldOut' })
+        return
+      }
+      if (e instanceof ApiError && closedWhileWaiting(e.code, releaseWait, queued)) {
+        releaseOver.current = true
+        setError(null)
+        setView({ kind: 'releaseOver' })
         return
       }
       if (e instanceof ApiError && e.code === 'SESSION_NOT_ON_SALE') {

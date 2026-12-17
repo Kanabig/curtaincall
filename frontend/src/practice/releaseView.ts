@@ -43,3 +43,8 @@ export function releaseRetryMs(random = Math.random()): number {
 export function releaseEnded(r: { sessionId: number | null; phase: RoundPhase | null }, sessionId: string): boolean {
   return String(r.sessionId) !== sessionId || r.phase !== 'RELEASE'
 }
+
+/** 취소표 버튼으로 들어와 대기열에 오르기 전에 회차가 닫혔는지. 참가 확인보다 진입 재시도가 먼저 알아도 같은 구간 종료 화면을 보여 준다 */
+export function closedWhileWaiting(code: string, releaseWait: boolean, queued: boolean): boolean {
+  return releaseWait && !queued && code === 'SESSION_NOT_ON_SALE'
+}
