@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { api } from '../api'
 import type { LobbyResponse } from '../api/types'
 import {
@@ -16,6 +16,7 @@ import {
   saveRound,
   saveRules,
   type LobbyInfo,
+  type LobbyState,
 } from './lobby'
 import { queuePath } from './paths'
 import { saveRoundId } from './result'
@@ -24,6 +25,7 @@ const ACTIVITY_EVENTS = ['pointerdown', 'keydown', 'touchstart', 'scroll'] as co
 
 export default function LobbyPage() {
   const nav = useNavigate()
+  const blockedSessionId = (useLocation().state as LobbyState | null)?.blockedSessionId
   const [info, setInfo] = useState<LobbyInfo | null>(null)
   const [paused, setPaused] = useState(false)
   const [fails, setFails] = useState(0)
@@ -33,7 +35,7 @@ export default function LobbyPage() {
 
   const apply = useCallback(
     (r: LobbyResponse) => {
-      const next = adapt(r)
+      const next = adapt(r, Date.now(), blockedSessionId)
       setInfo(next)
       if (next.roundId != null) saveRoundId(next.roundId)
       saveRules(next.rules)
@@ -41,7 +43,7 @@ export default function LobbyPage() {
       setFails(0)
       if (next.view.kind === 'inRound' && next.sessionId != null) nav(queuePath(next.sessionId), { replace: true })
     },
-    [nav],
+    [nav, blockedSessionId],
   )
 
   const join = useCallback(async () => {
