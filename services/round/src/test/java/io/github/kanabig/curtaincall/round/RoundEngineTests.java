@@ -58,6 +58,8 @@ class RoundEngineTests {
         registry.add("round.result.collect-delay", () -> "0s");
         registry.add("round.scales.small.bots", () -> "20");
         registry.add("round.bot.reaction-median", () -> "150ms");
+        // 선준비는 끈다. 중형·대형 기본 봇 수만큼 계정이 만들어져 이 테스트의 계정 수 검증이 어긋난다
+        registry.add("round.bot.warmup-concurrency", () -> "0");
         registry.add("round.min-lead", () -> "1s");
         registry.add("round.scales.small.phases.waiting", () -> "3s");
         registry.add("round.scales.small.phases.open", () -> "20s");
