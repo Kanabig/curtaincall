@@ -30,7 +30,8 @@ import {
   roundOver,
 } from './seatMessages'
 
-const STATUS_POLL_MS = 2000
+/** 좌석 현황 갱신 주기. reservation 현황 캐시(500ms)보다 길게 둔다. 숨은 탭은 요청하지 않는다 */
+const STATUS_POLL_MS = 1000
 const ROUND_POLL_MS = 5000
 /** 화면이 매진을 본 직후에는 queue가 아직 매진을 모를 수 있어, 회수가 확정된 뒤에 확인한다 */
 const RECLAIM_CHECK_DELAY_MS = 4000
