@@ -173,7 +173,9 @@ class BotRunnerTests {
                         latePayRate,
                         Duration.ofMinutes(10),
                         0.0,
-                        "tok"));
+                        "tok",
+                        16,
+                        Duration.ofMinutes(5)));
         BotAccounts accounts = mock(BotAccounts.class);
         when(accounts.tokenFor(1)).thenReturn("token");
         ScaleProperties.Settings settings = new ScaleProperties.Settings(

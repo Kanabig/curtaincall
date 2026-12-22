@@ -118,6 +118,10 @@ class LobbyTests {
     }
 
     private RoundEngine engine() {
+        return engine(bots -> true);
+    }
+
+    private RoundEngine engine(io.github.kanabig.curtaincall.round.service.StartGate gate) {
         RoundProperties p = properties;
         RoundProperties live = new RoundProperties(
                 p.gatewayUrl(),
@@ -140,6 +144,7 @@ class LobbyTests {
                 lobbyService,
                 lobbyRepository,
                 swarm,
+                gate,
                 Clock.systemUTC(),
                 event -> {},
                 new SimpleMeterRegistry());
@@ -203,6 +208,23 @@ class LobbyTests {
         assertThat(GATEWAY.createRequests).isEmpty();
         mvc.perform(post("/api/v1/rounds/lobby/join").header("X-User-Id", 3))
                 .andExpect(jsonPath("$.idle").value(true));
+    }
+
+    @Test
+    @DisplayName("봇 계정 준비가 덜 끝났으면 참가자가 있어도 대기실을 열지 않고, 준비되면 연다")
+    void waitsForBotAccounts() throws Exception {
+        java.util.concurrent.atomic.AtomicBoolean ready = new java.util.concurrent.atomic.AtomicBoolean();
+        RoundEngine engine = engine(bots -> ready.get());
+        join(5);
+
+        engine.tick();
+        engine.tick();
+        assertThat(rounds.findActive(Scale.SMALL)).isEmpty();
+        assertThat(GATEWAY.createRequests).isEmpty();
+
+        ready.set(true);
+        engine.tick();
+        assertThat(rounds.findActive(Scale.SMALL)).isPresent();
     }
 
     @Test

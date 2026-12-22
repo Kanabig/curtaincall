@@ -179,6 +179,7 @@ class RoundRepositoryTests {
                 lobbyService,
                 lobbyRepository,
                 swarm,
+                bots -> true,
                 Clock.systemUTC(),
                 published::add,
                 new SimpleMeterRegistry());

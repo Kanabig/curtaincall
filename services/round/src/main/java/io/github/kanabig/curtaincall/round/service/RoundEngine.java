@@ -44,6 +44,7 @@ public class RoundEngine {
     private final LobbyService lobby;
     private final LobbyRepository participants;
     private final BotSwarm swarm;
+    private final StartGate startGate;
     private final Clock clock;
     private final ApplicationEventPublisher events;
     private final MeterRegistry meters;
@@ -51,6 +52,7 @@ public class RoundEngine {
     private final Map<Long, RoundRun> runs = new ConcurrentHashMap<>();
     private final Map<Scale, Instant> nextCreateAt = new ConcurrentHashMap<>();
     private final Map<Scale, Boolean> idle = new ConcurrentHashMap<>();
+    private final Map<Scale, Boolean> gated = new ConcurrentHashMap<>();
 
     public RoundEngine(
             RoundProperties properties,
@@ -61,6 +63,7 @@ public class RoundEngine {
             LobbyService lobby,
             LobbyRepository participants,
             BotSwarm swarm,
+            StartGate startGate,
             Clock clock,
             ApplicationEventPublisher events,
             MeterRegistry meters) {
@@ -72,6 +75,7 @@ public class RoundEngine {
         this.lobby = lobby;
         this.participants = participants;
         this.swarm = swarm;
+        this.startGate = startGate;
         this.clock = clock;
         this.events = events;
         this.meters = meters;
@@ -171,6 +175,15 @@ public class RoundEngine {
             idle.put(scale, false);
             log.info("참가자가 들어와 순환을 다시 시작한다 scale={}", scale);
         }
+        if (!startGate.allows(settings.bots())) {
+            // 기동 직후 봇 계정 선준비가 덜 끝났다. 끝나거나 상한 시간이 지나면 열린다
+            if (!gated.getOrDefault(scale, false)) {
+                gated.put(scale, true);
+                log.info("봇 계정 준비를 기다린다 scale={}", scale);
+            }
+            return;
+        }
+        gated.put(scale, false);
         if (layouts.load(scale).isEmpty()) {
             return;
         }

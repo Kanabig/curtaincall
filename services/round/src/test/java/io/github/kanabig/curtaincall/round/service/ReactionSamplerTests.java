@@ -25,7 +25,9 @@ class ReactionSamplerTests {
             0.15,
             Duration.ofSeconds(6),
             0.3,
-            "tok_approve");
+            "tok_approve",
+            16,
+            Duration.ofMinutes(5));
 
     @Test
     @DisplayName("봇마다 다른 반응 간격이 뽑히고 상·하한 안에 든다")

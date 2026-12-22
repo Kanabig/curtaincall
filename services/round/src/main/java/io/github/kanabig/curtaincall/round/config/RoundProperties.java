@@ -70,6 +70,8 @@ public record RoundProperties(
      * @param maxHoldAttempts 점유 시도 상한. 풀린 좌석을 다시 노릴 여유
      * @param latePayRate 점유 뒤 점유가 끝날 즈음에 결제를 시작하는 봇의 비율
      * @param cancelRate 확정한 주문을 취소표 구간에 취소하는 봇의 비율
+     * @param warmupConcurrency 기동 직후 봇 계정을 미리 준비하는 동시 수. 0이면 선준비를 하지 않는다. user의 BCrypt 부하를 보며 정한다
+     * @param warmupMaxWait 선준비를 기다리는 상한. 넘으면 준비가 덜 돼도 대기실을 열고 선준비를 포기한다
      * @param latePayRemaining 늦게 결제하는 봇이 점유 만료 몇 초 전에 결제를 시작할지. 결제 시작 최소 잔여 시간보다 크고 승인 지연보다 작아야 승인 중에 점유가 만료된다
      */
     public record Bot(
@@ -83,5 +85,7 @@ public record RoundProperties(
             @DefaultValue("0.15") double latePayRate,
             @DefaultValue("2500ms") Duration latePayRemaining,
             @DefaultValue("0.3") double cancelRate,
-            @DefaultValue("tok_approve") String cardToken) {}
+            @DefaultValue("tok_approve") String cardToken,
+            @DefaultValue("16") int warmupConcurrency,
+            @DefaultValue("5m") Duration warmupMaxWait) {}
 }
