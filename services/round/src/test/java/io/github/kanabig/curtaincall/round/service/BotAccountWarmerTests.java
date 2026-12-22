@@ -140,11 +140,11 @@ class BotAccountWarmerTests {
     void blocksUntilMostAreReady() {
         when(properties.enabled()).thenReturn(true);
         blockForever();
+        when(accounts.preparedCount(3000)).thenReturn(2849);
         BotAccountWarmer warmer = warmer(50, 800, 3000);
         assertThat(warmer.allows(50)).isFalse();
 
         warmer.start();
-        when(accounts.preparedCount(3000)).thenReturn(2849);
         assertThat(warmer.allows(3000)).isFalse();
         warmer.stop();
     }
@@ -154,11 +154,11 @@ class BotAccountWarmerTests {
     void opensAtNinetyFivePercent() {
         when(properties.enabled()).thenReturn(true);
         blockForever();
-        BotAccountWarmer warmer = warmer(50, 800, 3000);
-        warmer.start();
         when(accounts.preparedCount(50)).thenReturn(50);
         when(accounts.preparedCount(800)).thenReturn(760);
         when(accounts.preparedCount(3000)).thenReturn(2850);
+        BotAccountWarmer warmer = warmer(50, 800, 3000);
+        warmer.start();
 
         assertThat(warmer.allows(50)).isTrue();
         assertThat(warmer.allows(800)).isTrue();
@@ -171,9 +171,9 @@ class BotAccountWarmerTests {
     void opensAfterMaxWait() {
         when(properties.enabled()).thenReturn(true);
         blockForever();
+        when(accounts.preparedCount(3000)).thenReturn(10);
         BotAccountWarmer warmer = warmer(50, 800, 3000);
         warmer.start();
-        when(accounts.preparedCount(3000)).thenReturn(10);
         assertThat(warmer.allows(3000)).isFalse();
 
         clock.advance(Duration.ofMinutes(5).plusSeconds(1));
