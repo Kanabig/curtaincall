@@ -32,7 +32,8 @@ import org.springframework.test.web.reactive.server.WebTestClient;
             "curtaincall.jwt.access-secret=" + EntryActivityTests.ACCESS,
             "curtaincall.jwt.entry-secret=" + EntryActivityTests.ENTRY,
             "management.server.port=0",
-            "curtaincall.entry-activity.record-interval=30s"
+            "curtaincall.entry-activity.record-interval=30s",
+            "curtaincall.entry-activity.status-touch-interval=1s"
         })
 class EntryActivityTests {
 
@@ -115,6 +116,67 @@ class EntryActivityTests {
     void expiredActiveRejected() {
         activate("7", -1000);
         hold("7").expectStatus().isForbidden();
+    }
+
+    @Test
+    @DisplayName("좌석 현황을 조회하는 입장자는 활동이 남아 회수 기준에 걸리지 않는다")
+    void seatStatusViewRecordsActivity() throws InterruptedException {
+        activate("7", 600_000);
+        redis.opsForZSet().add("q:5:activity", "7", System.currentTimeMillis() - 90_000);
+        statusView("7").expectStatus().isOk();
+        awaitScoreAfter(System.currentTimeMillis() - 5_000);
+    }
+
+    @Test
+    @DisplayName("좌석 현황 조회가 없으면 활동은 갱신되지 않아 지금처럼 회수 대상이 된다")
+    void noViewNoActivity() throws InterruptedException {
+        activate("7", 600_000);
+        double stale = System.currentTimeMillis() - 90_000;
+        redis.opsForZSet().add("q:5:activity", "7", stale);
+        Thread.sleep(1500);
+        assertThat(redis.opsForZSet().score("q:5:activity", "7")).isEqualTo(stale);
+    }
+
+    @Test
+    @DisplayName("활성 목록에 없는 사용자의 좌석 현황 조회는 거절하지 않고 활동도 남기지 않는다")
+    void seatStatusViewByNonActiveUser() throws InterruptedException {
+        statusView("9").expectStatus().isOk();
+        Thread.sleep(300);
+        assertThat(redis.opsForZSet().score("q:5:activity", "9")).isNull();
+    }
+
+    @Test
+    @DisplayName("같은 사용자·회차의 좌석 현황 조회는 간격 안에서 다시 활동을 남기지 않는다")
+    void seatStatusViewIsThrottledLocally() throws InterruptedException {
+        activate("7", 600_000);
+        statusView("7").expectStatus().isOk();
+        awaitScoreAfter(0);
+        double stale = System.currentTimeMillis() - 90_000;
+        redis.opsForZSet().add("q:5:activity", "7", stale);
+        statusView("7").expectStatus().isOk();
+        Thread.sleep(300);
+        assertThat(redis.opsForZSet().score("q:5:activity", "7")).isEqualTo(stale);
+        Thread.sleep(1000);
+        statusView("7").expectStatus().isOk();
+        awaitScoreAfter(stale + 1);
+    }
+
+    private void awaitScoreAfter(double min) throws InterruptedException {
+        for (int i = 0; i < 40; i++) {
+            Double score = redis.opsForZSet().score("q:5:activity", "7");
+            if (score != null && score > min) {
+                return;
+            }
+            Thread.sleep(50);
+        }
+        assertThat(redis.opsForZSet().score("q:5:activity", "7")).isGreaterThan(min);
+    }
+
+    private WebTestClient.ResponseSpec statusView(String userId) {
+        return client.get()
+                .uri("/api/v1/sessions/5/seat-status")
+                .headers(h -> h.setBearerAuth(token(userId, null, ACCESS, 600)))
+                .exchange();
     }
 
     private WebTestClient.ResponseSpec hold(String userId) {
