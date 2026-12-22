@@ -81,6 +81,8 @@ class RoundEngineTests {
 
     @BeforeEach
     void participantPresent() {
+        // 다른 테스트가 남긴 봇 계정이 있으면 계정 수 검증이 어긋난다
+        jdbc.update("DELETE FROM bot_account");
         // 참가자가 있어야 순환한다
         // 다른 테스트가 남긴 중형·대형 참가자가 있으면 그 라운드의 봇까지 만들어진다
         jdbc.update("DELETE FROM lobby_participant");

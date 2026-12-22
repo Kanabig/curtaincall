@@ -52,6 +52,8 @@ class RoundCleanerTests {
     static void properties(DynamicPropertyRegistry registry) {
         registry.add("round.enabled", () -> "true");
         registry.add("round.gateway-url", GATEWAY::url);
+        // 테스트 클래스가 DB를 공유한다. 선준비를 켜 두면 다른 테스트의 계정 수 검증이 어긋난다
+        registry.add("round.bot.warmup-concurrency", () -> "0");
         registry.add("round.admin-email", () -> FakeGateway.ADMIN_EMAIL);
         registry.add("round.admin-password", () -> FakeGateway.ADMIN_PASSWORD);
         registry.add("round.cleanup.keep", () -> "2");
