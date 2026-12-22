@@ -52,6 +52,9 @@ public class EntryTokenFilter implements GlobalFilter, Ordered {
             new ProtectedRoute(HttpMethod.POST, "/api/v1/orders"),
             new ProtectedRoute(HttpMethod.POST, "/api/v1/orders/{id}/payment"));
 
+    private static final PathPattern SEAT_STATUS =
+            PathPatternParser.defaultInstance.parse("/api/v1/sessions/{id:[0-9]+}/seat-status");
+
     private final ReactiveJwtDecoder decoder;
     private final ProblemWriter problems;
     private final EntryActivity activity;
@@ -82,6 +85,7 @@ public class EntryTokenFilter implements GlobalFilter, Ordered {
         PathContainer path = stripped.getRequest().getPath().pathWithinApplication();
         HttpMethod method = stripped.getRequest().getMethod();
         if (PROTECTED.stream().noneMatch(route -> route.matches(method, path))) {
+            recordStatusView(stripped, method, path);
             return chain.filter(stripped);
         }
         if (token == null || token.isBlank()) {
@@ -112,6 +116,18 @@ public class EntryTokenFilter implements GlobalFilter, Ordered {
                     .build();
             return chain.filter(admitted);
         });
+    }
+
+    /** 좌석 현황을 보는 것도 활동이다. 이 요청에는 입장 토큰이 없어 사용자(X-User-Id)와 경로의 회차로 남긴다. 응답에는 영향을 주지 않는다. */
+    private void recordStatusView(ServerWebExchange exchange, HttpMethod method, PathContainer path) {
+        if (!HttpMethod.GET.equals(method)) {
+            return;
+        }
+        PathPattern.PathMatchInfo match = SEAT_STATUS.matchAndExtract(path);
+        String userId = exchange.getRequest().getHeaders().getFirst(AuthFilter.USER_ID);
+        if (match != null && userId != null) {
+            activity.touchOnStatusView(match.getUriVariables().get("id"), userId);
+        }
     }
 
     private Mono<Void> invalid(ServerWebExchange exchange, String detail) {

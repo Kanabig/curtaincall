@@ -3,6 +3,7 @@ package io.github.kanabig.curtaincall.gateway.filter;
 import io.github.kanabig.curtaincall.gateway.config.EntryActivityProperties;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.util.List;
+import java.util.concurrent.ConcurrentHashMap;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.data.redis.core.ReactiveStringRedisTemplate;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
@@ -22,10 +23,14 @@ public class EntryActivity {
     @SuppressWarnings("rawtypes")
     private static final DefaultRedisScript<Long> SCRIPT = script();
 
+    private static final int MAX_TRACKED = 10_000;
+
     private final ReactiveStringRedisTemplate redis;
     private final EntryActivityProperties properties;
     private final MeterRegistry meters;
     private final RedisCircuit circuit;
+    /** 사용자·회차별로 좌석 현황 조회 활동을 마지막으로 남긴 시각(nanoTime). */
+    private final ConcurrentHashMap<String, Long> statusTouched = new ConcurrentHashMap<>();
 
     public EntryActivity(ReactiveStringRedisTemplate redis, EntryActivityProperties properties, MeterRegistry meters) {
         this.redis = redis;
@@ -54,6 +59,33 @@ public class EntryActivity {
                 properties.timeout(),
                 true,
                 () -> meters.counter("gateway.entry-activity.failopen").increment());
+    }
+
+    /**
+     * 좌석 현황을 보고 있는 입장자의 활동을 남긴다. 응답을 기다리지 않고, 실패해도 조회에는 영향이 없다. 같은 사용자·회차는 {@code statusTouchInterval} 안에서는 다시 부르지 않는다. 활성 목록에 없는 사용자는 기록되지 않고 거절도 하지 않는다.
+     */
+    public void touchOnStatusView(String sessionId, String userId) {
+        long now = System.nanoTime();
+        long interval = properties.statusTouchInterval().toNanos();
+        if (statusTouched.size() > MAX_TRACKED) {
+            statusTouched.values().removeIf(last -> now - last >= interval);
+        }
+        boolean[] due = {false};
+        statusTouched.compute(sessionId + ":" + userId, (key, last) -> {
+            if (last == null || now - last >= interval) {
+                due[0] = true;
+                return now;
+            }
+            return last;
+        });
+        if (!due[0]) {
+            return;
+        }
+        try {
+            touch(sessionId, userId).onErrorResume(e -> Mono.empty()).subscribe();
+        } catch (RuntimeException e) {
+            // 활동 기록 실패가 좌석 현황 응답에 닿지 않게 한다
+        }
     }
 
     @SuppressWarnings("rawtypes")

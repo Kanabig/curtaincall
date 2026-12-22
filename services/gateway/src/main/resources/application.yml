@@ -54,6 +54,8 @@ curtaincall:
   entry-activity:
     # 입장자의 마지막 활동을 Redis에 쓰는 사용자당 최소 간격. queue의 idle-reclaim-after(6m)보다 충분히 짧아야 한다
     record-interval: ${ENTRY_ACTIVITY_RECORD_INTERVAL:30s}
+    # 좌석 현황 조회로 활동을 남기는 사용자·회차당 최소 간격(gateway 인스턴스 안). 폴링마다 Redis를 부르지 않게 한다
+    status-touch-interval: ${ENTRY_STATUS_TOUCH_INTERVAL:5s}
     timeout: 250ms
     circuit-open: 2s
   rate-limit:
