@@ -58,6 +58,8 @@ class RoundEngineTests {
         registry.add("round.result.collect-delay", () -> "0s");
         registry.add("round.scales.small.bots", () -> "20");
         registry.add("round.bot.reaction-median", () -> "150ms");
+        // 선준비는 끈다. 중형·대형 기본 봇 수만큼 계정이 만들어져 이 테스트의 계정 수 검증이 어긋난다
+        registry.add("round.bot.warmup-concurrency", () -> "0");
         registry.add("round.min-lead", () -> "1s");
         registry.add("round.scales.small.phases.waiting", () -> "3s");
         registry.add("round.scales.small.phases.open", () -> "20s");
@@ -79,6 +81,8 @@ class RoundEngineTests {
 
     @BeforeEach
     void participantPresent() {
+        // 다른 테스트가 남긴 봇 계정이 있으면 계정 수 검증이 어긋난다
+        jdbc.update("DELETE FROM bot_account");
         // 참가자가 있어야 순환한다
         // 다른 테스트가 남긴 중형·대형 참가자가 있으면 그 라운드의 봇까지 만들어진다
         jdbc.update("DELETE FROM lobby_participant");

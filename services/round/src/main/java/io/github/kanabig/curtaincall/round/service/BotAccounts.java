@@ -81,6 +81,19 @@ public class BotAccounts {
         }
     }
 
+    /** 1번부터 {@code upTo}번까지 토큰이 준비된 봇 수. */
+    public int preparedCount(int upTo) {
+        Instant now = clock.instant();
+        int count = 0;
+        for (int n = 1; n <= upTo; n++) {
+            Account account = accounts.get(n);
+            if (account != null && account.usable(now)) {
+                count++;
+            }
+        }
+        return count;
+    }
+
     /** 결과 집계가 사용자와 봇을 가르도록 봇의 user_id를 남긴다. 기록하지 못해도 봇은 계속 쓴다. */
     private void rememberBot(int n, String token) {
         OptionalLong userId = TokenSubject.of(token);

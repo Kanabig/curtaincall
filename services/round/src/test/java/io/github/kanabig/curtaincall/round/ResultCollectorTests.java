@@ -428,6 +428,7 @@ class ResultCollectorTests {
                 lobbyService,
                 lobbyRepository,
                 swarm,
+                bots -> true,
                 Clock.systemUTC(),
                 event -> {},
                 new SimpleMeterRegistry());

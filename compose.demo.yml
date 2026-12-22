@@ -44,6 +44,9 @@ services:
       ROUND_LARGE_MAX_ACTIVE_USERS: ${ROUND_LARGE_MAX_ACTIVE_USERS:-6000}
       # 끝난 라운드 중 회차를 남기는 개수
       ROUND_CLEANUP_KEEP: ${ROUND_CLEANUP_KEEP:-5}
+      # 기동 직후 봇 계정 선준비(동시 수, 상한 시간). 동시 수 0이면 끈다
+      ROUND_BOT_WARMUP_CONCURRENCY: ${ROUND_BOT_WARMUP_CONCURRENCY:-16}
+      ROUND_BOT_WARMUP_MAX_WAIT: ${ROUND_BOT_WARMUP_MAX_WAIT:-5m}
       # 구간 길이. 기본값은 round application.yml과 같다
       ROUND_WAITING: ${ROUND_WAITING:-30s}
       ROUND_OPEN: ${ROUND_OPEN:-120s}
