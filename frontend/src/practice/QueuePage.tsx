@@ -7,7 +7,7 @@ import { Modal } from '../components/Modal'
 import { needsRejoin, roundTitle, serverOffset, sessionScale, type LobbyState, type QueueEntryState } from './lobby'
 import { NO_CLOCK, closedWhileWaiting, releaseEnded, releaseRetryMs, type RoundClock } from './releaseView'
 import { entryTokens } from '../entryToken'
-import { isTerminalQueueError, retryDelay } from '../queuePolling'
+import { enterRetryDelay, isTerminalQueueError, pollRetryDelay } from '../queuePolling'
 import { lobbyPath, seatPath } from './paths'
 import QueueScreen, { type QueueViewState } from './QueueScreen'
 
@@ -94,11 +94,13 @@ export default function QueuePage() {
     let queued = false
     let reentered = false
     let soldOutSeen = false
+    let enterRetries = 0
     let maxAhead = 0
     let timer: ReturnType<typeof setTimeout> | undefined
 
     const apply = (entry: QueueEntry) => {
       if (stopped) return
+      enterRetries = 0
       setError(null)
       if (entry.status === 'ADMITTED') {
         entryTokens.set(sessionId, entry.entryToken, entry.expiresAt)
@@ -165,13 +167,19 @@ export default function QueuePage() {
         return
       }
       if (entering && !queued) {
+        const delay = enterRetryDelay(e, enterRetries)
+        if (delay !== null) {
+          enterRetries += 1
+          timer = setTimeout(() => void enter(), delay)
+          return
+        }
         setError(null)
         setView({ kind: 'unavailable' })
         return
       }
       setError(errorMessage(e))
       // 복구할 수 없는 코드가 아니면 순번을 잃지 않으므로 계속 폴링한다
-      if (!isTerminalQueueError(e)) timer = setTimeout(() => void poll(), retryDelay(lastPollAfterMs))
+      if (!isTerminalQueueError(e)) timer = setTimeout(() => void poll(), pollRetryDelay(e, lastPollAfterMs))
     }
     async function enter() {
       if (releaseOver.current && !queued) return

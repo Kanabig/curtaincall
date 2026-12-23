@@ -154,3 +154,27 @@ describe('request: 401 → refresh', () => {
     await expect(request('/x', { auth: true })).rejects.toMatchObject({ code: 'SEAT_ALREADY_HELD', problem: { seatIds: [7] } })
   })
 })
+
+describe('request: 타임아웃', () => {
+  beforeEach(() => {
+    vi.stubGlobal('localStorage', memoryStorage())
+    // 응답하지 않는 서버. 끊기 전에는 끝나지 않는다
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        (_url: string, init?: RequestInit) =>
+          new Promise<Response>((_resolve, reject) => init?.signal?.addEventListener('abort', () => reject(init.signal?.reason))),
+      ),
+    )
+  })
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('timeoutMs가 지나면 TimeoutError로 끊는다', async () => {
+    await expect(request('/x', { timeoutMs: 10 })).rejects.toMatchObject({ name: 'TimeoutError' })
+  })
+
+  it('timeoutMs가 없으면 signal을 걸지 않는다', () => {
+    void request('/x', { method: 'POST' })
+    expect(vi.mocked(fetch).mock.calls[0][1]?.signal).toBeUndefined()
+  })
+})
