@@ -35,8 +35,9 @@ services:
 
   payment:
     environment:
-      # 승인 지연 3초에서 동시 50건이면 처리량이 초당 16건이라, 크기가 다른 라운드가 동시에 돌 때 승인 격벽이 먼저 찬다
-      PAYMENT_PG_MAXCONCURRENTAPPROVALS: ${ROUND_PG_MAX_APPROVALS:-200}
+      # 승인 지연 3초에서는 오픈 직후의 승인이 한꺼번에 떠 있다. 세 크기 좌석 합 2,070석을 주문당 평균 2.5매로 나눈 약 830건보다 크게 둔다.
+      # 대기 시간(approvalMaxWait)은 늘리지 않는다. 늘린 만큼 결제가 늦어져 점유가 먼저 만료된다
+      PAYMENT_PG_MAXCONCURRENTAPPROVALS: ${ROUND_PG_MAX_APPROVALS:-1000}
 
   mock-pg:
     environment:
