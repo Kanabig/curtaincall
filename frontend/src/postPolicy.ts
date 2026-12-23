@@ -22,3 +22,7 @@ export async function startPaymentChecked(start: () => Promise<unknown>, status:
     }
   }
 }
+
+/** 고른 좌석 중 남이 가져간 것. 점유 결과를 모르는 좌석은 내 점유일 수 있어 뺀다 */
+export const lostSeats = (selected: readonly number[], taken: ReadonlySet<number>, unresolved: readonly number[]) =>
+  selected.filter((id) => taken.has(id) && !unresolved.includes(id))

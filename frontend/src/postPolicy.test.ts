@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { ApiError } from './api/client'
 import type { OrderStatus } from './api/types'
-import { sendAgain, startPaymentChecked } from './postPolicy'
+import { lostSeats, sendAgain, startPaymentChecked } from './postPolicy'
 
 const timeout = () => new DOMException('timeout', 'TimeoutError')
 const status = (...values: OrderStatus[]) => {
@@ -38,5 +38,13 @@ describe('결제 시작', () => {
     const start = vi.fn().mockRejectedValue(timeout())
     await expect(startPaymentChecked(start, status('PENDING_PAYMENT', 'PENDING_PAYMENT'))).rejects.toThrow()
     expect(start).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('놓친 좌석', () => {
+  it('점유 결과를 모르는 좌석은 남이 가져간 것으로 보지 않는다', () => {
+    expect(lostSeats([1, 2, 3], new Set([1, 2]), [])).toEqual([1, 2])
+    expect(lostSeats([1, 2, 3], new Set([1, 2]), [1, 2])).toEqual([])
+    expect(lostSeats([1, 2, 3], new Set([1, 3]), [1])).toEqual([3])
   })
 })

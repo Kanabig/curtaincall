@@ -9,7 +9,7 @@ import { Button } from '../components/ui'
 import { entryTokens } from '../entryToken'
 import { won } from '../format'
 import { holdStore } from '../holdStore'
-import { sendAgain } from '../postPolicy'
+import { lostSeats, sendAgain } from '../postPolicy'
 import { STALE_AFTER_FAILURES, STALE_NOTICE, isTransient } from '../readPolicy'
 import { acceptStatus, buildLayout, exhaustion, formatCountdown, remainingSeconds, stateOf, toSets, toggleSeat } from '../seatGrid'
 import { floorsOf, needsSectionPicker, quotaLeft, rebase, sectionsOf, seatLabel, summarize } from '../seatSections'
@@ -136,7 +136,7 @@ export default function PracticeSeatPage() {
       setStatus(next)
       // 고르고 있던 좌석을 다른 사람이 먼저 잡았으면 그 좌석만 뺀다
       const taken = new Set([...next.held, ...next.sold])
-      const lost = selectedRef.current.filter((id) => taken.has(id) && !unresolvedRef.current.includes(id))
+      const lost = lostSeats(selectedRef.current, taken, unresolvedRef.current)
       if (lost.length > 0) {
         chooseSeats(selectedRef.current.filter((id) => !lost.includes(id)))
         setLostIds(lost)
