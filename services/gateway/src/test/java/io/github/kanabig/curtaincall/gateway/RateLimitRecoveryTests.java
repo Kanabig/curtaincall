@@ -30,8 +30,8 @@ import org.springframework.test.web.reactive.server.WebTestClient;
             "curtaincall.jwt.access-secret=test-access-secret-0123456789abcdef-test",
             "curtaincall.jwt.entry-secret=test-entry-secret-0123456789abcdef-test",
             "management.server.port=0",
-            // Redis 정지 시 첫 요청이 Lettuce 타임아웃에 기대므로 운영 값(250ms)으로 되돌린다
-            "spring.data.redis.timeout=250ms",
+            // 테스트 공통 설정의 넓힌 값을 운영 값으로 되돌린다
+            "spring.data.redis.timeout=500ms",
             "spring.data.redis.connect-timeout=100ms",
             "curtaincall.rate-limit.timeout=250ms",
             "curtaincall.rate-limit.circuit-open=1s",

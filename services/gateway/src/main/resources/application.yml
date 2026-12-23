@@ -42,8 +42,9 @@ spring:
   data:
     redis:
       # Redis가 느리거나 죽어도 요청이 오래 붙잡히지 않게 짧게 둔다(속도 제한은 fail-open)
-      # 명령 타임아웃. curtaincall.*.timeout(Reactor)과 같은 값으로 맞춘다. 연결 타임아웃은 재연결 대기를 늘리지 않게 짧게 둔다
-      timeout: 250ms
+      # 명령 타임아웃(Lettuce). curtaincall.*.timeout(Reactor)보다 길어야 한다. 같으면 Reactor가 취소한 뒤 도착한 Lettuce 오류가 onErrorDropped ERROR로 남는다.
+      # 요청이 기다리는 상한은 curtaincall.*.timeout이다. 연결 타임아웃은 재연결 대기를 늘리지 않게 짧게 둔다
+      timeout: 500ms
       connect-timeout: 100ms
 server:
   port: 8080
