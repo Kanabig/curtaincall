@@ -15,6 +15,8 @@ import { RELEASED_TITLE } from './releaseView'
 import { isUrgent } from './holdTimer'
 import { currentRules, roundTitle, sessionScale } from './lobby'
 import { queuePath, resultPath } from './paths'
+import { checkoutStore } from '../orderFlow'
+import { PRACTICE_PATHS } from './orderMessages'
 import {
   EXPIRED_DESC,
   EXPIRED_TITLE,
@@ -248,14 +250,21 @@ export default function PracticeSeatPage() {
   const release = async () => {
     if (!hold) return
     setBusy(true)
+    let paying = false
     try {
       await api.releaseHold(hold.holdId)
     } catch (e) {
+      // 결제 중인 점유는 남겨 두고 주문 화면에서 결과를 본다
+      paying = e instanceof ApiError && e.code === 'HOLD_PAYMENT_IN_PROGRESS'
+      const orderId = paying ? checkoutStore.get(hold.holdId) : null
+      if (orderId) navigate(PRACTICE_PATHS.order(orderId))
       // 이미 만료·해제된 점유(404)는 풀린 것과 같다
       if (!(e instanceof ApiError && e.code === 'HOLD_NOT_FOUND')) setMessage(errorMessage(e))
     } finally {
-      holdStore.set(sessionId, null)
-      setHold(null)
+      if (!paying) {
+        holdStore.set(sessionId, null)
+        setHold(null)
+      }
       setBusy(false)
       void refreshStatus()
     }

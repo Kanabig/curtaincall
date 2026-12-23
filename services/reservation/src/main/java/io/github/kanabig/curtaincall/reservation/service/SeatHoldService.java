@@ -65,10 +65,13 @@ public class SeatHoldService {
         }
     }
 
-    /** 본인 점유만 풀 수 있다. 없거나, 이미 확정·만료되어 넘어갔거나, 남의 점유면 같은 404다. */
+    /** 본인 점유만 풀 수 있다. 결제가 진행 중이면 409, 없거나, 이미 확정·만료되어 넘어갔거나, 남의 점유면 같은 404다. */
     public void release(String holdId, long userId) {
         if (deadlockRetry.run("release", () -> repository.release(holdId, userId)) == 0) {
-            throw new BusinessException(ReservationErrorCode.HOLD_NOT_FOUND);
+            throw new BusinessException(
+                    repository.isPaying(holdId, userId)
+                            ? ReservationErrorCode.HOLD_PAYMENT_IN_PROGRESS
+                            : ReservationErrorCode.HOLD_NOT_FOUND);
         }
     }
 
