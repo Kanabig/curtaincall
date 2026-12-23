@@ -11,6 +11,7 @@ export const QUEUE_TIMEOUT_MS = 2500
 export const ENTER_TIMEOUT_MS = 16_000
 const AFTER_TIMEOUT_MS = 1000
 const ENTER_RETRY_DELAYS_MS = [1000, 2000, 4000]
+const ENTER_RETRY_STATUSES = new Set([429, 502, 503])
 
 export function isTerminalQueueError(e: unknown): boolean {
   return e instanceof ApiError && TERMINAL_CODES.has(e.code)
@@ -24,11 +25,18 @@ export function retryDelay(lastPollAfterMs?: number): number {
 /** 순번 조회 실패 뒤의 간격. 타임아웃은 이미 기다린 만큼 짧게 다시 묻는다. */
 export function pollRetryDelay(e: unknown, lastPollAfterMs?: number): number {
   const delay = retryDelay(lastPollAfterMs)
-  return e instanceof DOMException && e.name === 'TimeoutError' ? Math.min(delay, AFTER_TIMEOUT_MS) : delay
+  return isTimeout(e) ? Math.min(delay, AFTER_TIMEOUT_MS) : delay
 }
 
-/** 진입 실패를 자동으로 다시 시도할 때까지의 간격. 5xx·429·네트워크 오류가 아니거나 횟수를 다 쓰면 null */
+function isTimeout(e: unknown): boolean {
+  return e instanceof DOMException && e.name === 'TimeoutError'
+}
+
+/**
+ * 진입 실패를 자동으로 다시 시도할 때까지의 간격. 빨리 실패한 502·503·429·네트워크 오류만 다시 시도한다.
+ * 타임아웃과 504는 이미 오래 기다린 것이라 바로 안내한다. 대상이 아니거나 횟수를 다 쓰면 null
+ */
 export function enterRetryDelay(e: unknown, retried: number): number | null {
-  if (e instanceof ApiError && e.status < 500 && e.status !== 429) return null
+  if (isTimeout(e) || (e instanceof ApiError && !ENTER_RETRY_STATUSES.has(e.status))) return null
   return ENTER_RETRY_DELAYS_MS[retried] ?? null
 }

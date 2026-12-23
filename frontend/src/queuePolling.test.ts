@@ -48,17 +48,18 @@ describe('pollRetryDelay', () => {
 })
 
 describe('enterRetryDelay', () => {
-  it.each([
-    new ApiError(500, {}),
-    new ApiError(503, {}),
-    new ApiError(429, {}),
-    new TypeError('Failed to fetch'),
-    new DOMException('timed out', 'TimeoutError'),
-  ])('%s 는 간격을 늘리며 세 번 다시 시도한다', (e) => {
-    expect([0, 1, 2, 3].map((n) => enterRetryDelay(e, n))).toEqual([1000, 2000, 4000, null])
+  it.each([new ApiError(429, {}), new ApiError(502, {}), new ApiError(503, {}), new TypeError('Failed to fetch')])(
+    '%s 는 간격을 늘리며 세 번 다시 시도한다',
+    (e) => {
+      expect([0, 1, 2, 3].map((n) => enterRetryDelay(e, n))).toEqual([1000, 2000, 4000, null])
+    },
+  )
+
+  it.each([400, 401, 403, 404, 409, 500, 504])('%i 는 다시 시도하지 않는다', (status) => {
+    expect(enterRetryDelay(new ApiError(status, {}), 0)).toBeNull()
   })
 
-  it.each([400, 401, 403, 404, 409])('%i 는 다시 시도하지 않는다', (status) => {
-    expect(enterRetryDelay(new ApiError(status, {}), 0)).toBeNull()
+  it('타임아웃은 이미 오래 기다린 것이라 다시 시도하지 않는다', () => {
+    expect(enterRetryDelay(new DOMException('timed out', 'TimeoutError'), 0)).toBeNull()
   })
 })
