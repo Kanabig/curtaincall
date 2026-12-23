@@ -57,4 +57,5 @@ export function orderPanel(status: OrderStatus, sessionId: number | string, info
   }
 }
 
+export const LATE_PAY_NOTICE = '남은 시간이 짧아요. 승인되기 전에 점유 시간이 끝나고 다른 참가자가 좌석을 잡으면 환불돼요.'
 export const LATE_PANEL = { title: '결제를 시작할 수 없어요', desc: '좌석 점유 시간이 거의 남지 않았어요.\n좌석을 다시 골라 주세요.' }
