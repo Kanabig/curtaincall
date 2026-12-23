@@ -10,6 +10,7 @@ import { entryTokens } from '../entryToken'
 import { won } from '../format'
 import { holdStore } from '../holdStore'
 import { TEST_CARDS, checkoutStore, idempotency } from '../orderFlow'
+import { isTransient } from '../readPolicy'
 import { formatCountdown, remainingSeconds } from '../seatGrid'
 import { useSeats } from '../showInfo'
 import { seatLabel } from '../ticket'
@@ -17,6 +18,7 @@ import { isUrgent } from './holdTimer'
 import { currentRules, roundTitle } from './lobby'
 import { EXPIRED_PANEL_DESC, LATE_PANEL, PRACTICE_NOTE, PRACTICE_PATHS } from './orderMessages'
 
+const EXPIRY_RETRY_MS = 3000
 
 export default function PracticeCheckoutPage() {
   const { sessionId = '' } = useParams()
@@ -29,6 +31,8 @@ export default function PracticeCheckoutPage() {
   const [busy, setBusy] = useState(false)
   const [expired, setExpired] = useState(false)
   const [now, setNow] = useState(() => Date.now())
+  const [loadAttempt, setLoadAttempt] = useState(0)
+  const [expiryAttempt, setExpiryAttempt] = useState(0)
   const seats = useSeats(sessionId, hold?.seatIds ?? [])
 
   useEffect(() => {
@@ -67,13 +71,14 @@ export default function PracticeCheckoutPage() {
     return () => {
       stale = true
     }
-  }, [loading, user, hold, sessionId, navigate, tooLate])
+  }, [loading, user, hold, sessionId, navigate, tooLate, loadAttempt])
 
   // 주문을 만든 뒤 점유가 끝나면 주문을 다시 확인한다. 결제 전이면 만료 화면, 아니면 진행 화면으로 보낸다
   const orderId = order?.orderId
   useEffect(() => {
     if (!orderId || left > 0 || busy) return
     let stale = false
+    let retry: ReturnType<typeof setTimeout> | undefined
     api
       .order(orderId)
       .then((d) => {
@@ -82,11 +87,17 @@ export default function PracticeCheckoutPage() {
         if (d.status === 'PENDING_PAYMENT') setExpired(true)
         else navigate(PRACTICE_PATHS.order(orderId), { replace: true })
       })
-      .catch((e) => !stale && setError(errorMessage(e)))
+      .catch((e) => {
+        if (stale) return
+        setError(errorMessage(e))
+        // left는 0에 머물러 effect가 다시 돌지 않으니 직접 다시 확인한다
+        if (isTransient(e)) retry = setTimeout(() => setExpiryAttempt((n) => n + 1), EXPIRY_RETRY_MS)
+      })
     return () => {
       stale = true
+      clearTimeout(retry)
     }
-  }, [orderId, left, busy, navigate])
+  }, [orderId, left, busy, navigate, expiryAttempt])
 
   const pay = async () => {
     if (!order) return
@@ -148,6 +159,7 @@ export default function PracticeCheckoutPage() {
         <span className={`pill ${isUrgent(left, currentRules().holdSeconds) ? 'pill-danger' : ''}`} role="timer" aria-label="좌석 점유 남은 시간">좌석 점유 {formatCountdown(left)}</span>
       </div>
       {error && <p role="alert" className="error">{error}</p>}
+      {error && !order && <Button onClick={() => { setError(null); setLoadAttempt(loadAttempt + 1) }}>다시 시도</Button>}
       <div className="checkout-body">
         <div className="checkout-main">
           <section className="card show-card">
