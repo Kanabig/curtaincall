@@ -16,7 +16,7 @@ import { useSeats } from '../showInfo'
 import { seatLabel } from '../ticket'
 import { isUrgent } from './holdTimer'
 import { currentRules, roundTitle } from './lobby'
-import { EXPIRED_PANEL_DESC, LATE_PANEL, PRACTICE_NOTE, PRACTICE_PATHS } from './orderMessages'
+import { EXPIRED_PANEL_DESC, LATE_PANEL, LATE_PAY_NOTICE, PRACTICE_NOTE, PRACTICE_PATHS } from './orderMessages'
 
 const EXPIRY_RETRY_MS = 3000
 
@@ -202,6 +202,7 @@ export default function PracticeCheckoutPage() {
             <span>합계</span>
             <strong>{order ? won(order.amount) : '-'}</strong>
           </div>
+          {!tooLate && isUrgent(left, currentRules().holdSeconds) && <p className="banner banner-warn" role="status">{LATE_PAY_NOTICE}</p>}
           <Button variant="primary" disabled={!payable} onClick={() => void pay()}>결제하기</Button>
           {!order && !error && <p className="hint" role="status">주문을 만드는 중</p>}
           <p className="hint pay-note">{PRACTICE_NOTE} 좌석 점유 시간이 끝나면 좌석이 풀려요.</p>

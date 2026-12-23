@@ -77,7 +77,7 @@ export function suggestions(r: MyResult): string[] {
   if (r.holdConflicts > 0) {
     out.push(`다른 참가자가 먼저 잡은 좌석이 ${r.holdConflicts}번 있었어요. 인기 구역 말고 후보를 여러 곳 두면 덜 부딪혀요.`)
   }
-  if (r.outcome === 'REFUNDED') out.push('결제 중에 좌석이 풀렸어요. 점유 시간 안에 결제를 시작해야 해요.')
+  if (r.outcome === 'REFUNDED') out.push('시간 안에 결제를 시작해도 승인 전에 점유가 끝나면 좌석을 놓칠 수 있어요. 남은 시간이 넉넉할 때 결제해 보세요.')
   const seat = stages(r)[1].ms
   if (seat != null && r.outcome === 'CONFIRMED') out.push(`좌석 선택에 걸린 시간은 ${formatMs(seat)}이에요. 입장하자마자 원하는 구역을 정해 두면 줄일 수 있어요.`)
   if (r.firstHoldAt == null && r.admittedAt != null) out.push('입장했지만 좌석을 잡지 못했어요. 시도 횟수를 늘리고 빠르게 다음 좌석을 눌러 보세요.')
