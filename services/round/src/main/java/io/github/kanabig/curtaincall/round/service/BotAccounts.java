@@ -10,6 +10,7 @@ import java.time.Instant;
 import java.util.HexFormat;
 import java.util.Map;
 import java.util.OptionalLong;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.locks.ReentrantLock;
 import javax.crypto.Mac;
@@ -40,6 +41,8 @@ public class BotAccounts {
      * 봇마다 따로 잠근다. compute 안에서 로그인하면 JDK 21에서 가상 스레드가 캐리어를 붙들고 기다려, 캐리어 수(CPU 수)만큼의 봇이 동시에 준비되면 응답을 처리할 스레드가 없어 멈춘다.
      */
     private final Map<Integer, ReentrantLock> locks = new ConcurrentHashMap<>();
+    /** user_id를 아직 남기지 못한 봇. 캐시한 토큰을 다시 쓸 때 기록을 다시 시도한다. */
+    private final Set<Integer> unrecorded = ConcurrentHashMap.newKeySet();
 
     public BotAccounts(GatewayClient gateway, RoundProperties properties, Clock clock, ResultRepository results) {
         this.gateway = gateway;
@@ -59,14 +62,14 @@ public class BotAccounts {
     public String tokenFor(int n) {
         Account cached = accounts.get(n);
         if (cached != null && cached.usable(clock.instant())) {
-            return cached.token();
+            return reuse(n, cached);
         }
         ReentrantLock lock = locks.computeIfAbsent(n, k -> new ReentrantLock());
         lock.lock();
         try {
             Account old = accounts.get(n);
             if (old != null && old.usable(clock.instant())) {
-                return old.token();
+                return reuse(n, old);
             }
             Account fresh = prepare(n);
             if (fresh == null) {
@@ -79,6 +82,13 @@ public class BotAccounts {
         } finally {
             lock.unlock();
         }
+    }
+
+    private String reuse(int n, Account account) {
+        if (unrecorded.contains(n)) {
+            rememberBot(n, account.token());
+        }
+        return account.token();
     }
 
     /** 1번부터 {@code upTo}번까지 토큰이 준비된 봇 수. */
@@ -103,7 +113,9 @@ public class BotAccounts {
         }
         try {
             results.recordBot(userId.getAsLong(), n);
+            unrecorded.remove(n);
         } catch (RuntimeException e) {
+            unrecorded.add(n);
             log.warn("봇 {} 기록 실패 {}", n, e.toString());
         }
     }
