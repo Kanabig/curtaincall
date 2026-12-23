@@ -9,7 +9,9 @@ import io.github.kanabig.curtaincall.reservation.error.ReservationErrorCode;
 import io.github.kanabig.curtaincall.reservation.repository.SeatHoldRepository;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
+import java.time.Clock;
 import java.util.List;
+import java.util.Optional;
 import java.util.concurrent.TimeUnit;
 import org.springframework.stereotype.Service;
 
@@ -23,6 +25,7 @@ public class SeatHoldService {
     private final MeterRegistry meterRegistry;
     private final HoldStatsRecorder statsRecorder;
     private final DeadlockRetry deadlockRetry;
+    private final Clock clock = Clock.systemUTC();
 
     public SeatHoldService(
             SeatHoldStrategy strategy,
@@ -49,6 +52,12 @@ public class SeatHoldService {
             result = "success";
             return hold;
         } catch (BusinessException e) {
+            Optional<SeatHold> same = sameHold(e, sessionId, userId, seatIds);
+            if (same.isPresent()) {
+                // 처음 요청에서 이미 센 점유다
+                result = null;
+                return same.get();
+            }
             // 판매 중이 아닌 회차의 요청은 점유 시도로 세지 않는다
             result = e.errorCode() == ReservationErrorCode.SESSION_NOT_ON_SALE ? null : resultOf(e);
             throw e;
@@ -63,6 +72,18 @@ public class SeatHoldService {
                         .record(System.nanoTime() - start, TimeUnit.NANOSECONDS);
             }
         }
+    }
+
+    /**
+     * 같은 좌석을 다시 요청하면 내 점유에 걸려 실패한다. 그 점유를 그대로 돌려줘 응답 유실 뒤의 재시도를 받는다. 비관적 락 전략은 한도를 좌석보다 먼저 보므로 한도 초과도
+     * 대상이다.
+     */
+    private Optional<SeatHold> sameHold(BusinessException e, long sessionId, long userId, List<Long> seatIds) {
+        if (e.errorCode() != ReservationErrorCode.SEAT_ALREADY_HELD
+                && e.errorCode() != ReservationErrorCode.PURCHASE_LIMIT_EXCEEDED) {
+            return Optional.empty();
+        }
+        return repository.findSameHold(sessionId, userId, seatIds, clock.instant());
     }
 
     /** 본인 점유만 풀 수 있다. 결제가 진행 중이면 409, 없거나, 이미 확정·만료되어 넘어갔거나, 남의 점유면 같은 404다. */
