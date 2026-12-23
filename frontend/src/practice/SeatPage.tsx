@@ -9,8 +9,10 @@ import { Button } from '../components/ui'
 import { entryTokens } from '../entryToken'
 import { won } from '../format'
 import { holdStore } from '../holdStore'
+import { STALE_AFTER_FAILURES, STALE_NOTICE, isTransient } from '../readPolicy'
 import { acceptStatus, buildLayout, exhaustion, formatCountdown, remainingSeconds, stateOf, toSets, toggleSeat } from '../seatGrid'
 import { floorsOf, needsSectionPicker, quotaLeft, rebase, sectionsOf, seatLabel, summarize } from '../seatSections'
+import { loadSeatMap } from '../showInfo'
 import { RELEASED_TITLE } from './releaseView'
 import { isUrgent } from './holdTimer'
 import { currentRules, roundTitle, sessionScale } from './lobby'
@@ -52,6 +54,10 @@ export default function PracticeSeatPage() {
   const navigate = useNavigate()
   const fromRelease = Boolean((useLocation().state as { released?: boolean } | null)?.released)
   const [seats, setSeats] = useState<SeatInfo[] | null>(null)
+  const [mapError, setMapError] = useState<string | null>(null)
+  const [mapAttempt, setMapAttempt] = useState(0)
+  const statusFailures = useRef(0)
+  const [stale, setStale] = useState(false)
   const [status, setStatus] = useState<SeatStatus | null>(null)
   const statusRef = useRef<SeatStatus | null>(null)
   const [selected, setSelected] = useState<number[]>([])
@@ -96,22 +102,30 @@ export default function PracticeSeatPage() {
   }, [sessionId, backToQueue])
 
   useEffect(() => {
-    let stale = false
-    api
-      .seatMap(sessionId)
-      .then((s) => !stale && setSeats(s))
-      .catch((e) => !stale && setMessage(errorMessage(e)))
+    let cancelled = false
+    loadSeatMap(sessionId)
+      .then((s) => !cancelled && setSeats(s))
+      .catch((e) => !cancelled && setMapError(errorMessage(e)))
+    return () => {
+      cancelled = true
+    }
+  }, [sessionId, mapAttempt])
+
+  useEffect(() => {
+    let cancelled = false
     loadBooked(sessionId)
-      .then((n) => !stale && setBooked(n))
+      .then((n) => !cancelled && setBooked(n))
       .catch(() => undefined)
     return () => {
-      stale = true
+      cancelled = true
     }
   }, [sessionId])
 
   const refreshStatus = useCallback(async () => {
     try {
       const next = await api.seatStatus(sessionId)
+      statusFailures.current = 0
+      setStale(false)
       if (!acceptStatus(statusRef.current, next)) return
       statusRef.current = next
       setStatus(next)
@@ -123,8 +137,9 @@ export default function PracticeSeatPage() {
         setLostIds(lost)
       }
     } catch (e) {
-      if (e instanceof ApiError && e.status < 500) setMessage(errorMessage(e))
-      // 5xx·네트워크 오류는 다음 주기에 다시 가져온다
+      if (!isTransient(e)) setMessage(errorMessage(e))
+      // 일시 오류는 다음 주기에 다시 가져오고, 이어지면 낡은 현황이라고 알린다
+      if (++statusFailures.current >= STALE_AFTER_FAILURES) setStale(true)
     }
   }, [sessionId, chooseSeats])
 
@@ -264,7 +279,15 @@ export default function PracticeSeatPage() {
   const back = '/round'
   const entryLeft = remainingSeconds(entryTokens.get(sessionId)?.expiresAt ?? 0, now)
 
-  if (!seats) return message ? <p role="alert" className="error">{message}</p> : <p>좌석 배치를 불러오는 중</p>
+  if (!seats) {
+    if (!mapError) return <p>좌석 배치를 불러오는 중</p>
+    return (
+      <div role="alert">
+        <p className="error">{mapError}</p>
+        <Button onClick={() => { setMapError(null); setMapAttempt(mapAttempt + 1) }}>다시 시도</Button>
+      </div>
+    )
+  }
   if (sections.length === 0) return <p>이 회차의 좌석 배치가 아직 없어요.</p>
 
   const chosen = selected.map((id) => bySeat.get(id)).filter((s): s is SeatInfo => Boolean(s))
@@ -297,6 +320,7 @@ export default function PracticeSeatPage() {
 
       <div className="seat-layout">
         <section className="seat-main" aria-label={active ? `${active.floor}층 ${active.section}구역 좌석` : '좌석'}>
+          {stale && <p role="status" className="banner banner-warn">{STALE_NOTICE}</p>}
           {active && layout ? (
             <>
               {fromRelease && !hold && !exhausted && !over && lostIds.length === 0 && (

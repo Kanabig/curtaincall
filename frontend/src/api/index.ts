@@ -1,4 +1,5 @@
 import { ENTER_TIMEOUT_MS, QUEUE_TIMEOUT_MS } from '../queuePolling'
+import { READ_TIMEOUT_MS, SEAT_MAP_TIMEOUT_MS } from '../readPolicy'
 import { request, tokenStore } from './client'
 import type {
   LobbyResponse,
@@ -30,8 +31,8 @@ export const api = {
     request<void>(`/queue/sessions/${sessionId}/entries/me`, { method: 'DELETE', auth: true }),
 
   // 배치는 회차가 판매되는 동안 바뀌지 않는다. ETag는 브라우저 HTTP 캐시가 처리한다
-  seatMap: (sessionId: string) => request<SeatInfo[]>(`/sessions/${sessionId}/seat-map`),
-  seatStatus: (sessionId: string) => request<SeatStatus>(`/sessions/${sessionId}/seat-status`, { auth: true }),
+  seatMap: (sessionId: string) => request<SeatInfo[]>(`/sessions/${sessionId}/seat-map`, { timeoutMs: SEAT_MAP_TIMEOUT_MS }),
+  seatStatus: (sessionId: string) => request<SeatStatus>(`/sessions/${sessionId}/seat-status`, { auth: true, timeoutMs: READ_TIMEOUT_MS }),
   hold: (sessionId: string, seatIds: number[], entryToken: string) =>
     request<Hold>(`/sessions/${sessionId}/holds`, {
       method: 'POST',
@@ -55,11 +56,11 @@ export const api = {
       auth: true,
       headers: { 'X-Entry-Token': entryToken, 'Idempotency-Key': idempotencyKey },
     }),
-  order: (orderId: string) => request<OrderDetail>(`/orders/${orderId}`, { auth: true }),
+  order: (orderId: string) => request<OrderDetail>(`/orders/${orderId}`, { auth: true, timeoutMs: READ_TIMEOUT_MS }),
   reservations: (page: number, status?: ReservationStatus, size = 20) => {
     const p = new URLSearchParams({ page: String(page), size: String(size) })
     if (status) p.set('status', status)
-    return request<ReservationPage>(`/reservations?${p}`, { auth: true })
+    return request<ReservationPage>(`/reservations?${p}`, { auth: true, timeoutMs: READ_TIMEOUT_MS })
   },
   /** 게스트 발급(USR-5). 닉네임만 받아 토큰을 저장한다 */
   async guest(nickname: string) {
@@ -67,7 +68,7 @@ export const api = {
     tokenStore.set({ accessToken: t.accessToken, refreshToken: t.refreshToken })
   },
   rounds: {
-    list: () => request<RoundList>('/rounds'),
+    list: () => request<RoundList>('/rounds', { timeoutMs: READ_TIMEOUT_MS }),
     myResult: (roundId: number) => request<MyResult>(`/rounds/${roundId}/results/me`, { auth: true }),
     summary: (roundId: number) => request<RoundSummary>(`/rounds/${roundId}/summary`, { auth: true }),
   },
@@ -86,5 +87,5 @@ export const api = {
       }
     }
   },
-  me: () => request<UserInfo>('/users/me', { auth: true }),
+  me: () => request<UserInfo>('/users/me', { auth: true, timeoutMs: READ_TIMEOUT_MS }),
 }

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { api } from './api'
 import type { SeatInfo } from './api/types'
+import { withRetry } from './readPolicy'
 
 // 좌석 배치는 예매 화면 여러 곳이 같이 쓴다. 같은 요청은 한 번만 보내고, 실패한 요청은 캐시에서 뺀다.
 const cache = new Map<string, Promise<unknown>>()
@@ -17,7 +18,10 @@ function once<T>(key: string, load: () => Promise<T>): Promise<T> {
   return p
 }
 
-export const loadSeatMap = (sessionId: number | string) => once<SeatInfo[]>(`seats:${sessionId}`, () => api.seatMap(String(sessionId)))
+const SEAT_MAP_RETRY_MS = [1000]
+
+export const loadSeatMap = (sessionId: number | string) =>
+  once<SeatInfo[]>(`seats:${sessionId}`, () => withRetry(() => api.seatMap(String(sessionId)), SEAT_MAP_RETRY_MS))
 
 /** 회차의 좌석 배치에서 주어진 좌석만 고른다 */
 export function useSeats(sessionId: number | string | undefined, seatIds: number[]): SeatInfo[] | null {

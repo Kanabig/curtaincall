@@ -1,10 +1,7 @@
-import { ApiError } from './api/client'
 import type { UserInfo } from './api/types'
+import { isTransient } from './readPolicy'
 
 export const RETRY_MS = 3000
-
-// 429·5xx·네트워크 오류. 로그아웃으로 보지 않고 다시 받는다
-const isTransient = (e: unknown) => !(e instanceof ApiError) || e.status === 429 || e.status >= 500
 
 export interface UserSyncDeps {
   hasToken: () => boolean
@@ -38,6 +35,7 @@ export function watchUser(d: UserSyncDeps): () => void {
       })
       .catch((e) => {
         if (stopped || mine !== gen) return
+        // 일시 오류는 로그아웃으로 보지 않는다
         if (isTransient(e) && d.hasToken()) {
           // 불러오는 중으로 두고 다시 시도한다
           clearTimeout(retry)
