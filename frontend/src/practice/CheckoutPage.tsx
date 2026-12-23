@@ -9,6 +9,7 @@ import { Button } from '../components/ui'
 import { entryTokens } from '../entryToken'
 import { won } from '../format'
 import { holdStore } from '../holdStore'
+import { sendAgain, startPaymentChecked } from '../postPolicy'
 import { TEST_CARDS, checkoutStore, idempotency } from '../orderFlow'
 import { isTransient } from '../readPolicy'
 import { formatCountdown, remainingSeconds } from '../seatGrid'
@@ -55,7 +56,7 @@ export default function PracticeCheckoutPage() {
       let orderId = checkoutStore.get(hold.holdId)
       if (!orderId) {
         if (!entry) throw new ApiError(403, { code: 'ENTRY_TOKEN_INVALID' })
-        const created = await api.createOrder(hold.holdId, entry.token, idempotency.keyFor(`order:${hold.holdId}`))
+        const created = await sendAgain(() => api.createOrder(hold.holdId, entry.token, idempotency.keyFor(`order:${hold.holdId}`)))
         orderId = created.orderId
         checkoutStore.set(hold.holdId, orderId)
       }
@@ -106,7 +107,10 @@ export default function PracticeCheckoutPage() {
     setBusy(true)
     setError(null)
     try {
-      await api.startPayment(order.orderId, token, entry.token, idempotency.keyFor(`pay:${order.orderId}`))
+      await startPaymentChecked(
+        () => api.startPayment(order.orderId, token, entry.token, idempotency.keyFor(`pay:${order.orderId}`)),
+        async () => (await api.order(order.orderId)).status,
+      )
       navigate(PRACTICE_PATHS.order(order.orderId))
     } catch (e) {
       // 이미 시작된 결제(ORDER_NOT_PAYABLE)는 진행 화면에서 상태를 이어서 본다

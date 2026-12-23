@@ -47,6 +47,7 @@ const MESSAGES: Record<string, string> = {
   RESERVATION_NOT_FOUND: '예매를 찾을 수 없습니다.',
   SESSION_SCHEDULE_UNKNOWN: '회차 일정을 확인할 수 없어 지금은 취소할 수 없습니다. 잠시 후 다시 시도해 주세요.',
   LOCK_CONTENTION: '요청이 몰려 처리하지 못했습니다. 잠시 후 다시 시도해 주세요.',
+  UPSTREAM_TIMEOUT: '응답이 늦어지고 있어요. 잠시 후 다시 시도해 주세요.',
   UPSTREAM_UNAVAILABLE: '서비스에 잠시 연결할 수 없습니다. 잠시 후 다시 시도해 주세요.',
   AUTH_UNAVAILABLE: '로그인 확인이 잠시 안 됩니다. 잠시 후 다시 시도해 주세요.',
   INTERNAL_ERROR: '서버 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.',
@@ -105,7 +106,7 @@ interface Options {
   body?: unknown
   auth?: boolean
   headers?: Record<string, string>
-  /** 응답이 없으면 끊는다. 결과를 모르면 곤란한 POST(점유·주문·결제)에는 걸지 않는다 */
+  /** 응답이 없으면 끊는다. 결과를 모르게 되는 POST에 걸 때는 다시 확인하는 처리를 함께 둔다(postPolicy) */
   timeoutMs?: number
 }
 

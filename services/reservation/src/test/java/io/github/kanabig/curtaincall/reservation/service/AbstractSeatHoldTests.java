@@ -441,4 +441,64 @@ abstract class AbstractSeatHoldTests extends InventoryIntegrationTest {
     private int held() {
         return jdbc.queryForObject("SELECT COUNT(*) FROM seat_inventory WHERE status = 'HELD'", Integer.class);
     }
+
+    @Test
+    @DisplayName("[RSV-2] 같은 좌석을 다시 요청하면 기존 점유를 돌려주고, 일부만 겹치거나 남의 점유면 거절한다")
+    void sameSeatsReturnExistingHold() {
+        seed(SESSION, 20);
+        SeatHold first = service.hold(SESSION, 100, List.of(1L, 2L, 3L, 4L));
+
+        SeatHold again = service.hold(SESSION, 100, List.of(4L, 3L, 2L, 1L));
+
+        assertThat(again.holdId()).isEqualTo(first.holdId());
+        assertThat(again.seatIds()).isEqualTo(first.seatIds());
+        assertConflict(100, List.of(1L, 2L));
+        assertConflict(200, List.of(1L, 2L, 3L, 4L));
+    }
+
+    @Test
+    @DisplayName("[RSV-2] 결제가 시작된 점유와 만료된 점유는 기존 것을 돌려주지 않는다")
+    void payingOrExpiredHoldIsNotReturned() {
+        seed(SESSION, 20);
+        SeatHold paying = service.hold(SESSION, 100, List.of(1L));
+        jdbc.update("UPDATE seat_inventory SET pay_locked = TRUE WHERE hold_id = ?", paying.holdId());
+        assertConflict(100, List.of(1L));
+
+        SeatHold expired = service.hold(SESSION, 100, List.of(2L));
+        jdbc.update(
+                "UPDATE seat_inventory SET expires_at = NOW(6) - INTERVAL 1 SECOND WHERE hold_id = ?",
+                expired.holdId());
+        assertThat(service.hold(SESSION, 100, List.of(2L)).holdId()).isNotEqualTo(expired.holdId());
+    }
+
+    @RepeatedTest(REPEAT)
+    @DisplayName("[RSV-2] 같은 요청이 동시에 겹쳐도 모두 같은 점유를 받는다")
+    void concurrentSameRequest() throws Exception {
+        seed(SESSION, 20);
+        CountDownLatch start = new CountDownLatch(1);
+        try (ExecutorService executor = Executors.newFixedThreadPool(4)) {
+            List<Callable<String>> calls = Collections.nCopies(4, () -> {
+                start.await();
+                return service.hold(SESSION, 100, List.of(1L, 2L)).holdId();
+            });
+            List<Future<String>> results = calls.stream().map(executor::submit).toList();
+            start.countDown();
+
+            List<String> holdIds = new ArrayList<>();
+            for (Future<String> result : results) {
+                holdIds.add(result.get());
+            }
+            assertThat(holdIds).containsOnly(holdIds.getFirst());
+        }
+    }
+
+    private void assertConflict(long userId, List<Long> seatIds) {
+        assertThatThrownBy(() -> service.hold(SESSION, userId, seatIds))
+                .isInstanceOfSatisfying(
+                        BusinessException.class,
+                        e -> assertThat(e.errorCode())
+                                .isIn(
+                                        ReservationErrorCode.SEAT_ALREADY_HELD,
+                                        ReservationErrorCode.PURCHASE_LIMIT_EXCEEDED));
+    }
 }

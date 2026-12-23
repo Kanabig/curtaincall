@@ -1,4 +1,5 @@
 import { ENTER_TIMEOUT_MS, QUEUE_TIMEOUT_MS } from '../queuePolling'
+import { POST_TIMEOUT_MS } from '../postPolicy'
 import { READ_TIMEOUT_MS, SEAT_MAP_TIMEOUT_MS } from '../readPolicy'
 import { request, tokenStore } from './client'
 import type {
@@ -39,6 +40,7 @@ export const api = {
       body: { seatIds },
       auth: true,
       headers: { 'X-Entry-Token': entryToken },
+      timeoutMs: POST_TIMEOUT_MS,
     }),
   releaseHold: (holdId: string) => request<void>(`/holds/${holdId}`, { method: 'DELETE', auth: true }),
 
@@ -48,6 +50,7 @@ export const api = {
       body: { holdId },
       auth: true,
       headers: { 'X-Entry-Token': entryToken, 'Idempotency-Key': idempotencyKey },
+      timeoutMs: POST_TIMEOUT_MS,
     }),
   startPayment: (orderId: string, cardToken: string, entryToken: string, idempotencyKey: string) =>
     request<{ status: string }>(`/orders/${orderId}/payment`, {
@@ -55,6 +58,7 @@ export const api = {
       body: { method: 'CARD', cardToken },
       auth: true,
       headers: { 'X-Entry-Token': entryToken, 'Idempotency-Key': idempotencyKey },
+      timeoutMs: POST_TIMEOUT_MS,
     }),
   order: (orderId: string) => request<OrderDetail>(`/orders/${orderId}`, { auth: true, timeoutMs: READ_TIMEOUT_MS }),
   reservations: (page: number, status?: ReservationStatus, size = 20) => {
