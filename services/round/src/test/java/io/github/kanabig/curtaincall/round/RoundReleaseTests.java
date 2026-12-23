@@ -8,6 +8,7 @@ import java.io.IOException;
 import java.time.Duration;
 import java.time.Instant;
 import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -66,6 +67,13 @@ class RoundReleaseTests {
 
     @Autowired
     JdbcTemplate jdbc;
+
+    @AfterEach
+    void removeParticipants() {
+        // DB 컨테이너를 같이 쓴다. 참가자가 남으면 다음 클래스의 엔진이 준비 전에 라운드를 만든다
+        jdbc.update("DELETE FROM lobby_participant");
+        jdbc.update("DELETE FROM round");
+    }
 
     @Test
     @DisplayName("취소표 구간에 취소로 풀린 좌석에 매진 대기 봇이 입장해 점유하고, 초과 판매가 없으며, 시작 일시가 취소 기한을 넘지 않는다")
