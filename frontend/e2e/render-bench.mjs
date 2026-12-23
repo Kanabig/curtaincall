@@ -40,7 +40,7 @@ for (let run = 0; run < RUNS; run++) {
   const page = await ctx.newPage()
   await page.goto(`${BASE_URL}/sessions/${SESSION}/seats`)
   await page.getByLabel('좌석 배치도').waitFor()
-  // 상태 폴링(2초)이 두 번 더 지나 재그리기가 일어나도록 둔다
+  // 상태 폴링(1초)이 두 번 넘게 지나 재그리기가 일어나도록 둔다
   await page.waitForTimeout(4500)
   draws.push(...(await page.evaluate(() => performance.getEntriesByName('seat-draw').map((e) => e.duration))))
 
