@@ -104,6 +104,8 @@ interface Options {
   body?: unknown
   auth?: boolean
   headers?: Record<string, string>
+  /** 응답이 없으면 끊는다. 결과를 모르면 곤란한 POST(점유·주문·결제)에는 걸지 않는다 */
+  timeoutMs?: number
 }
 
 // 동시에 여러 요청이 401을 받아도 refresh는 한 번만 보낸다(refresh token은 한 번 쓰면 폐기된다).
@@ -111,6 +113,8 @@ interface Options {
 // 이미 바뀌었으면 refresh를 보내지 않고 저장된 토큰으로 재시도한다. 실패하면 이긴 탭이 새 토큰을 저장할 시간을
 // 두고(서버는 회전 직후 유예 안의 재사용을 먼저 401로 돌려줄 수 있다) 저장값을 다시 확인해, 바뀌었으면 지우지 않는다.
 const RECHECK_DELAY_MS = 500
+// gateway의 응답 타임아웃(5s)보다 길다. 서버가 늦는 것은 504로 받고, 여기서는 연결이 끊긴 경우만 끊는다
+export const REFRESH_TIMEOUT_MS = 8000
 let refreshing: Promise<boolean> | null = null
 
 function refreshTokens(sent: Tokens | null): Promise<boolean> {
@@ -122,6 +126,7 @@ function refreshTokens(sent: Tokens | null): Promise<boolean> {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ refreshToken: current.refreshToken }),
+      signal: AbortSignal.timeout(REFRESH_TIMEOUT_MS),
     })
     if (!res.ok) {
       await new Promise((resolve) => setTimeout(resolve, RECHECK_DELAY_MS))
@@ -153,6 +158,7 @@ export async function request<T>(path: string, opts: Options = {}): Promise<T> {
       method: opts.method ?? 'GET',
       headers,
       body: opts.body === undefined ? undefined : JSON.stringify(opts.body),
+      signal: opts.timeoutMs === undefined ? undefined : AbortSignal.timeout(opts.timeoutMs),
     })
   }
   let res = await send()

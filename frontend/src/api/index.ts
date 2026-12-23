@@ -1,3 +1,4 @@
+import { ENTER_TIMEOUT_MS, QUEUE_TIMEOUT_MS } from '../queuePolling'
 import { request, tokenStore } from './client'
 import type {
   LobbyResponse,
@@ -22,9 +23,9 @@ export const api = {
 
 
   enterQueue: (sessionId: string) =>
-    request<QueueEntry>(`/queue/sessions/${sessionId}/entries`, { method: 'POST', auth: true }),
+    request<QueueEntry>(`/queue/sessions/${sessionId}/entries`, { method: 'POST', auth: true, timeoutMs: ENTER_TIMEOUT_MS }),
   queueStatus: (sessionId: string) =>
-    request<QueueEntry>(`/queue/sessions/${sessionId}/entries/me`, { auth: true }),
+    request<QueueEntry>(`/queue/sessions/${sessionId}/entries/me`, { auth: true, timeoutMs: QUEUE_TIMEOUT_MS }),
   leaveQueue: (sessionId: string) =>
     request<void>(`/queue/sessions/${sessionId}/entries/me`, { method: 'DELETE', auth: true }),
 
