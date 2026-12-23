@@ -100,6 +100,69 @@ abstract class AbstractOrderPaySeatLimitTests extends OrderIntegrationTest {
         assertThat(seatsWithStatus("AVAILABLE")).isEqualTo(20);
     }
 
+    @Autowired
+    SeatHoldService holdService;
+
+    @Test
+    @DisplayName("[RSV-2] 결제가 진행 중인 점유는 만료됐어도 해제를 거절하고, 승인되면 확정된다")
+    void payingHoldCannotBeReleased() {
+        String orderId = orderInPayment(USER, 1L, 2L);
+        String holdId = holdIdOf(orderId);
+        expireHold(holdId, Instant.now().minusSeconds(1));
+
+        assertThatThrownBy(() -> holdService.release(holdId, USER))
+                .isInstanceOfSatisfying(
+                        BusinessException.class,
+                        e -> assertThat(e.errorCode()).isEqualTo(ReservationErrorCode.HOLD_PAYMENT_IN_PROGRESS));
+        assertThatThrownBy(() -> holdService.release(holdId, USER + 1))
+                .isInstanceOfSatisfying(
+                        BusinessException.class,
+                        e -> assertThat(e.errorCode()).isEqualTo(ReservationErrorCode.HOLD_NOT_FOUND));
+
+        approved(orderId);
+        assertThat(status(orderId)).isEqualTo("CONFIRMED");
+        assertThat(seatsWithStatus("SOLD")).isEqualTo(2);
+    }
+
+    @Test
+    @DisplayName("[RSV-2] 결제 시작과 해제가 겹치면 하나만 성공하고, 결제가 시작됐으면 확정된다")
+    void releaseRacingPayment() throws Exception {
+        for (long seat = 1; seat <= 10; seat++) {
+            String holdId = hold(USER + seat, seat).holdId();
+            String orderId = orderService
+                    .createOrder(USER + seat, SESSION, key(), holdId)
+                    .orderId();
+            long user = USER + seat;
+            CountDownLatch start = new CountDownLatch(1);
+            try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
+                Future<Boolean> paid = executor.submit(() -> {
+                    start.await();
+                    return succeeds(() -> orderService.startPayment(user, SESSION, orderId, key(), "tok-ok"));
+                });
+                Future<Boolean> released = executor.submit(() -> {
+                    start.await();
+                    return succeeds(() -> holdService.release(holdId, user));
+                });
+                start.countDown();
+
+                assertThat(paid.get()).isNotEqualTo(released.get());
+                if (paid.get()) {
+                    approved(orderId);
+                    assertThat(status(orderId)).isEqualTo("CONFIRMED");
+                }
+            }
+        }
+    }
+
+    private static boolean succeeds(Runnable action) {
+        try {
+            action.run();
+            return true;
+        } catch (BusinessException e) {
+            return false;
+        }
+    }
+
     private int payLockedCount() {
         return jdbc.queryForObject("SELECT COUNT(*) FROM seat_inventory WHERE pay_locked", Integer.class);
     }

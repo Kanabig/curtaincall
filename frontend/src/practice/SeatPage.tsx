@@ -15,6 +15,8 @@ import { RELEASED_TITLE } from './releaseView'
 import { isUrgent } from './holdTimer'
 import { currentRules, roundTitle, sessionScale } from './lobby'
 import { queuePath, resultPath } from './paths'
+import { checkoutStore } from '../orderFlow'
+import { releaseFailure } from './releaseHold'
 import {
   EXPIRED_DESC,
   EXPIRED_TITLE,
@@ -248,14 +250,19 @@ export default function PracticeSeatPage() {
   const release = async () => {
     if (!hold) return
     setBusy(true)
+    let keepHold = false
     try {
       await api.releaseHold(hold.holdId)
     } catch (e) {
-      // 이미 만료·해제된 점유(404)는 풀린 것과 같다
-      if (!(e instanceof ApiError && e.code === 'HOLD_NOT_FOUND')) setMessage(errorMessage(e))
+      const failure = releaseFailure(e, checkoutStore.get(hold.holdId))
+      keepHold = failure.keepHold
+      if (failure.showError) setMessage(errorMessage(e))
+      if (failure.to) navigate(failure.to)
     } finally {
-      holdStore.set(sessionId, null)
-      setHold(null)
+      if (!keepHold) {
+        holdStore.set(sessionId, null)
+        setHold(null)
+      }
       setBusy(false)
       void refreshStatus()
     }

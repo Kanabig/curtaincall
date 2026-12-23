@@ -11,6 +11,7 @@ public enum ReservationErrorCode implements ErrorCode {
     HOLD_NOT_FOUND(HttpStatus.NOT_FOUND, "점유를 찾을 수 없음"),
     HOLD_EXPIRED(HttpStatus.CONFLICT, "만료된 점유"),
     HOLD_EXPIRING(HttpStatus.CONFLICT, "점유 만료까지 남은 시간이 짧아 결제를 시작할 수 없음"),
+    HOLD_PAYMENT_IN_PROGRESS(HttpStatus.CONFLICT, "결제가 진행 중인 점유는 해제할 수 없음"),
     ORDER_NOT_FOUND(HttpStatus.NOT_FOUND, "주문을 찾을 수 없음"),
     ORDER_ALREADY_EXISTS(HttpStatus.CONFLICT, "이미 주문이 만들어진 점유"),
     ORDER_NOT_PAYABLE(HttpStatus.CONFLICT, "결제를 시작할 수 없는 주문 상태"),

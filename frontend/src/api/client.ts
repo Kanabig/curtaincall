@@ -39,6 +39,7 @@ const MESSAGES: Record<string, string> = {
   HOLD_NOT_FOUND: '점유가 이미 해제되었습니다.',
   ENTRY_TOKEN_INVALID: '입장 시간이 만료되었습니다. 대기열에 다시 진입해 주세요.',
   HOLD_EXPIRED: '점유 시간이 끝났습니다. 좌석을 다시 선택해 주세요.',
+  HOLD_PAYMENT_IN_PROGRESS: '결제가 진행 중이에요. 점유는 해제되지 않았습니다.',
   HOLD_EXPIRING: '점유 만료가 임박해 결제를 시작할 수 없습니다. 좌석을 다시 선택해 주세요.',
   ORDER_NOT_PAYABLE: '결제할 수 없는 주문입니다.',
   ORDER_ALREADY_EXISTS: '이미 주문이 만들어진 좌석입니다.',

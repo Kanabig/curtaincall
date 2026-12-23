@@ -138,13 +138,24 @@ public class SeatHoldRepository {
                 args.toArray());
     }
 
-    /** 본인의 점유를 푼다. 확정됐거나, 만료되어 다른 사람이 가져갔으면 0. */
+    /** 본인의 점유를 푼다. 확정됐거나, 만료되어 다른 사람이 가져갔거나, 결제가 진행 중이면 0. */
     public int release(String holdId, long userId) {
         return jdbc.update(
                 "UPDATE seat_inventory SET status = 'AVAILABLE', hold_id = NULL, holder_id = NULL, expires_at = NULL,"
-                        + " pay_locked = FALSE, version = version + 1 WHERE hold_id = ? AND holder_id = ? AND status = 'HELD'",
+                        + " pay_locked = FALSE, version = version + 1 WHERE hold_id = ? AND holder_id = ? AND status = 'HELD' AND NOT pay_locked",
                 holdId,
                 userId);
+    }
+
+    /** 해제가 0건일 때 결제 진행 중이어서인지 가린다. */
+    public boolean isPaying(String holdId, long userId) {
+        return !jdbc.queryForList(
+                        "SELECT seat_id FROM seat_inventory WHERE hold_id = ? AND holder_id = ? AND status = 'HELD'"
+                                + " AND pay_locked LIMIT 1",
+                        Long.class,
+                        holdId,
+                        userId)
+                .isEmpty();
     }
 
     private static String placeholders(int count) {
