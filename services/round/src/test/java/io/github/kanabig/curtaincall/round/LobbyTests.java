@@ -25,6 +25,7 @@ import java.io.IOException;
 import java.time.Clock;
 import java.time.Duration;
 import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -115,6 +116,13 @@ class LobbyTests {
         jdbc.update("DELETE FROM lobby_participant");
         GATEWAY.enteredUsers.clear();
         GATEWAY.createRequests.clear();
+    }
+
+    @AfterEach
+    void removeParticipants() {
+        // DB 컨테이너를 같이 쓴다. 참가자가 남으면 다음 클래스의 엔진이 준비 전에 라운드를 만든다
+        jdbc.update("DELETE FROM lobby_participant");
+        jdbc.update("DELETE FROM round");
     }
 
     private RoundEngine engine() {
