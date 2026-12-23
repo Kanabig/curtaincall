@@ -5,8 +5,10 @@ const TERMINAL_CODES = new Set(['SESSION_NOT_FOUND', 'SESSION_NOT_ON_SALE', 'SES
 
 export const DEFAULT_RETRY_MS = 3000
 
-// 진입·순번 조회의 응답 대기 상한. 라운드의 admit-stale-after(10s)보다 짧아야 멈춘 요청 때문에 대기열에서 지워지지 않는다
-export const QUEUE_TIMEOUT_MS = 3000
+// 순번 조회의 응답 대기 상한. 라운드의 admit-stale-after(10s)보다 짧아야 멈춘 요청 때문에 대기열에서 지워지지 않는다
+export const QUEUE_TIMEOUT_MS = 2500
+// 진입은 오픈 직후 몇 초씩 걸릴 수 있어 gateway의 queue 응답 타임아웃(15s)보다 길게 둔다. 먼저 끊으면 재시도가 부하만 더한다
+export const ENTER_TIMEOUT_MS = 16_000
 const AFTER_TIMEOUT_MS = 1000
 const ENTER_RETRY_DELAYS_MS = [1000, 2000, 4000]
 
