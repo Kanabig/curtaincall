@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { api } from '../api'
-import { ApiError } from '../api/client'
+import { STALE_NOTICE } from '../readPolicy'
 import type { MyResult, RoundSummary } from '../api/types'
-import { OUTCOME_VIEW, RESULT_POLL_MS, barWidths, formatMs, loadRoundId, myRank, resultKind, shouldPollResult, stages } from './result'
+import { OUTCOME_VIEW, barWidths, formatMs, loadRoundId, myRank, resultKind, stages } from './result'
+import { watchResult } from './resultWatch'
 import SuggestionCard from './SuggestionCard'
 import { lobbyPath } from './paths'
 
@@ -14,37 +15,43 @@ const BAR_TONE = ['#FDBA74', '#FB923C', '#C2410C']
 export default function ResultPage() {
   const { search } = useLocation()
   const roundId = loadRoundId(search)
-  const [tries, setTries] = useState(0)
+  const [attempt, setAttempt] = useState(0)
+  const [stale, setStale] = useState(false)
   const [state, setState] = useState<State>(roundId == null ? { kind: 'missing' } : { kind: 'loading' })
-
-  useEffect(() => {
-    if (roundId == null) return
-    let alive = true
-    ;(async () => {
-      try {
-        const result = await api.rounds.myResult(roundId)
-        // 요약은 보조 정보라 실패해도 내 결과는 보여 준다
-        const summary = await api.rounds.summary(roundId).catch(() => null)
-        if (alive) setState({ kind: 'ok', result, summary })
-      } catch (e) {
-        // 다시 조회하다 실패하면 보고 있던 결과를 남긴다
-        if (alive) setState((prev) => (prev.kind === 'ok' ? { ...prev } : { kind: e instanceof ApiError && e.status === 404 ? 'missing' : 'error' }))
-      }
-    })()
-    return () => {
-      alive = false
-    }
-  }, [roundId, tries])
 
   // 결제 중인 결과는 서버가 다시 모으는 동안 주기적으로 읽는다
   useEffect(() => {
-    if (state.kind !== 'ok' || !shouldPollResult(state.result, tries)) return
-    const timer = setTimeout(() => setTries((n) => n + 1), RESULT_POLL_MS)
-    return () => clearTimeout(timer)
-  }, [state, tries])
+    if (roundId == null) return
+    return watchResult({
+      fetchResult: () => api.rounds.myResult(roundId),
+      fetchSummary: () => api.rounds.summary(roundId),
+      onResult: (result, summary) => setState({ kind: 'ok', result, summary }),
+      onFail: (kind) => setState({ kind }),
+      onStale: setStale,
+    })
+  }, [roundId, attempt])
+
+  const reload = () => {
+    setState({ kind: 'loading' })
+    setStale(false)
+    setAttempt((n) => n + 1)
+  }
 
   if (state.kind === 'loading') return <p className="hint" role="status">결과를 불러오는 중이에요.</p>
-  if (state.kind === 'error') return <p className="hint" role="alert">결과를 불러오지 못했어요. 잠시 뒤 다시 열어 주세요.</p>
+  if (state.kind === 'error') {
+    return (
+      <section className="card result-head" role="alert">
+        <div>
+          <h1>결과를 불러오지 못했어요</h1>
+          <p className="result-sub">연결 상태를 확인하고 다시 시도해 주세요.</p>
+        </div>
+        <div className="result-actions">
+          <button className="btn btn-primary" onClick={reload}>다시 시도</button>
+          <Link className="btn" to="/">그만하기</Link>
+        </div>
+      </section>
+    )
+  }
   if (state.kind === 'missing') {
     return (
       <section className="card result-head">
@@ -53,7 +60,7 @@ export default function ResultPage() {
           <p className="result-sub">대기열에 들어가지 않았거나 라운드 결과가 아직 정리되지 않았어요. 라운드가 막 끝났다면 몇 초 뒤에 다시 확인해 보세요.</p>
         </div>
         <div className="result-actions">
-          <button className="btn" onClick={() => { setState({ kind: 'loading' }); setTries((n) => n + 1) }} disabled={roundId == null}>다시 확인</button>
+          <button className="btn" onClick={reload} disabled={roundId == null}>다시 확인</button>
           <Link className="btn" to="/">그만하기</Link>
           <Link className="btn btn-primary" to={lobbyPath}>다음 라운드 참가</Link>
         </div>
@@ -76,6 +83,7 @@ export default function ResultPage() {
   const sub = outOfTop ? `${sub0} 확정 순위는 상위 ${s.top.length}위 안에 없어요.` : sub0
   return (
     <div className="result">
+      {stale && <p role="status" className="banner banner-warn">{STALE_NOTICE}</p>}
       <section className="card result-head" aria-live="polite">
         <div>
           <span className={`result-badge result-${r.outcome.toLowerCase()}`}>{kind === 'joinedOnly' ? '참가만 함' : view.mark}</span>
