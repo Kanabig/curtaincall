@@ -27,11 +27,13 @@ describe('연습 대기열 화면', () => {
     expect(out).toContain('41번째')
     expect(out).toContain('30초 안에')
     expect(out).toContain('대기 취소')
+    expect(out).toContain('순번이 사라질 수 있어요')
   })
   it('매진 대기는 취소표 안내와 순서를 보여 준다', () => {
     const out = render({ kind: 'queue', entry: { status: 'SOLD_OUT', position: 7, ahead: 6, pollAfterMs: 1000 } })
     expect(out).toContain('취소표')
     expect(out).toContain('7번째')
+    expect(out).toContain('순번이 사라질 수 있어요')
   })
   it('매진 대기 중에는 서버 기준 남은 시간을 보여 준다', () => {
     const out = render({ kind: 'queue', entry: { status: 'SOLD_OUT', position: 7, ahead: 6, pollAfterMs: 1000 } }, null, { phase: 'SOLD_OUT', endsAt: 90_000, offset: 0 })
