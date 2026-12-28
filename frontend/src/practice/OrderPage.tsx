@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { api } from '../api'
 import { errorMessage } from '../api/client'
@@ -11,6 +11,7 @@ import { holdStore } from '../holdStore'
 import { isTerminal, stopsOrderPolling } from '../orderFlow'
 import { STALE_AFTER_FAILURES, STALE_NOTICE } from '../readPolicy'
 import { useSeats } from '../showInfo'
+import { usePoll } from '../usePoll'
 import { seatSummary } from '../ticket'
 import { PRACTICE_PATHS, orderPanel } from './orderMessages'
 
@@ -25,40 +26,36 @@ export default function PracticeOrderPage() {
   const [stale, setStale] = useState(false)
 
   // 주문 ID는 주소에 있어 새로고침해도 같은 주문의 상태를 이어서 본다
-  useEffect(() => {
-    if (loading || !user) return
-    let stopped = false
-    let timer: ReturnType<typeof setTimeout> | undefined
-    let failures = 0
-    const poll = async () => {
+  const poll = useMemo(() => {
+    // '다시 시도'를 누르면 attempt가 바뀌어 폴링을 다시 시작한다
+    void attempt
+    if (loading || !user) return null
+    const count = { failures: 0 }
+    return async (alive: () => boolean) => {
       try {
         const o = await api.order(orderId)
-        if (stopped) return
+        if (!alive()) return null
         setOrder(o)
         setError(null)
-        failures = 0
+        count.failures = 0
         setStale(false)
         if (isTerminal(o.status)) {
           holdStore.set(String(o.sessionId), null)
           if (o.status === 'CONFIRMED') entryTokens.clear(String(o.sessionId))
-          return
+          return null
         }
       } catch (e) {
-        if (stopped) return
+        if (!alive()) return null
         setError(e)
         // 폴링을 멈추는 오류는 더 갱신되지 않으니 바로 알린다
         const stops = stopsOrderPolling(e)
-        if (++failures >= STALE_AFTER_FAILURES || stops) setStale(true)
-        if (stops) return
+        if (++count.failures >= STALE_AFTER_FAILURES || stops) setStale(true)
+        if (stops) return null
       }
-      timer = setTimeout(() => void poll(), POLL_MS)
-    }
-    void poll()
-    return () => {
-      stopped = true
-      clearTimeout(timer)
+      return POLL_MS
     }
   }, [orderId, loading, user, attempt])
+  usePoll(poll)
 
   const seats = useSeats(order?.sessionId, order?.seatIds ?? [])
 

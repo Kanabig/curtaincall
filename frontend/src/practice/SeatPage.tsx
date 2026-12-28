@@ -14,6 +14,7 @@ import { STALE_AFTER_FAILURES, STALE_NOTICE, isTransient, withRetry } from '../r
 import { acceptStatus, buildLayout, exhaustion, formatCountdown, remainingSeconds, stateOf, toSets, toggleSeat } from '../seatGrid'
 import { floorsOf, needsSectionPicker, quotaLeft, rebase, sectionsOf, seatLabel, summarize } from '../seatSections'
 import { loadSeatMap } from '../showInfo'
+import { usePoll } from '../usePoll'
 import { RESTORED_NOTICE, ensureEntry, payingOrder, pickHold, rememberHold, sameSeats } from './myHolds'
 import { RELEASED_TITLE } from './releaseView'
 import { isUrgent } from './holdTimer'
@@ -169,12 +170,13 @@ export default function PracticeSeatPage() {
     }
   }, [sessionId])
 
-  const refreshStatus = useCallback(async () => {
+  const loadStatus = useCallback(async (alive: () => boolean) => {
     try {
       const next = await api.seatStatus(sessionId)
+      if (!alive()) return null
       statusFailures.current = 0
       setStale(false)
-      if (!acceptStatus(statusRef.current, next)) return
+      if (!acceptStatus(statusRef.current, next)) return STATUS_POLL_MS
       statusRef.current = next
       setStatus(next)
       // 고르고 있던 좌석을 다른 사람이 먼저 잡았으면 그 좌석만 뺀다
@@ -189,25 +191,14 @@ export default function PracticeSeatPage() {
         setLostIds(lost)
       }
     } catch (e) {
+      if (!alive()) return null
       if (!isTransient(e)) setMessage(errorMessage(e))
       // 일시 오류는 다음 주기에 다시 가져오고, 이어지면 낡은 현황이라고 알린다
       if (++statusFailures.current >= STALE_AFTER_FAILURES) setStale(true)
     }
+    return STATUS_POLL_MS
   }, [sessionId, chooseSeats, restoreHold])
-
-  useEffect(() => {
-    let stopped = false
-    let timer: ReturnType<typeof setTimeout> | undefined
-    const tick = async () => {
-      if (!document.hidden) await refreshStatus()
-      if (!stopped) timer = setTimeout(() => void tick(), STATUS_POLL_MS)
-    }
-    void tick()
-    return () => {
-      stopped = true
-      clearTimeout(timer)
-    }
-  }, [refreshStatus])
+  const refreshStatus = usePoll(loadStatus, { hidden: 'pause' })
 
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 1000)
@@ -258,17 +249,23 @@ export default function PracticeSeatPage() {
   }, [soldOut, sessionId])
 
   // 라운드가 끝나면 결과로 가는 길을 보여 준다
-  useEffect(() => {
-    if (over) return
-    const t = setInterval(() => {
-      if (document.hidden) return
-      api.rounds
-        .list()
-        .then((l) => roundOver(l, sessionScale(sessionId)) && setOver(true))
-        .catch(() => undefined)
-    }, ROUND_POLL_MS)
-    return () => clearInterval(t)
+  const checkRound = useMemo(() => {
+    if (over) return null
+    return async (alive: () => boolean) => {
+      try {
+        const l = await api.rounds.list()
+        if (!alive()) return null
+        if (roundOver(l, sessionScale(sessionId))) {
+          setOver(true)
+          return null
+        }
+      } catch {
+        // 다음 주기에 다시 본다
+      }
+      return ROUND_POLL_MS
+    }
   }, [over, sessionId])
+  usePoll(checkRound, { hidden: 'pause', initialDelayMs: ROUND_POLL_MS })
 
   const onPick = (seatId: number) => {
     if (!seats || hold) return
@@ -298,7 +295,7 @@ export default function PracticeSeatPage() {
       chooseSeats([])
       setExpiryAck(false)
       setNow(Date.now())
-      void refreshStatus()
+      refreshStatus()
     } catch (e) {
       postingRef.current = false
       if (!isTransient(e)) unresolvedRef.current = []
@@ -311,7 +308,7 @@ export default function PracticeSeatPage() {
         const mine = (await restoreHold())?.mine
         if (mine) {
           setMessage(sameSeats(mine.seatIds, selected) ? null : RESTORED_NOTICE)
-          void refreshStatus()
+          refreshStatus()
           return
         }
       }
@@ -320,7 +317,7 @@ export default function PracticeSeatPage() {
         const lost = new Set(Array.isArray(e.problem.seatIds) ? (e.problem.seatIds as number[]) : [])
         chooseSeats(selectedRef.current.filter((id) => !lost.has(id)))
         setLostIds([...lost])
-        void refreshStatus()
+        refreshStatus()
         return
       }
       setMessage(errorMessage(e))
@@ -353,7 +350,7 @@ export default function PracticeSeatPage() {
       // 점유가 더 남아 있으면 이어서 보여 준다
       if (!keepHold) void restoreHold()
       setBusy(false)
-      void refreshStatus()
+      refreshStatus()
     }
   }
 

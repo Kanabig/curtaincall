@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Navigate, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { api } from '../api'
 import { ApiError, errorMessage, onTokenChange, tokenStore } from '../api/client'
@@ -7,9 +7,13 @@ import { Modal } from '../components/Modal'
 import { needsRejoin, roundTitle, serverOffset, sessionScale, type LobbyState, type QueueEntryState } from './lobby'
 import { NO_CLOCK, closedWhileWaiting, releaseEnded, releaseRetryMs, type RoundClock } from './releaseView'
 import { entryTokens } from '../entryToken'
+import { usePoll } from '../usePoll'
 import { enterRetryDelay, isTerminalQueueError, pollRetryDelay } from '../queuePolling'
 import { lobbyPath, seatPath } from './paths'
 import QueueScreen, { type QueueViewState } from './QueueScreen'
+
+/** 매진 중 라운드 시계를 받는 주기 */
+const RELEASE_CLOCK_MS = 5000
 
 export default function QueuePage() {
   const { sessionId = '' } = useParams()
@@ -46,13 +50,12 @@ export default function QueuePage() {
   // 매진 중에는 라운드 구간이 끝나는 시각을 서버에서 받아 남은 시간과 결과 링크에 쓴다
   const releaseWaiting = view.kind === 'releaseWait'
   const soldOutView = releaseWaiting || view.kind === 'soldOut' || (view.kind === 'queue' && view.entry.status === 'SOLD_OUT')
-  useEffect(() => {
-    if (!soldOutView || !signedIn) return
-    let stopped = false
-    const beat = async () => {
+  const beat = useMemo(() => {
+    if (!soldOutView || !signedIn) return null
+    return async (alive: () => boolean) => {
       try {
         const r = await api.lobby.heartbeat(sessionScale(sessionId))
-        if (stopped) return
+        if (!alive()) return null
         setClock({ phase: r.phase, endsAt: r.phaseEndsAt ? Date.parse(r.phaseEndsAt) : null, offset: serverOffset(r.serverTime, Date.now()) })
         if (releaseWaiting && releaseEnded(r, sessionId)) {
           releaseOver.current = true
@@ -62,16 +65,12 @@ export default function QueuePage() {
       } catch (e) {
         // 시계가 없어도 대기는 계속된다. 다음 주기에 다시 받는다.
         // 참가가 끊겼으면 구간 끝을 알 수 없으므로 다시 참가한다
-        if (releaseWaiting && needsRejoin(e)) void api.lobby.join(sessionScale(sessionId)).catch(() => undefined)
+        if (releaseWaiting && needsRejoin(e)) await api.lobby.join(sessionScale(sessionId)).catch(() => undefined)
       }
-    }
-    void beat()
-    const t = setInterval(() => void beat(), 5000)
-    return () => {
-      stopped = true
-      clearInterval(t)
+      return RELEASE_CLOCK_MS
     }
   }, [soldOutView, releaseWaiting, signedIn, sessionId])
+  usePoll(beat)
 
   useEffect(() => {
     if (!soldOutView) return

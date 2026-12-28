@@ -161,6 +161,17 @@ export function heartbeatMs(view: LobbyView | undefined): number {
   return view?.kind === 'rejoin' && view.phase !== 'OPEN' ? REJOIN_HEARTBEAT_MS : HEARTBEAT_MS
 }
 
+/** 오픈 시각이 지났는데 아직 전이 전일 때의 확인 주기 */
+const OPENING_HEARTBEAT_MS = 1000
+
+/** 다음 참가 확인까지의 간격. 오픈 전이면 오픈 시각에 맞춰 확인한다 */
+export function lobbyDelay(info: LobbyInfo | null, now: number): number {
+  const period = heartbeatMs(info?.view)
+  if (info?.view.kind !== 'ready' || info.saleOpenAt == null) return period
+  const left = remainingMs(info.saleOpenAt, now, info.clockOffset)
+  return left > 0 ? Math.min(period, left) : OPENING_HEARTBEAT_MS
+}
+
 /** 다시 들어갈 수 있는 회차의 대기실 문구. canEnter가 false면 버튼을 누를 수 없다 */
 export function rejoinCopy(phase: RejoinPhase): { title: string; big: string; desc: string; button: string; canEnter: boolean } {
   const auto = '누르지 않으면 다음 라운드에 자동으로 참가해요.'
