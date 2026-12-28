@@ -1,10 +1,11 @@
 import type { Hold } from './api/types'
+import { serverNow } from './serverClock'
 
 // 새로고침해도 점유 정보를 잃지 않도록 탭에 보관한다. 만료 시각이 지나면 버린다.
 const key = (sessionId: string) => `curtaincall.hold.${sessionId}`
 
 export const holdStore = {
-  get(sessionId: string, now = Date.now()): Hold | null {
+  get(sessionId: string, now = serverNow()): Hold | null {
     try {
       const raw = sessionStorage.getItem(key(sessionId))
       if (!raw) return null

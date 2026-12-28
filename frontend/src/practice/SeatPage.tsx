@@ -22,6 +22,7 @@ import { currentRules, roundTitle, sessionScale } from './lobby'
 import { queuePath, resultPath } from './paths'
 import { PRACTICE_PATHS } from './orderMessages'
 import { checkoutStore } from '../orderFlow'
+import { serverNow } from '../serverClock'
 import { releaseFailure } from './releaseHold'
 import {
   EXPIRED_DESC,
@@ -78,7 +79,7 @@ export default function PracticeSeatPage() {
   const [message, setMessage] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [entered, setEntered] = useState(() => entryTokens.get(sessionId) !== null)
-  const [now, setNow] = useState(() => Date.now())
+  const [now, setNow] = useState(() => serverNow())
   const [booked, setBooked] = useState(0)
   const [sectionKey, setSectionKey] = useState<string | null>(null)
   const [pickerOpen, setPickerOpen] = useState(true)
@@ -111,7 +112,7 @@ export default function PracticeSeatPage() {
       if (stale) return
       if (!entry) return backToQueue()
       setEntered(true)
-      timer = setTimeout(backToQueue, Math.max(0, entry.expiresAt - Date.now()))
+      timer = setTimeout(backToQueue, Math.max(0, entry.expiresAt - serverNow()))
     })
     return () => {
       stale = true
@@ -201,7 +202,7 @@ export default function PracticeSeatPage() {
   const refreshStatus = usePoll(loadStatus, { hidden: 'pause' })
 
   useEffect(() => {
-    const t = setInterval(() => setNow(Date.now()), 1000)
+    const t = setInterval(() => setNow(serverNow()), 1000)
     return () => clearInterval(t)
   }, [])
 
@@ -294,7 +295,7 @@ export default function PracticeSeatPage() {
       setHold(h)
       chooseSeats([])
       setExpiryAck(false)
-      setNow(Date.now())
+      setNow(serverNow())
       refreshStatus()
     } catch (e) {
       postingRef.current = false

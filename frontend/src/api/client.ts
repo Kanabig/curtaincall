@@ -1,3 +1,5 @@
+import { sampleServerDate } from '../serverClock'
+
 // gateway(/api/v1)만 호출한다. 에러는 Problem Details의 code로 구분한다.
 
 export interface ProblemDetail {
@@ -150,18 +152,21 @@ function refreshTokens(sent: Tokens | null): Promise<boolean> {
 
 export async function request<T>(path: string, opts: Options = {}): Promise<T> {
   let sent: Tokens | null = null
-  const send = () => {
+  const send = async () => {
     const headers: Record<string, string> = { ...opts.headers }
     if (opts.body !== undefined) headers['Content-Type'] = 'application/json'
     const tokens = tokenStore.get()
     sent = tokens
     if (opts.auth && tokens) headers.Authorization = `Bearer ${tokens.accessToken}`
-    return fetch(`/api/v1${path}`, {
+    const sentAt = Date.now()
+    const response = await fetch(`/api/v1${path}`, {
       method: opts.method ?? 'GET',
       headers,
       body: opts.body === undefined ? undefined : JSON.stringify(opts.body),
       signal: opts.timeoutMs === undefined ? undefined : AbortSignal.timeout(opts.timeoutMs),
     })
+    sampleServerDate(response.headers, sentAt, Date.now())
+    return response
   }
   let res = await send()
   if (res.status === 401 && opts.auth && (await refreshTokens(sent))) res = await send()

@@ -1,3 +1,5 @@
+import { serverNow } from './serverClock'
+
 // 입장 토큰은 회차별로 탭(sessionStorage)에 보관한다. 만료되면 쓰지 않고 지운다.
 const key = (sessionId: string) => `curtaincall.entry.${sessionId}`
 
@@ -7,7 +9,7 @@ export interface StoredEntry {
 }
 
 export const entryTokens = {
-  get(sessionId: string, now = Date.now()): StoredEntry | null {
+  get(sessionId: string, now = serverNow()): StoredEntry | null {
     try {
       const raw = sessionStorage.getItem(key(sessionId))
       if (!raw) return null
