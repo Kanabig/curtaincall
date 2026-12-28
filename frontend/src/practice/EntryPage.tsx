@@ -1,7 +1,8 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { api } from '../api'
 import type { RoundList, RoundScale } from '../api/types'
+import { usePoll } from '../usePoll'
 import { guestError, validateNickname } from './nickname'
 import ScalePicker from './ScalePicker'
 import { loadScale, saveScale, scaleSummary } from './roundScale'
@@ -15,27 +16,22 @@ const ROUNDS_STALE_MS = 15_000
 function useRoundList() {
   const [data, setData] = useState<{ list: RoundList; at: number } | null>(null)
   const [now, setNow] = useState(() => Date.now())
+  const load = useCallback(async (alive: () => boolean) => {
+    try {
+      const list = await api.rounds.list()
+      if (!alive()) return null
+      setData({ list, at: Date.now() })
+      setNow(Date.now())
+    } catch {
+      // 다음 주기에 다시 읽는다
+    }
+    return ROUNDS_POLL_MS
+  }, [])
+  usePoll(load, { hidden: 'pause' })
+
   useEffect(() => {
-    let stopped = false
-    const load = async () => {
-      if (document.hidden) return
-      try {
-        const list = await api.rounds.list()
-        if (stopped) return
-        setData({ list, at: Date.now() })
-        setNow(Date.now())
-      } catch {
-        // 다음 주기에 다시 읽는다
-      }
-    }
-    void load()
-    const poll = setInterval(() => void load(), ROUNDS_POLL_MS)
     const clock = setInterval(() => setNow(Date.now()), 1000)
-    return () => {
-      stopped = true
-      clearInterval(poll)
-      clearInterval(clock)
-    }
+    return () => clearInterval(clock)
   }, [])
 
   return (scale: RoundScale) => {

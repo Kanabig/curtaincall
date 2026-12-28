@@ -8,8 +8,8 @@ import {
   adapt,
   formatCountdown,
   formatSeconds,
-  heartbeatMs,
   isIdle,
+  lobbyDelay,
   lobbyErrorKind,
   needsRejoin,
   rejoinCopy,
@@ -24,6 +24,7 @@ import { queuePath } from './paths'
 import { saveRoundId } from './result'
 import ScalePicker from './ScalePicker'
 import { loadScale, saveScale } from './roundScale'
+import { usePoll } from '../usePoll'
 
 const ACTIVITY_EVENTS = ['pointerdown', 'keydown', 'touchstart', 'scroll'] as const
 /** 크기를 바꾼 뒤 참가하기까지 기다리는 시간. 방향키로 지나가는 크기에는 참가하지 않는다 */
@@ -42,11 +43,15 @@ export default function LobbyPage() {
   // 크기를 바꾸기 전에 보낸 요청의 응답은 버린다
   const scaleRef = useRef(scale)
   const joinDelay = useRef(0)
+  // 다음 조회가 참가(join)인지 참가 확인(heartbeat)인지
+  const needsJoin = useRef(true)
+  const infoRef = useRef<LobbyInfo | null>(null)
 
   const apply = useCallback(
     (r: LobbyResponse) => {
       if (r.scale !== scaleRef.current) return
       const next = adapt(r, Date.now(), blockedSessionId)
+      infoRef.current = next
       setInfo(next)
       if (next.roundId != null) saveRoundId(next.roundId)
       saveRules(next.rules)
@@ -57,46 +62,56 @@ export default function LobbyPage() {
     [nav, blockedSessionId],
   )
 
-  const join = useCallback(async () => {
-    try {
-      apply(await api.lobby.join(scale))
-    } catch (e) {
-      if (lobbyErrorKind(e) === 'unauthorized') nav('/', { replace: true })
-      else if (scale === scaleRef.current) setFails((n) => n + 1)
-    }
-  }, [apply, nav, scale])
-
-  const beat = useCallback(async () => {
-    try {
-      apply(await api.lobby.heartbeat(scale))
-    } catch (e) {
-      if (lobbyErrorKind(e) === 'unauthorized') nav('/', { replace: true })
-      else if (scale !== scaleRef.current) return
-      else if (needsRejoin(e)) await join()
-      else setFails((n) => n + 1)
-    }
-  }, [apply, join, nav, scale])
-
-  // 입장 시 참가
-  useEffect(() => {
-    const first = setTimeout(() => void join(), joinDelay.current)
-    return () => clearTimeout(first)
-  }, [join])
-
-  // 이후 주기적으로 참가 확인. 정지 중에는 보내지 않는다.
-  const period = heartbeatMs(info?.view)
-  useEffect(() => {
-    const id = setInterval(() => {
-      if (pausedRef.current) return
+  // 참가와 참가 확인을 한 줄로 보내 응답이 늦어도 겹치지 않는다. 정지 중에는 보내지 않는다
+  const poll = useCallback(
+    async (alive: () => boolean) => {
+      const delay = () => lobbyDelay(infoRef.current, Date.now())
+      const fail = (e: unknown) => {
+        if (lobbyErrorKind(e) === 'unauthorized') {
+          nav('/', { replace: true })
+          return null
+        }
+        setFails((n) => n + 1)
+        return delay()
+      }
+      // 응답을 받은 뒤에 내린다. 버려진 요청(재시작, StrictMode 재마운트) 때문에 참가 전에 확인을 보내지 않는다
+      const joined = () => {
+        if (scale === scaleRef.current) needsJoin.current = false
+      }
+      const join = async () => {
+        try {
+          const r = await api.lobby.join(scale)
+          if (!alive()) return null
+          joined()
+          apply(r)
+          return delay()
+        } catch (e) {
+          if (!alive()) return null
+          joined()
+          return fail(e)
+        }
+      }
+      if (needsJoin.current) return join()
+      if (pausedRef.current) return delay()
       if (isIdle(lastActivity.current, Date.now())) {
         pausedRef.current = true
         setPaused(true)
-        return
+        return delay()
       }
-      void beat()
-    }, period)
-    return () => clearInterval(id)
-  }, [beat, period])
+      try {
+        const r = await api.lobby.heartbeat(scale)
+        if (!alive()) return null
+        apply(r)
+        return delay()
+      } catch (e) {
+        if (!alive()) return null
+        return needsRejoin(e) ? join() : fail(e)
+      }
+    },
+    [apply, nav, scale],
+  )
+  const initialDelay = useCallback(() => joinDelay.current, [])
+  const pollNow = usePoll(poll, { initialDelayMs: initialDelay })
 
   // 사용자 조작 기록
   useEffect(() => {
@@ -115,24 +130,21 @@ export default function LobbyPage() {
   }, [])
   const left = info?.saleOpenAt != null ? remainingMs(info.saleOpenAt, now, info.clockOffset) : null
   const opening = !paused && info?.view.kind === 'ready' && left === 0
-  const lastPoll = useRef(0)
-  useEffect(() => {
-    if (!opening || now - lastPoll.current < 1000) return
-    lastPoll.current = now
-    void beat()
-  }, [opening, now, beat])
 
-  async function resume() {
+  function resume() {
     lastActivity.current = Date.now()
     pausedRef.current = false
     setPaused(false)
-    await join()
+    needsJoin.current = true
+    pollNow()
   }
 
   function changeScale(next: RoundScale) {
     saveScale(next)
     scaleRef.current = next
     joinDelay.current = SWITCH_JOIN_DELAY_MS
+    needsJoin.current = true
+    infoRef.current = null
     pausedRef.current = false
     setPaused(false)
     setInfo(null)
@@ -185,7 +197,7 @@ export default function LobbyPage() {
           <div role="alert" className="banner banner-danger">연결이 불안정해요. 계속 다시 시도하고 있어요.</div>
         )}
         {paused ? (
-          <button className="btn btn-primary lobby-cta" onClick={() => void resume()}>다시 참가하기</button>
+          <button className="btn btn-primary lobby-cta" onClick={resume}>다시 참가하기</button>
         ) : rejoin ? (
           <button
             className="btn btn-primary lobby-cta"

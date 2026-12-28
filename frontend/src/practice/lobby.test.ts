@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { ApiError } from '../api/client'
 import type { LobbyResponse } from '../api/types'
-import { DEFAULT_RULES, HEARTBEAT_MS, IDLE_STOP_MS, REJOIN_HEARTBEAT_MS, adapt, currentRules, formatCountdown, formatSeconds, heartbeatMs, isIdle, lobbyErrorKind, needsRejoin, rejoinCopy, remainingMs, roundTitle, saveRound, saveRules, serverOffset } from './lobby'
+import { DEFAULT_RULES, HEARTBEAT_MS, IDLE_STOP_MS, REJOIN_HEARTBEAT_MS, adapt, currentRules, formatCountdown, formatSeconds, heartbeatMs, isIdle, lobbyDelay, lobbyErrorKind, needsRejoin, rejoinCopy, remainingMs, roundTitle, saveRound, saveRules, serverOffset } from './lobby'
 
 const base: LobbyResponse = {
   scale: 'SMALL',
@@ -115,5 +115,22 @@ describe('roundTitle', () => {
     saveRound({ sessionId: 9, roundId: 12, scale: 'SMALL' })
     expect(roundTitle('9')).toBe('소형 라운드 #12')
     expect(roundTitle(10)).toBe('연습 라운드')
+  })
+})
+
+describe('lobbyDelay', () => {
+  const ready = (saleOpenAt: number) => ({ view: { kind: 'ready' }, saleOpenAt, clockOffset: 0 }) as Parameters<typeof lobbyDelay>[0]
+
+  it('오픈이 멀면 참가 확인 주기, 가까우면 오픈 시각에 맞춘다', () => {
+    expect(lobbyDelay(ready(100_000), 0)).toBe(HEARTBEAT_MS)
+    expect(lobbyDelay(ready(100_000), 97_000)).toBe(3000)
+  })
+
+  it('오픈 시각이 지났는데 전이 전이면 1초마다 확인한다', () => {
+    expect(lobbyDelay(ready(100_000), 100_000)).toBe(1000)
+  })
+
+  it('첫 응답 전에는 참가 확인 주기다', () => {
+    expect(lobbyDelay(null, 0)).toBe(HEARTBEAT_MS)
   })
 })
