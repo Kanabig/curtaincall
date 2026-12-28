@@ -9,6 +9,7 @@ import type {
   RoundScale,
   RoundSummary,
   Hold,
+  MyHold,
   Order,
   OrderDetail,
   QueueEntry,
@@ -42,6 +43,8 @@ export const api = {
       headers: { 'X-Entry-Token': entryToken },
       timeoutMs: POST_TIMEOUT_MS,
     }),
+  myHolds: (sessionId: string) =>
+    request<{ holds: MyHold[] }>(`/sessions/${sessionId}/holds`, { auth: true, timeoutMs: READ_TIMEOUT_MS }),
   releaseHold: (holdId: string) => request<void>(`/holds/${holdId}`, { method: 'DELETE', auth: true }),
 
   createOrder: (holdId: string, entryToken: string, idempotencyKey: string) =>

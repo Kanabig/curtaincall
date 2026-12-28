@@ -128,6 +128,36 @@ class SeatHoldControllerTests extends InventoryIntegrationTest {
         assertThat(delete(holdId, 100).getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
     }
 
+    @Test
+    @DisplayName("[RSV-2] GET은 입장 토큰 없이 본인 점유 목록을 돌려주고 남에게는 빈 목록이다")
+    void mine() {
+        Object holdId = post(1, 100, Map.of("seatIds", List.of(1))).getBody().get("holdId");
+
+        assertThat(get(1, 100))
+                .singleElement()
+                .satisfies(hold -> assertThat((Map<String, Object>) hold)
+                        .containsEntry("holdId", holdId)
+                        .containsEntry("seatIds", List.of(1))
+                        .containsEntry("orderId", null)
+                        .containsEntry("paying", false)
+                        .containsKey("expiresAt"));
+        assertThat(get(1, 200)).isEmpty();
+    }
+
+    @SuppressWarnings("unchecked")
+    List<Object> get(long sessionId, long userId) {
+        HttpHeaders headers = new HttpHeaders();
+        headers.set("X-User-Id", String.valueOf(userId));
+        ResponseEntity<Map<String, Object>> response =
+                (ResponseEntity<Map<String, Object>>) (ResponseEntity<?>) rest.exchange(
+                        "/api/v1/sessions/" + sessionId + "/holds",
+                        HttpMethod.GET,
+                        new HttpEntity<>(headers),
+                        Map.class);
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        return (List<Object>) response.getBody().get("holds");
+    }
+
     ResponseEntity<String> delete(String holdId, long userId) {
         HttpHeaders headers = new HttpHeaders();
         headers.set("X-User-Id", String.valueOf(userId));

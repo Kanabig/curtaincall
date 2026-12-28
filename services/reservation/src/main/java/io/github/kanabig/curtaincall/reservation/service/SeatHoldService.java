@@ -4,6 +4,7 @@ import io.github.kanabig.curtaincall.common.web.error.BusinessException;
 import io.github.kanabig.curtaincall.common.web.error.CommonErrorCode;
 import io.github.kanabig.curtaincall.common.web.metrics.MetricNames;
 import io.github.kanabig.curtaincall.reservation.config.HoldProperties;
+import io.github.kanabig.curtaincall.reservation.entity.OwnHold;
 import io.github.kanabig.curtaincall.reservation.entity.SeatHold;
 import io.github.kanabig.curtaincall.reservation.error.ReservationErrorCode;
 import io.github.kanabig.curtaincall.reservation.repository.SeatHoldRepository;
@@ -83,7 +84,15 @@ public class SeatHoldService {
                 && e.errorCode() != ReservationErrorCode.PURCHASE_LIMIT_EXCEEDED) {
             return Optional.empty();
         }
-        return repository.findSameHold(sessionId, userId, seatIds, clock.instant());
+        return myHolds(sessionId, userId).stream()
+                .filter(hold -> !hold.paying() && hold.seatIds().equals(seatIds))
+                .map(hold -> new SeatHold(hold.holdId(), seatIds, hold.expiresAt()))
+                .findFirst();
+    }
+
+    /** 응답을 놓쳤거나 화면을 다시 연 사용자가 자기 점유를 되찾는다. 판매가 끝난 회차도 조회는 된다. */
+    public List<OwnHold> myHolds(long sessionId, long userId) {
+        return repository.findOwnHolds(sessionId, userId, clock.instant());
     }
 
     /** 본인 점유만 풀 수 있다. 결제가 진행 중이면 409, 없거나, 이미 확정·만료되어 넘어갔거나, 남의 점유면 같은 404다. */

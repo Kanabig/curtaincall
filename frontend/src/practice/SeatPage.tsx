@@ -10,14 +10,16 @@ import { entryTokens } from '../entryToken'
 import { won } from '../format'
 import { holdStore } from '../holdStore'
 import { lostSeats, sendAgain } from '../postPolicy'
-import { STALE_AFTER_FAILURES, STALE_NOTICE, isTransient } from '../readPolicy'
+import { STALE_AFTER_FAILURES, STALE_NOTICE, isTransient, withRetry } from '../readPolicy'
 import { acceptStatus, buildLayout, exhaustion, formatCountdown, remainingSeconds, stateOf, toSets, toggleSeat } from '../seatGrid'
 import { floorsOf, needsSectionPicker, quotaLeft, rebase, sectionsOf, seatLabel, summarize } from '../seatSections'
 import { loadSeatMap } from '../showInfo'
+import { RESTORED_NOTICE, ensureEntry, payingOrder, pickHold, rememberHold, sameSeats } from './myHolds'
 import { RELEASED_TITLE } from './releaseView'
 import { isUrgent } from './holdTimer'
 import { currentRules, roundTitle, sessionScale } from './lobby'
 import { queuePath, resultPath } from './paths'
+import { PRACTICE_PATHS } from './orderMessages'
 import { checkoutStore } from '../orderFlow'
 import { releaseFailure } from './releaseHold'
 import {
@@ -38,6 +40,7 @@ import {
 /** 좌석 현황 갱신 주기. reservation 현황 캐시(500ms)보다 길게 둔다. 숨은 탭은 요청하지 않는다 */
 const STATUS_POLL_MS = 1000
 const ROUND_POLL_MS = 5000
+const HOLDS_RETRY_MS = [1000]
 /** 화면이 매진을 본 직후에는 queue가 아직 매진을 모를 수 있어, 회수가 확정된 뒤에 확인한다 */
 const RECLAIM_CHECK_DELAY_MS = 4000
 
@@ -67,9 +70,13 @@ export default function PracticeSeatPage() {
   const selectedRef = useRef<number[]>([])
   // 점유를 요청했지만 결과를 모르는 좌석. 내 점유일 수 있어 빼지 않는다
   const unresolvedRef = useRef<number[]>([])
+  // 점유를 요청하거나 해제할 때마다 올린다. 그 전에 보낸 내 점유 조회 응답은 버린다
+  const holdEpoch = useRef(0)
+  const postingRef = useRef(false)
   const [storedHold, setHold] = useState<Hold | null>(() => holdStore.get(sessionId))
   const [message, setMessage] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const [entered, setEntered] = useState(() => entryTokens.get(sessionId) !== null)
   const [now, setNow] = useState(() => Date.now())
   const [booked, setBooked] = useState(0)
   const [sectionKey, setSectionKey] = useState<string | null>(null)
@@ -95,15 +102,20 @@ export default function PracticeSeatPage() {
     [sessionId, navigate],
   )
 
-  // 입장 토큰이 없거나 만료 시각이 되면 대기열로 돌려보낸다
+  // 입장 토큰이 없으면 입장 상태인지 확인해 다시 받는다. 입장 상태가 아니거나 만료 시각이 되면 대기열로 돌려보낸다
   useEffect(() => {
-    const entry = entryTokens.get(sessionId)
-    if (!entry) {
-      backToQueue()
-      return
+    let stale = false
+    let timer: ReturnType<typeof setTimeout> | undefined
+    void ensureEntry(sessionId, () => api.queueStatus(sessionId)).then((entry) => {
+      if (stale) return
+      if (!entry) return backToQueue()
+      setEntered(true)
+      timer = setTimeout(backToQueue, Math.max(0, entry.expiresAt - Date.now()))
+    })
+    return () => {
+      stale = true
+      clearTimeout(timer)
     }
-    const t = setTimeout(backToQueue, Math.max(0, entry.expiresAt - Date.now()))
-    return () => clearTimeout(t)
   }, [sessionId, backToQueue])
 
   useEffect(() => {
@@ -115,6 +127,37 @@ export default function PracticeSeatPage() {
       cancelled = true
     }
   }, [sessionId, mapAttempt])
+
+  /** 서버에 남은 내 점유를 화면에 되살린다. 조회하지 못했거나 그사이 점유 상태가 바뀌었으면 null */
+  const restoreHold = useCallback(async () => {
+    const epoch = holdEpoch.current
+    const res = await withRetry(() => api.myHolds(sessionId), HOLDS_RETRY_MS).catch(() => null)
+    if (!res || epoch !== holdEpoch.current) return null
+    const mine = pickHold(res.holds)
+    const paying = payingOrder(res.holds)
+    if (!mine && paying) {
+      navigate(PRACTICE_PATHS.order(paying), { replace: true })
+    } else if (mine) {
+      rememberHold(sessionId, mine)
+      setHold(mine)
+      chooseSeats([])
+      setLostIds([])
+      setExpiryAck(false)
+      setMessage(null)
+      unresolvedRef.current = []
+    } else if (holdStore.get(sessionId)) {
+      // 다른 탭에서 해제했다
+      holdStore.set(sessionId, null)
+      setHold(null)
+    }
+    return { mine }
+  }, [sessionId, chooseSeats, navigate])
+
+  // 들어올 때 한 번 되살린다
+  useEffect(() => {
+    const t = setTimeout(() => void restoreHold())
+    return () => clearTimeout(t)
+  }, [restoreHold])
 
   useEffect(() => {
     let cancelled = false
@@ -136,6 +179,10 @@ export default function PracticeSeatPage() {
       setStatus(next)
       // 고르고 있던 좌석을 다른 사람이 먼저 잡았으면 그 좌석만 뺀다
       const taken = new Set([...next.held, ...next.sold])
+      // 결과를 모르는 좌석이 잡혀 있으면 내 것인지 먼저 확인한다
+      if (!postingRef.current && unresolvedRef.current.some((id) => taken.has(id)) && (await restoreHold())) {
+        unresolvedRef.current = unresolvedRef.current.filter((id) => !taken.has(id))
+      }
       const lost = lostSeats(selectedRef.current, taken, unresolvedRef.current)
       if (lost.length > 0) {
         chooseSeats(selectedRef.current.filter((id) => !lost.includes(id)))
@@ -146,7 +193,7 @@ export default function PracticeSeatPage() {
       // 일시 오류는 다음 주기에 다시 가져오고, 이어지면 낡은 현황이라고 알린다
       if (++statusFailures.current >= STALE_AFTER_FAILURES) setStale(true)
     }
-  }, [sessionId, chooseSeats])
+  }, [sessionId, chooseSeats, restoreHold])
 
   useEffect(() => {
     let stopped = false
@@ -240,7 +287,10 @@ export default function PracticeSeatPage() {
     setMessage(null)
     try {
       unresolvedRef.current = selected
+      holdEpoch.current++
+      postingRef.current = true
       const h = await sendAgain(() => api.hold(sessionId, selected, entry.token))
+      holdEpoch.current++
       unresolvedRef.current = []
       setLostIds([])
       holdStore.set(sessionId, h)
@@ -250,10 +300,20 @@ export default function PracticeSeatPage() {
       setNow(Date.now())
       void refreshStatus()
     } catch (e) {
+      postingRef.current = false
       if (!isTransient(e)) unresolvedRef.current = []
       if (e instanceof ApiError && e.code === 'ENTRY_TOKEN_INVALID') {
         backToQueue()
         return
+      }
+      // 이미 점유됐다는 좌석이나 한도를 채운 좌석이 앞서 놓친 내 점유일 수 있다
+      if (e instanceof ApiError && (e.code === 'SEAT_ALREADY_HELD' || e.code === 'PURCHASE_LIMIT_EXCEEDED')) {
+        const mine = (await restoreHold())?.mine
+        if (mine) {
+          setMessage(sameSeats(mine.seatIds, selected) ? null : RESTORED_NOTICE)
+          void refreshStatus()
+          return
+        }
       }
       if (e instanceof ApiError && e.code === 'SEAT_ALREADY_HELD') {
         // 충돌한 좌석을 선택에서 빼고 판매 상태를 바로 다시 받는다
@@ -264,7 +324,10 @@ export default function PracticeSeatPage() {
         return
       }
       setMessage(errorMessage(e))
+      // 결과를 모르면 조회로 확인한다
+      if (isTransient(e)) void restoreHold()
     } finally {
+      postingRef.current = false
       setBusy(false)
     }
   }
@@ -272,6 +335,7 @@ export default function PracticeSeatPage() {
   const release = async () => {
     if (!hold) return
     setBusy(true)
+    holdEpoch.current++
     let keepHold = false
     try {
       await api.releaseHold(hold.holdId)
@@ -285,6 +349,9 @@ export default function PracticeSeatPage() {
         holdStore.set(sessionId, null)
         setHold(null)
       }
+      holdEpoch.current++
+      // 점유가 더 남아 있으면 이어서 보여 준다
+      if (!keepHold) void restoreHold()
       setBusy(false)
       void refreshStatus()
     }
@@ -457,7 +524,7 @@ export default function PracticeSeatPage() {
                 </ul>
                 {chosen.length > 0 && <p className="sel-total"><span>합계</span> <strong>{won(total)}</strong></p>}
                 <p className="sel-summary hint">{summarize(chosen)}</p>
-                <Button variant="primary" className="btn-block" disabled={busy || selected.length === 0} onClick={() => void reserve()}>
+                <Button variant="primary" className="btn-block" disabled={busy || !entered || selected.length === 0} onClick={() => void reserve()}>
                   {selected.length > 0 ? `${selected.length}석 선택 완료` : '좌석을 골라 주세요'}
                 </Button>
                 <p className="hint">선택 완료하면 점유 시간 동안 다른 참가자가 고를 수 없어요. 시간 안에 결제하지 않으면 좌석이 풀려요.</p>
