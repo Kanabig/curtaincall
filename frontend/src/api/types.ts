@@ -47,6 +47,12 @@ export interface SeatInfo {
   wheelchair: boolean
 }
 
+export interface MyHold extends Hold {
+  orderId: string | null
+  /** 결제가 진행 중이면 만료 시각이 지나도 점유가 남는다 */
+  paying: boolean
+}
+
 export interface SeatStatus {
   version: number
   held: number[]

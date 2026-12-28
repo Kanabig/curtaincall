@@ -2,9 +2,11 @@ package io.github.kanabig.curtaincall.reservation.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 
 import io.github.kanabig.curtaincall.common.web.error.BusinessException;
 import io.github.kanabig.curtaincall.reservation.InventoryIntegrationTest;
+import io.github.kanabig.curtaincall.reservation.entity.OwnHold;
 import io.github.kanabig.curtaincall.reservation.entity.SeatHold;
 import io.github.kanabig.curtaincall.reservation.error.ReservationErrorCode;
 import java.sql.Connection;
@@ -490,6 +492,41 @@ abstract class AbstractSeatHoldTests extends InventoryIntegrationTest {
             }
             assertThat(holdIds).containsOnly(holdIds.getFirst());
         }
+    }
+
+    @Test
+    @DisplayName("[RSV-2] 내 점유 조회는 본인의 만료 전 점유와 결제 중 점유만 주문 ID와 함께 돌려준다")
+    void ownHolds() {
+        seed(1, 8);
+        SeatHold ordered = service.hold(1, 100, List.of(2L, 1L));
+        SeatHold plain = service.hold(1, 100, List.of(3L));
+        SeatHold expired = service.hold(1, 100, List.of(4L));
+        service.hold(1, 200, List.of(5L));
+        jdbc.update(
+                "INSERT INTO orders (order_id, hold_id, user_id, session_id, seat_ids, amount, status, hold_expires_at)"
+                        + " VALUES ('ord_1', ?, 100, 1, '[1,2]', 1000, 'PENDING_PAYMENT', NOW(6))",
+                ordered.holdId());
+        jdbc.update(
+                "UPDATE seat_inventory SET expires_at = NOW(6) - INTERVAL 1 SECOND WHERE hold_id = ?",
+                expired.holdId());
+
+        assertThat(service.myHolds(1, 100))
+                .extracting(OwnHold::holdId, OwnHold::seatIds, OwnHold::orderId, OwnHold::paying)
+                .containsExactly(
+                        tuple(ordered.holdId(), List.of(1L, 2L), "ord_1", false),
+                        tuple(plain.holdId(), List.of(3L), null, false));
+
+        // 결제 중이면 만료 시각이 지나도 점유가 남는다
+        jdbc.update(
+                "UPDATE seat_inventory SET pay_locked = TRUE, expires_at = NOW(6) - INTERVAL 1 SECOND WHERE hold_id = ?",
+                ordered.holdId());
+        assertThat(service.myHolds(1, 100))
+                .extracting(OwnHold::holdId, OwnHold::paying)
+                .containsExactly(tuple(ordered.holdId(), true), tuple(plain.holdId(), false));
+
+        jdbc.update("UPDATE seat_inventory SET status = 'SOLD' WHERE hold_id = ?", ordered.holdId());
+        service.release(plain.holdId(), 100);
+        assertThat(service.myHolds(1, 100)).isEmpty();
     }
 
     private void assertConflict(long userId, List<Long> seatIds) {

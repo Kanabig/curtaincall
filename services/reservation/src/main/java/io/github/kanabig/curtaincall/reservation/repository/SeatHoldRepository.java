@@ -1,14 +1,13 @@
 package io.github.kanabig.curtaincall.reservation.repository;
 
-import io.github.kanabig.curtaincall.reservation.entity.SeatHold;
+import io.github.kanabig.curtaincall.reservation.entity.OwnHold;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
@@ -142,29 +141,32 @@ public class SeatHoldRepository {
                 args.toArray());
     }
 
-    /**
-     * 본인의 만료 전·결제 전 점유 중 좌석이 요청과 정확히 같은 것. 응답을 받지 못한 점유 요청을 다시 보냈을 때 돌려줄 대상이다.
-     *
-     * @param seatIds 중복 없이 오름차순
-     */
-    public Optional<SeatHold> findSameHold(long sessionId, long userId, List<Long> seatIds, Instant now) {
-        Map<String, List<Long>> seats = new HashMap<>();
-        Map<String, Instant> expiry = new HashMap<>();
+    /** 본인의 점유 중 만료 전이거나 결제가 진행 중인 것. 좌석은 {@code seat_id} 오름차순이다. */
+    public List<OwnHold> findOwnHolds(long sessionId, long userId, Instant now) {
+        Map<String, OwnHold> holds = new LinkedHashMap<>();
         jdbc.query(
-                "SELECT hold_id, seat_id, expires_at FROM seat_inventory WHERE session_id = ? AND holder_id = ?"
-                        + " AND status = 'HELD' AND NOT pay_locked AND expires_at >= ? ORDER BY seat_id",
+                "SELECT s.hold_id, s.seat_id, s.expires_at, s.pay_locked, o.order_id FROM seat_inventory s"
+                        + " LEFT JOIN orders o ON o.hold_id = s.hold_id"
+                        + " WHERE s.session_id = ? AND s.holder_id = ? AND s.status = 'HELD'"
+                        + " AND (s.expires_at >= ? OR s.pay_locked) ORDER BY s.seat_id",
                 rs -> {
                     String holdId = rs.getString("hold_id");
-                    seats.computeIfAbsent(holdId, key -> new ArrayList<>()).add(rs.getLong("seat_id"));
-                    expiry.put(holdId, rs.getTimestamp("expires_at").toInstant());
+                    OwnHold hold = holds.get(holdId);
+                    if (hold == null) {
+                        hold = new OwnHold(
+                                holdId,
+                                new ArrayList<>(),
+                                rs.getTimestamp("expires_at").toInstant(),
+                                rs.getString("order_id"),
+                                rs.getBoolean("pay_locked"));
+                        holds.put(holdId, hold);
+                    }
+                    hold.seatIds().add(rs.getLong("seat_id"));
                 },
                 sessionId,
                 userId,
                 Timestamp.from(now));
-        return seats.entrySet().stream()
-                .filter(e -> e.getValue().equals(seatIds))
-                .map(e -> new SeatHold(e.getKey(), seatIds, expiry.get(e.getKey())))
-                .findFirst();
+        return List.copyOf(holds.values());
     }
 
     /** 본인의 점유를 푼다. 확정됐거나, 만료되어 다른 사람이 가져갔거나, 결제가 진행 중이면 0. */
