@@ -74,20 +74,24 @@ export default function LobbyPage() {
         setFails((n) => n + 1)
         return delay()
       }
+      // 응답을 받은 뒤에 내린다. 버려진 요청(재시작, StrictMode 재마운트) 때문에 참가 전에 확인을 보내지 않는다
+      const joined = () => {
+        if (scale === scaleRef.current) needsJoin.current = false
+      }
       const join = async () => {
         try {
           const r = await api.lobby.join(scale)
           if (!alive()) return null
+          joined()
           apply(r)
           return delay()
         } catch (e) {
-          return alive() ? fail(e) : null
+          if (!alive()) return null
+          joined()
+          return fail(e)
         }
       }
-      if (needsJoin.current) {
-        needsJoin.current = false
-        return join()
-      }
+      if (needsJoin.current) return join()
       if (pausedRef.current) return delay()
       if (isIdle(lastActivity.current, Date.now())) {
         pausedRef.current = true
