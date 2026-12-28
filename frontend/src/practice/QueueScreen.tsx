@@ -68,7 +68,7 @@ export default function QueueScreen({ view, error, initialAhead, now, title, clo
               <div><span>예상 입장</span><strong>{etaLabel(entry.etaSeconds)}</strong></div>
               <div><span>내 순번</span><strong>{entry.position.toLocaleString()}번째</strong></div>
             </div>
-            <p className="hint">이 창을 닫지 말고 기다려 주세요. 차례가 되면 좌석 선택으로 넘어가요. 한동안 응답이 없으면 대기에서 빠져요.</p>
+            <p className="hint">이 창을 닫지 말고 기다려 주세요. 차례가 되면 좌석 선택으로 넘어가요. 화면을 끄거나 다른 앱으로 오래 전환하면 순번이 사라질 수 있어요.</p>
             <button type="button" className="btn btn-block" onClick={onCancel}>대기 취소</button>
           </>
         )}
@@ -77,7 +77,7 @@ export default function QueueScreen({ view, error, initialAhead, now, title, clo
             tone="neutral"
             mark="—"
             title="지금은 매진이에요"
-            desc={'취소표가 나오면 순서대로 다시 입장해요.\n이 창을 열어 두면 순번이 유지돼요.'}
+            desc={'취소표가 나오면 순서대로 다시 입장해요.\n화면을 끄거나 다른 앱으로 오래 전환하면 순번이 사라질 수 있어요.'}
             info={[`내 대기 순서 ${entry.position.toLocaleString()}번째`, timeLine].filter(Boolean).join(' · ')}
             primary={toResult ?? <button type="button" className="btn" onClick={onCancel}>대기 취소</button>}
             secondary={toResult ? <button type="button" className="btn" onClick={onCancel}>대기 취소</button> : undefined}

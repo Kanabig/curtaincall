@@ -10,6 +10,7 @@ import { entryTokens } from '../entryToken'
 import { usePoll } from '../usePoll'
 import { enterRetryDelay, isTerminalQueueError, pollRetryDelay } from '../queuePolling'
 import { lobbyPath, seatPath } from './paths'
+import { notifyAdmitted } from './tabNotice'
 import QueueScreen, { type QueueViewState } from './QueueScreen'
 
 /** 매진 중 라운드 시계를 받는 주기 */
@@ -103,6 +104,7 @@ export default function QueuePage() {
       setError(null)
       if (entry.status === 'ADMITTED') {
         entryTokens.set(sessionId, entry.entryToken, entry.expiresAt)
+        notifyAdmitted()
         // 매진 대기 중 입장은 취소표다. 알림을 보여 주고 좌석 선택은 누르면 넘어간다
         if (soldOutSeen && !releaseWait) setView({ kind: 'released' })
         else toSeats()
@@ -122,6 +124,8 @@ export default function QueuePage() {
           setInitialAhead(maxAhead)
         }
         setView({ kind: 'queue', entry })
+        // 다음 조회는 응답을 받은 뒤에만 건다. setInterval이나 요청 없는 타이머 체인은 숨은 탭에서
+        // 60초 간격까지 느려져 순번이 지워진다
         timer = setTimeout(() => void poll(), entry.pollAfterMs)
       }
     }
