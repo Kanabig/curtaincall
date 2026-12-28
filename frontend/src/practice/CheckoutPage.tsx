@@ -13,6 +13,7 @@ import { sendAgain, startPaymentChecked } from '../postPolicy'
 import { TEST_CARDS, checkoutStore, idempotency } from '../orderFlow'
 import { isTransient, withRetry } from '../readPolicy'
 import { formatCountdown, remainingSeconds } from '../seatGrid'
+import { serverNow } from '../serverClock'
 import { useSeats } from '../showInfo'
 import { seatLabel } from '../ticket'
 import { isUrgent } from './holdTimer'
@@ -38,13 +39,13 @@ export default function PracticeCheckoutPage() {
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [expired, setExpired] = useState(false)
-  const [now, setNow] = useState(() => Date.now())
+  const [now, setNow] = useState(() => serverNow())
   const [loadAttempt, setLoadAttempt] = useState(0)
   const [expiryAttempt, setExpiryAttempt] = useState(0)
   const seats = useSeats(sessionId, hold?.seatIds ?? [])
 
   useEffect(() => {
-    const t = setInterval(() => setNow(Date.now()), 1000)
+    const t = setInterval(() => setNow(serverNow()), 1000)
     return () => clearInterval(t)
   }, [])
 

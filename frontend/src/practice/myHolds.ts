@@ -2,11 +2,12 @@ import type { MyHold, QueueEntry } from '../api/types'
 import { entryTokens } from '../entryToken'
 import { holdStore } from '../holdStore'
 import { checkoutStore } from '../orderFlow'
+import { serverNow } from '../serverClock'
 
 const alive = (h: MyHold, now: number) => Date.parse(h.expiresAt) > now
 
 /** 좌석 화면에 보여 줄 점유 하나. 점유가 여러 개면 가장 늦게 끝나는 것을 고른다 */
-export function pickHold(holds: readonly MyHold[], now = Date.now()): MyHold | null {
+export function pickHold(holds: readonly MyHold[], now = serverNow()): MyHold | null {
   return holds.filter((h) => alive(h, now)).sort((a, b) => Date.parse(b.expiresAt) - Date.parse(a.expiresAt))[0] ?? null
 }
 
@@ -26,7 +27,7 @@ export async function ensureEntry(sessionId: string, status: () => Promise<Queue
 export const payingOrder = (holds: readonly MyHold[]) => holds.find((h) => h.paying && h.orderId)?.orderId ?? null
 
 /** 저장된 점유 없이 결제 화면에 들어왔을 때 갈 곳. 결제 중인 주문이 있으면 그쪽이 먼저다 */
-export function checkoutRestore(holds: readonly MyHold[], now = Date.now()): CheckoutRestore {
+export function checkoutRestore(holds: readonly MyHold[], now = serverNow()): CheckoutRestore {
   const orderId = payingOrder(holds)
   if (orderId) return { kind: 'order', orderId }
   const hold = pickHold(holds, now)

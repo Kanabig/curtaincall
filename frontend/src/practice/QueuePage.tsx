@@ -4,6 +4,7 @@ import { api } from '../api'
 import { ApiError, errorMessage, onTokenChange, tokenStore } from '../api/client'
 import type { QueueEntry } from '../api/types'
 import { Modal } from '../components/Modal'
+import { serverNow } from '../serverClock'
 import { needsRejoin, roundTitle, serverOffset, sessionScale, type LobbyState, type QueueEntryState } from './lobby'
 import { NO_CLOCK, closedWhileWaiting, releaseEnded, releaseRetryMs, type RoundClock } from './releaseView'
 import { entryTokens } from '../entryToken'
@@ -44,7 +45,7 @@ export default function QueuePage() {
 
   useEffect(() => {
     if (view.kind !== 'closed') return
-    const t = setInterval(() => setNow(Date.now()), 1000)
+    const t = setInterval(() => setNow(serverNow()), 1000)
     return () => clearInterval(t)
   }, [view.kind])
 
@@ -135,9 +136,10 @@ export default function QueuePage() {
       if (releaseOver.current && !queued) return
       if (e instanceof ApiError && e.code === 'SALE_NOT_OPENED') {
         const opensAt = Date.parse(String(e.problem.opensAt))
+        setNow(serverNow())
         setView({ kind: 'closed', opensAt })
         // 오픈 시각이 되면 자동으로 다시 진입한다
-        timer = setTimeout(() => void enter(), Math.max(1000, opensAt - Date.now()))
+        timer = setTimeout(() => void enter(), Math.max(1000, opensAt - serverNow()))
         return
       }
       if (e instanceof ApiError && e.code === 'SESSION_SOLD_OUT') {
