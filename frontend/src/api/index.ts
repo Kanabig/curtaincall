@@ -68,17 +68,21 @@ export const api = {
   },
   /** 게스트 발급(USR-5). 닉네임만 받아 토큰을 저장한다 */
   async guest(nickname: string) {
-    const t = await request<TokenResponse>('/auth/guest', { method: 'POST', body: { nickname: nickname.trim() } })
+    const t = await request<TokenResponse>('/auth/guest', {
+      method: 'POST',
+      body: { nickname: nickname.trim() },
+      timeoutMs: POST_TIMEOUT_MS,
+    })
     tokenStore.set({ accessToken: t.accessToken, refreshToken: t.refreshToken })
   },
   rounds: {
     list: () => request<RoundList>('/rounds', { timeoutMs: READ_TIMEOUT_MS }),
-    myResult: (roundId: number) => request<MyResult>(`/rounds/${roundId}/results/me`, { auth: true }),
-    summary: (roundId: number) => request<RoundSummary>(`/rounds/${roundId}/summary`, { auth: true }),
+    myResult: (roundId: number) => request<MyResult>(`/rounds/${roundId}/results/me`, { auth: true, timeoutMs: READ_TIMEOUT_MS }),
+    summary: (roundId: number) => request<RoundSummary>(`/rounds/${roundId}/summary`, { auth: true, timeoutMs: READ_TIMEOUT_MS }),
   },
   lobby: {
-    join: (scale: RoundScale) => request<LobbyResponse>(`/rounds/lobby/join?scale=${scale}`, { method: 'POST', auth: true }),
-    heartbeat: (scale: RoundScale) => request<LobbyResponse>(`/rounds/lobby/heartbeat?scale=${scale}`, { method: 'POST', auth: true }),
+    join: (scale: RoundScale) => request<LobbyResponse>(`/rounds/lobby/join?scale=${scale}`, { method: 'POST', auth: true, timeoutMs: READ_TIMEOUT_MS }),
+    heartbeat: (scale: RoundScale) => request<LobbyResponse>(`/rounds/lobby/heartbeat?scale=${scale}`, { method: 'POST', auth: true, timeoutMs: READ_TIMEOUT_MS }),
   },
   async logout() {
     const t = tokenStore.get()
