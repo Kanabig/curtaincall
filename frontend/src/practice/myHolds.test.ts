@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { MyHold } from '../api/types'
-import { checkoutRestore, pickHold, sameSeats } from './myHolds'
+import { checkoutRestore, ensureEntry, pickHold, sameSeats } from './myHolds'
 
 const NOW = Date.parse('2026-01-01T00:00:00Z')
 const at = (sec: number) => new Date(NOW + sec * 1000).toISOString()
@@ -25,6 +25,28 @@ describe('checkoutRestore', () => {
   })
   it('점유가 없으면 none이다', () => {
     expect(checkoutRestore([], NOW)).toEqual({ kind: 'none' })
+  })
+})
+
+describe('ensureEntry', () => {
+  const emptyStorage = () => {
+    const m = new Map<string, string>()
+    vi.stubGlobal('sessionStorage', { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v), removeItem: (k: string) => void m.delete(k) })
+  }
+  afterEach(() => vi.unstubAllGlobals())
+  const expiresAt = new Date(Date.now() + 60_000).toISOString()
+
+  it('새 탭처럼 토큰이 없고 입장 상태면 받아서 보관한다', async () => {
+    emptyStorage()
+    const status = vi.fn().mockResolvedValue({ status: 'ADMITTED', entryToken: 't', expiresAt })
+    expect(await ensureEntry('7', status)).toMatchObject({ token: 't' })
+    expect(await ensureEntry('7', status)).toMatchObject({ token: 't' })
+    expect(status).toHaveBeenCalledTimes(1)
+  })
+  it('입장 상태가 아니거나 조회에 실패하면 null이다', async () => {
+    emptyStorage()
+    expect(await ensureEntry('7', () => Promise.resolve({ status: 'EXPIRED' }))).toBeNull()
+    expect(await ensureEntry('7', () => Promise.reject(new Error('x')))).toBeNull()
   })
 })
 

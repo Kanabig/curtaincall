@@ -14,11 +14,12 @@ import { STALE_AFTER_FAILURES, STALE_NOTICE, isTransient, withRetry } from '../r
 import { acceptStatus, buildLayout, exhaustion, formatCountdown, remainingSeconds, stateOf, toSets, toggleSeat } from '../seatGrid'
 import { floorsOf, needsSectionPicker, quotaLeft, rebase, sectionsOf, seatLabel, summarize } from '../seatSections'
 import { loadSeatMap } from '../showInfo'
-import { RESTORED_NOTICE, pickHold, rememberHold, sameSeats } from './myHolds'
+import { RESTORED_NOTICE, ensureEntry, payingOrder, pickHold, rememberHold, sameSeats } from './myHolds'
 import { RELEASED_TITLE } from './releaseView'
 import { isUrgent } from './holdTimer'
 import { currentRules, roundTitle, sessionScale } from './lobby'
 import { queuePath, resultPath } from './paths'
+import { PRACTICE_PATHS } from './orderMessages'
 import { checkoutStore } from '../orderFlow'
 import { releaseFailure } from './releaseHold'
 import {
@@ -75,6 +76,7 @@ export default function PracticeSeatPage() {
   const [storedHold, setHold] = useState<Hold | null>(() => holdStore.get(sessionId))
   const [message, setMessage] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const [entered, setEntered] = useState(() => entryTokens.get(sessionId) !== null)
   const [now, setNow] = useState(() => Date.now())
   const [booked, setBooked] = useState(0)
   const [sectionKey, setSectionKey] = useState<string | null>(null)
@@ -100,15 +102,20 @@ export default function PracticeSeatPage() {
     [sessionId, navigate],
   )
 
-  // 입장 토큰이 없거나 만료 시각이 되면 대기열로 돌려보낸다
+  // 입장 토큰이 없으면 입장 상태인지 확인해 다시 받는다. 입장 상태가 아니거나 만료 시각이 되면 대기열로 돌려보낸다
   useEffect(() => {
-    const entry = entryTokens.get(sessionId)
-    if (!entry) {
-      backToQueue()
-      return
+    let stale = false
+    let timer: ReturnType<typeof setTimeout> | undefined
+    void ensureEntry(sessionId, () => api.queueStatus(sessionId)).then((entry) => {
+      if (stale) return
+      if (!entry) return backToQueue()
+      setEntered(true)
+      timer = setTimeout(backToQueue, Math.max(0, entry.expiresAt - Date.now()))
+    })
+    return () => {
+      stale = true
+      clearTimeout(timer)
     }
-    const t = setTimeout(backToQueue, Math.max(0, entry.expiresAt - Date.now()))
-    return () => clearTimeout(t)
   }, [sessionId, backToQueue])
 
   useEffect(() => {
@@ -127,7 +134,10 @@ export default function PracticeSeatPage() {
     const res = await withRetry(() => api.myHolds(sessionId), HOLDS_RETRY_MS).catch(() => null)
     if (!res || epoch !== holdEpoch.current) return null
     const mine = pickHold(res.holds)
-    if (mine) {
+    const paying = payingOrder(res.holds)
+    if (!mine && paying) {
+      navigate(PRACTICE_PATHS.order(paying), { replace: true })
+    } else if (mine) {
       rememberHold(sessionId, mine)
       setHold(mine)
       chooseSeats([])
@@ -141,7 +151,7 @@ export default function PracticeSeatPage() {
       setHold(null)
     }
     return { mine }
-  }, [sessionId, chooseSeats])
+  }, [sessionId, chooseSeats, navigate])
 
   // 들어올 때 한 번 되살린다
   useEffect(() => {
@@ -514,7 +524,7 @@ export default function PracticeSeatPage() {
                 </ul>
                 {chosen.length > 0 && <p className="sel-total"><span>합계</span> <strong>{won(total)}</strong></p>}
                 <p className="sel-summary hint">{summarize(chosen)}</p>
-                <Button variant="primary" className="btn-block" disabled={busy || selected.length === 0} onClick={() => void reserve()}>
+                <Button variant="primary" className="btn-block" disabled={busy || !entered || selected.length === 0} onClick={() => void reserve()}>
                   {selected.length > 0 ? `${selected.length}석 선택 완료` : '좌석을 골라 주세요'}
                 </Button>
                 <p className="hint">선택 완료하면 점유 시간 동안 다른 참가자가 고를 수 없어요. 시간 안에 결제하지 않으면 좌석이 풀려요.</p>

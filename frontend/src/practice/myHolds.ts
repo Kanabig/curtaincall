@@ -1,4 +1,5 @@
-import type { MyHold } from '../api/types'
+import type { MyHold, QueueEntry } from '../api/types'
+import { entryTokens } from '../entryToken'
 import { holdStore } from '../holdStore'
 import { checkoutStore } from '../orderFlow'
 
@@ -11,10 +12,23 @@ export function pickHold(holds: readonly MyHold[], now = Date.now()): MyHold | n
 
 export type CheckoutRestore = { kind: 'order'; orderId: string } | { kind: 'hold'; hold: MyHold } | { kind: 'none' }
 
+/** 이 탭의 입장 토큰. 새 탭처럼 없으면 입장 상태인지 물어 다시 받는다. 입장 상태가 아니거나 묻지 못하면 null */
+export async function ensureEntry(sessionId: string, status: () => Promise<QueueEntry>) {
+  const stored = entryTokens.get(sessionId)
+  if (stored) return stored
+  const entry = await status().catch(() => null)
+  if (entry?.status !== 'ADMITTED') return null
+  entryTokens.set(sessionId, entry.entryToken, entry.expiresAt)
+  return { token: entry.entryToken, expiresAt: Date.parse(entry.expiresAt) }
+}
+
+/** 결제가 진행 중이라 주문 화면에서 결과를 봐야 하는 주문 */
+export const payingOrder = (holds: readonly MyHold[]) => holds.find((h) => h.paying && h.orderId)?.orderId ?? null
+
 /** 저장된 점유 없이 결제 화면에 들어왔을 때 갈 곳. 결제 중인 주문이 있으면 그쪽이 먼저다 */
 export function checkoutRestore(holds: readonly MyHold[], now = Date.now()): CheckoutRestore {
-  const paying = holds.find((h) => h.paying && h.orderId)
-  if (paying?.orderId) return { kind: 'order', orderId: paying.orderId }
+  const orderId = payingOrder(holds)
+  if (orderId) return { kind: 'order', orderId }
   const hold = pickHold(holds, now)
   return hold ? { kind: 'hold', hold } : { kind: 'none' }
 }

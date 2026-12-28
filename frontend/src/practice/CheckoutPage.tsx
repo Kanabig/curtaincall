@@ -17,7 +17,7 @@ import { useSeats } from '../showInfo'
 import { seatLabel } from '../ticket'
 import { isUrgent } from './holdTimer'
 import { currentRules, roundTitle } from './lobby'
-import { checkoutRestore, rememberHold } from './myHolds'
+import { checkoutRestore, ensureEntry, rememberHold } from './myHolds'
 import { EXPIRED_PANEL_DESC, LATE_PANEL, LATE_PAY_NOTICE, PRACTICE_NOTE, PRACTICE_PATHS } from './orderMessages'
 import { queuePath } from './paths'
 
@@ -64,12 +64,9 @@ export default function PracticeCheckoutPage() {
       if (found.kind === 'hold') {
         rememberHold(sessionId, found.hold)
         // 새 탭에는 입장 토큰이 없다. 입장 상태면 다시 받고, 아니면 대기열을 거친다
-        if (!entryTokens.get(sessionId)) {
-          const entry = await api.queueStatus(sessionId).catch(() => null)
-          if (stale) return
-          if (entry?.status !== 'ADMITTED') return navigate(queuePath(sessionId), { replace: true })
-          entryTokens.set(sessionId, entry.entryToken, entry.expiresAt)
-        }
+        const entry = await ensureEntry(sessionId, () => api.queueStatus(sessionId))
+        if (stale) return
+        if (!entry) return navigate(queuePath(sessionId), { replace: true })
         setHold(found.hold)
       }
       setRestoring(false)
